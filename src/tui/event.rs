@@ -169,6 +169,16 @@ pub enum TuiAction {
     Quit,
     /// Nothing to do beyond the in-place state change.
     None,
+    /// Re-run a failed install or update for exactly the rows that failed, without force.
+    RetryFailed {
+        op: BatchOp,
+        rows: Vec<usize>,
+        pins: PinChanges,
+    },
+    /// Bring the lock in line with the declaration without installing.
+    Relock,
+    /// Open the project setup confirmation.
+    OfferInit,
 }
 
 /// Apply `input` to `state`, returning the side effect the app must run.
@@ -187,6 +197,7 @@ pub fn handle(state: &mut TuiState, input: TuiInput) -> TuiAction {
         Mode::ConfirmBatch => handle_confirm_batch(state, input),
         Mode::ConfirmInit => handle_confirm_init(state, input),
         Mode::SettingsResult => handle_settings_result(state, input),
+        Mode::ErrorNotice => handle_error_notice(state, input),
         Mode::List => handle_browse(state, input),
     }
 }
@@ -213,6 +224,34 @@ fn handle_settings_result(state: &mut TuiState, input: TuiInput) -> TuiAction {
     }
     state.close_settings_result();
     TuiAction::None
+}
+
+/// Error-dialog keys: `←`/`→`, `Tab` or `h`/`l` move between Close and the fix
+/// when one is offered, the scroll keys read a long body, `Enter` runs the
+/// focused button, `Esc` closes, `q` quits. No accelerator for the fix: it
+/// runs only from a focused button, so a stray letter never triggers it.
+fn handle_error_notice(state: &mut TuiState, input: TuiInput) -> TuiAction {
+    if scroll_popup_key(state, &input) {
+        return TuiAction::None;
+    }
+    match input {
+        TuiInput::Collapse
+        | TuiInput::Expand
+        | TuiInput::NextTab
+        | TuiInput::PrevTab
+        | TuiInput::Char('h')
+        | TuiInput::Char('l') => {
+            state.error_focus_move();
+            TuiAction::None
+        }
+        TuiInput::Enter if state.error_fix_focused => state.take_error_fix().unwrap_or(TuiAction::None),
+        TuiInput::Enter | TuiInput::Esc => {
+            state.close_error_notice();
+            TuiAction::None
+        }
+        TuiInput::Char('q') | TuiInput::Quit => TuiAction::Quit,
+        _ => TuiAction::None,
+    }
 }
 
 /// Scroll the open batch, init or settings popup when `input` is a scroll key,
@@ -969,6 +1008,10 @@ fn handle_browse(state: &mut TuiState, input: TuiInput) -> TuiAction {
             state.toggle_hide_deprecated();
             TuiAction::None
         }
+        TuiInput::Char('e') => {
+            state.reopen_last_error();
+            TuiAction::None
+        }
         // Any other printable in list mode is inert.
         TuiInput::Char(_) => TuiAction::None,
         TuiInput::Backspace => TuiAction::None,
@@ -1090,6 +1133,181 @@ mod tests {
         s.view_mode = ViewMode::Flat;
         s.set_rows(vec![row("r/a"), row("r/b"), row("r/c")]);
         s
+    }
+
+    fn error_notice(
+        fix: Option<crate::tui::failure::FixKind>,
+        action: Option<TuiAction>,
+    ) -> crate::tui::state::PendingError {
+        crate::tui::state::PendingError {
+            notice: crate::tui::failure::ErrorNotice {
+                summary: "install failed".to_string(),
+                detail: vec!["registry said no".to_string()],
+                remedy: Some("Try again.".to_string()),
+                fix,
+                auto_open: false,
+            },
+            action,
+            origin: crate::tui::state::Origin::User,
+        }
+    }
+
+    fn retry_action() -> TuiAction {
+        TuiAction::RetryFailed {
+            op: BatchOp::Install,
+            rows: vec![1],
+            pins: PinChanges::default(),
+        }
+    }
+
+    #[test]
+    fn error_dialog_opens_on_close_and_enter_closes_it() {
+        use crate::tui::failure::FixKind;
+        let mut s = seeded();
+        s.last_error = Some(error_notice(Some(FixKind::Retry), Some(retry_action())));
+        let kept = s.last_error.clone();
+        s.open_error_notice(error_notice(Some(FixKind::Retry), Some(retry_action())));
+        assert_eq!(s.mode, Mode::ErrorNotice);
+        assert!(!s.error_fix_focused, "Close is focused first");
+        assert_eq!(handle(&mut s, TuiInput::Enter), TuiAction::None);
+        assert_eq!(s.mode, Mode::List);
+        assert!(s.pending_error.is_none());
+        assert_eq!(s.last_error, kept, "closing leaves the kept error");
+    }
+
+    #[test]
+    fn error_dialog_fix_runs_after_one_tab_and_never_without_moving() {
+        use crate::tui::failure::FixKind;
+        let mut s = seeded();
+        s.open_error_notice(error_notice(Some(FixKind::Retry), Some(retry_action())));
+        assert_eq!(handle(&mut s, TuiInput::NextTab), TuiAction::None);
+        assert!(s.error_fix_focused);
+        assert_eq!(handle(&mut s, TuiInput::Enter), retry_action());
+        assert_eq!(s.mode, Mode::List);
+
+        s.open_error_notice(error_notice(Some(FixKind::Retry), Some(retry_action())));
+        assert_eq!(handle(&mut s, TuiInput::Enter), TuiAction::None, "Enter on Close");
+        for key in [
+            TuiInput::Expand,
+            TuiInput::Collapse,
+            TuiInput::Char('h'),
+            TuiInput::Char('l'),
+        ] {
+            s.open_error_notice(error_notice(Some(FixKind::Retry), Some(retry_action())));
+            handle(&mut s, key);
+            assert!(s.error_fix_focused, "{key:?} moves focus");
+        }
+    }
+
+    #[test]
+    fn error_dialog_offers_a_fix_only_with_both_a_kind_and_an_action() {
+        use crate::tui::failure::FixKind;
+        for pending in [
+            error_notice(Some(FixKind::Retry), None),
+            error_notice(None, Some(retry_action())),
+        ] {
+            let mut s = seeded();
+            s.open_error_notice(pending);
+            assert_eq!(s.error_fix(), None);
+            handle(&mut s, TuiInput::NextTab);
+            assert!(!s.error_fix_focused, "no second button to focus");
+            assert_eq!(handle(&mut s, TuiInput::Enter), TuiAction::None);
+            assert_eq!(s.mode, Mode::List);
+        }
+    }
+
+    #[test]
+    fn scroll_keys_move_the_error_dialog_body() {
+        let mut s = seeded();
+        let mut pending = error_notice(None, None);
+        pending.notice.detail = (0..60).map(|i| format!("line {i}")).collect();
+        s.open_error_notice(pending);
+        handle(&mut s, TuiInput::Down);
+        assert_eq!(s.error_scroll, 1);
+        handle(&mut s, TuiInput::Char('j'));
+        assert_eq!(s.error_scroll, 2);
+        handle(&mut s, TuiInput::PageDown);
+        assert!(s.error_scroll > 2, "{}", s.error_scroll);
+        handle(&mut s, TuiInput::PageUp);
+        handle(&mut s, TuiInput::Up);
+        assert_eq!(s.error_scroll, 1);
+        assert_eq!(s.mode, Mode::ErrorNotice);
+    }
+
+    #[test]
+    fn error_dialog_escape_closes_and_letters_do_nothing() {
+        use crate::tui::failure::FixKind;
+        let mut s = seeded();
+        s.open_error_notice(error_notice(Some(FixKind::Relock), Some(TuiAction::Relock)));
+        for c in ['y', 'r', 'e'] {
+            assert_eq!(handle(&mut s, TuiInput::Char(c)), TuiAction::None);
+            assert_eq!(s.mode, Mode::ErrorNotice, "{c} is ignored");
+        }
+        assert_eq!(handle(&mut s, TuiInput::Esc), TuiAction::None);
+        assert_eq!(s.mode, Mode::List);
+        s.open_error_notice(error_notice(None, None));
+        assert_eq!(handle(&mut s, TuiInput::Char('q')), TuiAction::Quit);
+    }
+
+    #[test]
+    fn closing_the_error_dialog_clears_a_failure_status_only() {
+        let mut s = seeded();
+        s.open_error_notice(error_notice(None, None));
+        s.set_error_status("install failed", crate::tui::state::Origin::User);
+        handle(&mut s, TuiInput::Esc);
+        assert_eq!(s.status_line, "");
+        s.open_error_notice(error_notice(None, None));
+        s.set_status("3 marked");
+        handle(&mut s, TuiInput::Esc);
+        assert_eq!(s.status_line, "3 marked");
+    }
+
+    #[test]
+    fn activating_init_forgets_the_kept_error_but_relock_keeps_it() {
+        use crate::tui::failure::FixKind;
+        let mut s = seeded();
+        let init = error_notice(Some(FixKind::OfferInit), Some(TuiAction::OfferInit));
+        s.last_error = Some(init.clone());
+        s.open_error_notice(init);
+        handle(&mut s, TuiInput::NextTab);
+        assert_eq!(handle(&mut s, TuiInput::Enter), TuiAction::OfferInit);
+        assert!(s.last_error.is_none());
+
+        let relock = error_notice(Some(FixKind::Relock), Some(TuiAction::Relock));
+        s.last_error = Some(relock.clone());
+        s.open_error_notice(relock.clone());
+        handle(&mut s, TuiInput::NextTab);
+        assert_eq!(handle(&mut s, TuiInput::Enter), TuiAction::Relock);
+        assert_eq!(s.last_error, Some(relock));
+    }
+
+    #[test]
+    fn e_reopens_the_last_error_or_says_there_is_none() {
+        let mut s = seeded();
+        assert_eq!(handle(&mut s, TuiInput::Char('e')), TuiAction::None);
+        assert_eq!(s.mode, Mode::List);
+        assert_eq!(s.status_line, "no error to show");
+        assert_eq!(s.status_severity, crate::tui::state::StatusSeverity::Info);
+
+        let pending = error_notice(None, None);
+        s.last_error = Some(pending.clone());
+        handle(&mut s, TuiInput::Char('e'));
+        assert_eq!(s.mode, Mode::ErrorNotice);
+        assert_eq!(s.pending_error, Some(pending.clone()));
+        handle(&mut s, TuiInput::Esc);
+        handle(&mut s, TuiInput::Char('e'));
+        assert_eq!(s.pending_error, Some(pending), "esc then e reopens the same notice");
+    }
+
+    #[test]
+    fn e_in_search_is_still_query_text() {
+        let mut s = seeded();
+        s.last_error = Some(error_notice(None, None));
+        handle(&mut s, TuiInput::Char('/'));
+        handle(&mut s, TuiInput::Char('e'));
+        assert_eq!(s.mode, Mode::Search);
+        assert_eq!(s.query, "e");
+        assert!(s.pending_error.is_none());
     }
 
     #[test]

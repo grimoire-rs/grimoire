@@ -29,7 +29,7 @@ use super::detail::{
     W_REPO, W_STATUS, W_TAG, catalog_width, detail_lines_naming, scroll_max,
 };
 use super::list_popup::{self, ListPopupView, Mark, PopupRow};
-use super::state::{ArtifactState, BatchSource, FilterRow, Mode, TuiState, filter_rows};
+use super::state::{ArtifactState, BatchSource, FilterRow, Mode, StatusSeverity, TuiState, filter_rows};
 
 /// A pure, ratatui-free color tag for a status cell. [`draw`] maps it to a
 /// concrete ratatui [`Color`]; keeping it abstract preserves the headless
@@ -409,6 +409,8 @@ pub struct ConfirmView {
     pub message: String,
     /// Supporting text under it: grim's refusal verbatim, or the targets.
     pub detail: String,
+    /// The label of the button that backs out (`Cancel`, or `Close` beside a fix).
+    pub cancel: &'static str,
     /// The action button's label (`Overwrite`, `Install`, …).
     pub action: &'static str,
     /// Whether the action button (not Cancel) is highlighted.
@@ -475,6 +477,11 @@ pub struct RenderModel {
     /// The bottom status line — transient only (loading, counts, batch
     /// results, marked-set actions). Empty when idle.
     pub status: String,
+    /// How [`Self::status`] is to be read; `Info` for every fallback text.
+    pub status_severity: StatusSeverity,
+    /// Whether the drawn error status ends with the `e` hint: the list is in
+    /// front, so the key works, and a failure is kept for it to reopen.
+    pub error_hint: bool,
     /// The persistent compact keybinding summary (the widest tier),
     /// right-aligned on the legend line so `? help` is always visible (it
     /// no longer lives in `status`, which transient messages overwrite).
@@ -1233,6 +1240,13 @@ pub fn frame(state: &TuiState) -> RenderModel {
             state.marked.len()
         )
     };
+    // Only the sticky status line carries a severity; the fallbacks above are
+    // never failures.
+    let status_severity = if state.status_line.is_empty() {
+        StatusSeverity::Info
+    } else {
+        state.status_severity
+    };
     // The one sink: its messages quote registry text unescaped.
     let status = sanitize_member_label(&status);
 
@@ -1296,6 +1310,7 @@ pub fn frame(state: &TuiState) -> RenderModel {
             title: format!("{} {}?", c.action(), sanitize_member_label(&c.repo)),
             message: c.message(),
             detail: sanitize_lines(&c.detail),
+            cancel: "Cancel",
             action: c.action(),
             action_selected: c.overwrite_selected,
             notice: false,
@@ -1334,6 +1349,8 @@ pub fn frame(state: &TuiState) -> RenderModel {
         detail_tabs,
         detail_tab: state.detail_tab,
         status,
+        status_severity,
+        error_hint: state.mode == Mode::List && state.last_error.is_some(),
         hint,
         hint_tiers,
         legend: legend_line(&truncation_hint)
@@ -1515,10 +1532,22 @@ pub fn draw(f: &mut Frame, model: &RenderModel) {
         Paragraph::new(Line::from(Span::styled(model.title.clone(), t.title))),
         title_area,
     );
+    // The `!` marker carries the severity where colour is absent (`NO_COLOR`,
+    // monochrome terminals); it goes in before the ellipsis so a cut keeps it.
+    // The `e` hint goes in after it, so a cut takes the message, never the hint.
+    let (status_text, status_style) = match model.status_severity {
+        StatusSeverity::Error(_) if !model.status.is_empty() => {
+            let hint = if model.error_hint { ERROR_HINT } else { "" };
+            let room = usize::from(status_area.width).saturating_sub(hint.width());
+            let text = format!("{}{hint}", ellipsize(&format!("! {}", model.status), room));
+            (text, t.status_error)
+        }
+        _ => (model.status.clone(), t.status_message),
+    };
     f.render_widget(
         Paragraph::new(Span::styled(
-            ellipsize(&model.status, status_area.width.into()),
-            t.status_message,
+            ellipsize(&status_text, status_area.width.into()),
+            status_style,
         ))
         .alignment(Alignment::Right),
         status_area,
@@ -1825,6 +1854,7 @@ pub(super) fn plain_popup_view(state: &TuiState) -> Option<ConfirmView> {
         .map(|b| confirm_batch_view(state, b))
         .or_else(|| state.pending_init.as_ref().map(confirm_init_view))
         .or_else(|| state.settings_result.as_ref().map(settings_result_view))
+        .or_else(|| state.pending_error.as_ref().map(|p| error_notice_view(state, p)))
 }
 
 /// Names shown in the batch prompt before the rest collapse into a count.
@@ -1878,6 +1908,7 @@ fn confirm_batch_view(state: &TuiState, b: &super::state::PendingBatch) -> Confi
         title: "Confirm".to_string(),
         message,
         detail: names.join(", "),
+        cancel: "Cancel",
         action,
         action_selected: b.proceed_selected,
         notice: false,
@@ -1902,6 +1933,7 @@ fn confirm_init_view(p: &super::state::PendingInit) -> ConfirmView {
              setup. Your global installs stay as they are.",
             sanitize_member_label(&folder)
         ),
+        cancel: "Cancel",
         action: "Initialize",
         action_selected: p.proceed_selected,
         notice: false,
@@ -1918,10 +1950,38 @@ fn settings_result_view(r: &super::state::SettingsResult) -> ConfirmView {
         title: r.title.to_string(),
         message: sanitize_member_label(&r.message),
         detail: sanitize_lines(&r.detail),
+        cancel: "Cancel",
         action: "Close",
         action_selected: true,
         notice: true,
         scroll: Some(r.scroll),
+        gated: false,
+        locked: false,
+    }
+}
+
+/// The failure dialog: the summary, then the chain lines, then the remedy,
+/// each section only when it has text. With a fix it is a Close / fix pair;
+/// without one, a panel to read and close.
+fn error_notice_view(state: &TuiState, p: &super::state::PendingError) -> ConfirmView {
+    let n = &p.notice;
+    let mut detail: Vec<String> = n.detail.iter().map(|l| sanitize_member_label(l)).collect();
+    if let Some(remedy) = &n.remedy {
+        if !detail.is_empty() {
+            detail.push(String::new());
+        }
+        detail.push(sanitize_member_label(remedy));
+    }
+    let fix = state.error_fix();
+    ConfirmView {
+        title: "Error".to_string(),
+        message: sanitize_member_label(&n.summary),
+        detail: detail.join("\n"),
+        cancel: "Close",
+        action: fix.map_or("Close", super::failure::FixKind::label),
+        action_selected: fix.is_none() || state.error_fix_focused,
+        notice: fix.is_none(),
+        scroll: Some(state.error_scroll),
         gated: false,
         locked: false,
     }
@@ -1960,7 +2020,7 @@ fn draw_confirm(f: &mut Frame, c: &ConfirmView) {
         };
         Span::styled(confirm::button_label(label, chosen && !dimmed), style)
     };
-    let cancel = button("Cancel", !c.action_selected, false);
+    let cancel = button(c.cancel, !c.action_selected, false);
     let action = button(c.action, c.action_selected, locked);
     let buttons = if c.notice {
         vec![Line::from(action)]
@@ -2117,6 +2177,9 @@ fn legend_line(truncation_hint: &str) -> Line<'static> {
 }
 
 /// Every browse-mode keybinding shown in the `?` help overlay, as
+/// Appended to an error status the `e` key can open.
+const ERROR_HINT: &str = " (e: details)";
+
 /// `(keys, description)` rows. Sibling keys share a row (`i / u / d`) and the
 /// description names each. Left column first, then right: nine rows each, so
 /// the overlay and the status legend fit 80×24. A free function so a unit test can assert the
@@ -2137,7 +2200,7 @@ fn help_entries() -> &'static [(&'static str, &'static str)] {
         ("(shift) tab", "switch detail panel"),
         ("i / u / d", "install/update/uninstall"),
         ("v / o", "pick version / open repo"),
-        ("g / t", "scope / tree-flat"),
+        ("g / t / e", "scope / view / error"),
         ("s / S", "cycle sort / flip order"),
         ("f / F", "kind / filter popup"),
         ("h/r/q/esc", "deprecated/refresh/quit"),
@@ -4534,6 +4597,91 @@ mod tests {
         );
     }
 
+    fn error_dialog_state(summary: &str, detail: &str, fix: bool) -> TuiState {
+        use crate::tui::event::TuiAction;
+        use crate::tui::failure::{ErrorNotice, FixKind};
+        let mut s = named_rows(&["alpha"]);
+        s.set_term_size((80, 24));
+        s.open_error_notice(crate::tui::state::PendingError {
+            notice: ErrorNotice {
+                summary: summary.to_string(),
+                detail: vec![detail.to_string()],
+                remedy: Some("Run grim lock again.".to_string()),
+                fix: fix.then_some(FixKind::Retry),
+                auto_open: false,
+            },
+            action: fix.then_some(TuiAction::Relock),
+            origin: crate::tui::state::Origin::User,
+        });
+        s
+    }
+
+    // The error dialog shares the confirm popup's layout, so its padding and
+    // centred buttons are proved on the drawn cells, not on the model.
+    #[test]
+    fn error_dialog_shows_every_section_padded_with_centred_buttons() {
+        let s = error_dialog_state("install failed", "registry said no", true);
+        let buf = draw_80x24(&s);
+        let text = screen(&buf);
+        for want in ["Error", "install failed", "registry said no", "Run grim lock again."] {
+            assert!(text.contains(want), "{want:?} missing:\n{text}");
+        }
+        let rows: Vec<Vec<char>> = text.lines().map(|l| l.chars().collect()).collect();
+        for want in ["install failed", "registry said no", "Run grim lock again."] {
+            let row = rows
+                .iter()
+                .find(|r| r.iter().collect::<String>().contains(want))
+                .unwrap();
+            let line: String = row.iter().collect();
+            let x = line[..line.find(want).unwrap()].chars().count();
+            let border = row[..x].iter().rposition(|c| *c == '│').expect("popup border");
+            assert_eq!(x - border - 1, usize::from(confirm::PAD), "{want:?} touches the border");
+        }
+        let line = text
+            .lines()
+            .find(|l| l.contains("[ Close ]") && l.contains("[ Retry ]"))
+            .unwrap_or_else(|| panic!("Close and Retry share a row:\n{text}"));
+        let chars: Vec<char> = line.chars().collect();
+        let first = chars.iter().position(|c| *c == '[').unwrap();
+        let last = chars.iter().rposition(|c| *c == ']').unwrap();
+        let left = chars[..first].iter().rposition(|c| *c == '│').unwrap();
+        let right = last + chars[last..].iter().position(|c| *c == '│').unwrap();
+        let (gap_l, gap_r) = (first - left - 1, right - last - 1);
+        assert!(
+            gap_l.abs_diff(gap_r) <= 2,
+            "buttons centered ({gap_l} vs {gap_r}): {line:?}"
+        );
+        assert!(line.contains("▸ [ Close ]"), "Close is focused first: {line:?}");
+    }
+
+    #[test]
+    fn error_dialog_without_a_fix_has_only_close() {
+        let s = error_dialog_state("install failed", "registry said no", false);
+        let text = screen(&draw_80x24(&s));
+        assert!(text.contains("[ Close ]"), "{text}");
+        assert!(!text.contains("Retry") && !text.contains("Cancel"), "{text}");
+    }
+
+    #[test]
+    fn error_dialog_strips_terminal_control_sequences() {
+        let s = error_dialog_state("bad \u{1b}[31mred\u{1b}[0m news", "chain \u{1b} link", true);
+        let buf = draw_80x24(&s);
+        assert!(buf.content().iter().all(|c| !c.symbol().contains('\u{1b}')));
+        let text = screen(&buf);
+        assert!(text.contains("bad red news"), "{text}");
+        assert!(!text.contains("[31m"), "{text}");
+    }
+
+    #[test]
+    fn help_names_the_error_key_without_growing_the_body() {
+        let lines = help_lines_for(&Invocation::WALKED, help_inner_width(80));
+        assert_eq!(lines.len(), usize::from(crate::tui::state::HELP_BODY_LINES));
+        let mut s = named_rows(&["alpha"]);
+        s.enter_help();
+        let text = screen(&draw_sized(&s, 80, 24));
+        assert!(text.contains("scope / view / error"), "{text}");
+    }
+
     /// Draw `s` on a `w`×`h` test terminal and return the buffer.
     fn draw_sized(s: &TuiState, w: u16, h: u16) -> ratatui::buffer::Buffer {
         use ratatui::Terminal;
@@ -5143,6 +5291,122 @@ mod tests {
         s.set_rows(vec![row("r/a", ArtifactState::Installed)]);
         s.set_status("installed r/a");
         assert_eq!(frame(&s).status, "installed r/a");
+    }
+
+    /// The title row cells of the drawn status, as text and the first cell's style.
+    fn status_cells(s: &TuiState, w: u16) -> (String, ratatui::style::Style) {
+        let buf = draw_sized(s, w, 24);
+        let row: String = (0..w).map(|x| buf[(x, 0)].symbol()).collect();
+        let at = row
+            .find('!')
+            .or_else(|| row.find("installed"))
+            .expect("a status is drawn");
+        let cell = &buf[(at as u16, 0)];
+        (
+            row,
+            ratatui::style::Style::new().fg(cell.fg).add_modifier(cell.modifier),
+        )
+    }
+
+    #[test]
+    fn error_status_draws_a_marker_in_the_error_style() {
+        use crate::tui::state::Origin;
+        let mut s = TuiState::new();
+        s.set_error_status("install failed", Origin::User);
+        let (row, style) = status_cells(&s, 80);
+        assert!(row.contains("! install failed"), "{row:?}");
+        let want = theme::current().status_error;
+        assert_eq!(style.fg, want.fg);
+        assert!(style.add_modifier.contains(want.add_modifier));
+    }
+
+    #[test]
+    fn long_error_status_keeps_its_marker_and_ends_in_an_ellipsis() {
+        use crate::tui::state::Origin;
+        let mut s = TuiState::new();
+        s.set_error_status("registry unreachable ".repeat(10), Origin::Background);
+        let (row, _) = status_cells(&s, 80);
+        let status = row[row.find('!').expect("marker kept")..].trim_end();
+        assert!(status.starts_with("! "), "{status:?}");
+        assert!(status.ends_with('…'), "{status:?}");
+    }
+
+    fn kept_error(summary: &str, detail: Vec<String>) -> crate::tui::state::PendingError {
+        crate::tui::state::PendingError {
+            notice: crate::tui::failure::ErrorNotice {
+                summary: summary.to_string(),
+                detail,
+                remedy: None,
+                fix: Some(crate::tui::failure::FixKind::Retry),
+                auto_open: true,
+            },
+            action: None,
+            origin: crate::tui::state::Origin::User,
+        }
+    }
+
+    #[test]
+    fn a_kept_error_status_ends_with_the_e_hint_the_ellipsis_never_cuts() {
+        use crate::tui::state::Origin;
+        let mut s = TuiState::new();
+        let summary = "registry unreachable ".repeat(10);
+        s.last_error = Some(kept_error(&summary, vec![]));
+        s.set_error_status(summary, Origin::User);
+        let (row, _) = status_cells(&s, 80);
+        let status = row[row.find('!').expect("marker kept")..].trim_end();
+        assert!(status.ends_with("… (e: details)"), "{status:?}");
+
+        s.enter_help();
+        let model = frame(&s);
+        assert!(!model.error_hint, "`e` does nothing over another dialog");
+        s.last_error = None;
+        s.mode = Mode::List;
+        assert!(!frame(&s).error_hint);
+    }
+
+    /// A fix kind with no action held draws the Close-only notice.
+    #[test]
+    fn an_error_dialog_without_a_held_action_draws_close_alone() {
+        let mut s = TuiState::new();
+        s.open_error_notice(kept_error("install failed", vec![]));
+        let text = screen(&draw_sized(&s, 80, 24));
+        assert!(text.contains("Close"), "{text}");
+        assert!(!text.contains("Retry"), "{text}");
+    }
+
+    #[test]
+    fn a_long_error_body_draws_scrolled_at_80x24() {
+        let detail: Vec<String> = (0..60).map(|i| format!("cause line {i:02}")).collect();
+        let mut s = TuiState::new();
+        s.set_term_size((80, 24));
+        s.open_error_notice(kept_error("install failed", detail));
+        let top = screen(&draw_sized(&s, 80, 24));
+        assert!(top.contains("cause line 00"), "{top}");
+        s.scroll_popup(10);
+        assert!(s.error_scroll > 0);
+        let scrolled = screen(&draw_sized(&s, 80, 24));
+        assert!(!scrolled.contains("cause line 00"), "{scrolled}");
+        assert!(scrolled.contains("cause line 1"), "{scrolled}");
+    }
+
+    #[test]
+    fn info_status_draws_without_a_marker_in_the_message_style() {
+        let mut s = TuiState::new();
+        s.set_status("installed r/a");
+        let (row, style) = status_cells(&s, 80);
+        assert!(!row.contains('!'), "{row:?}");
+        let want = theme::current().status_message;
+        assert_eq!(style.fg, want.fg);
+        assert!(style.add_modifier.contains(want.add_modifier));
+    }
+
+    #[test]
+    fn fallback_status_text_is_always_info() {
+        let s = TuiState::new();
+        assert!(s.loading && s.status_line.is_empty());
+        let model = frame(&s);
+        assert_eq!(model.status, "loading catalog…");
+        assert_eq!(model.status_severity, StatusSeverity::Info);
     }
 
     #[test]

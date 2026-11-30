@@ -88,8 +88,9 @@ use crate::tui::install_progress::InstallModal;
 use super::adoption::{self, Background};
 use super::config_dialog::ConfigEdit;
 use super::event::{BatchOp, TuiAction, TuiInput, drop_typeahead, handle};
+use super::failure::{ErrorNotice, FixKind};
 use super::render::{draw, frame, sanitize_member_label};
-use super::state::{ArtifactState, Mode, PinChanges, TuiRow, TuiState, ViewMode};
+use super::state::{ArtifactState, Mode, Origin, PendingError, PinChanges, StatusSeverity, TuiRow, TuiState, ViewMode};
 use super::terminal_guard::TerminalGuard;
 use super::theme;
 use super::update_check::{CheckMsg, RowCheck, UpdateChecker, eligible_for_recheck};
@@ -310,6 +311,7 @@ pub async fn run(
     terminal.clear()?;
 
     let mut state = TuiState::new();
+    state.project_setup_available = project_init.is_some();
     // The live terminal size feeds the detail pane's scroll clamp; the
     // state default (80×24) covers the (unlikely) size query failure.
     if let Ok(size) = crossterm::terminal::size() {
@@ -349,6 +351,9 @@ pub async fn run(
     start_adoption(&ctx, &mut state, &mut adoption);
     if project_init.as_ref().is_some_and(|p| p.fell_back) {
         state.set_status("no grimoire.toml · g sets one up");
+    }
+    if typeahead_due(Mode::List, state.mode, true) {
+        drop_typeahead(&mut state, std::iter::from_fn(next_queued_event));
     }
     terminal.draw(|f| draw(f, &frame(&state)))?;
 
@@ -443,15 +448,37 @@ pub async fn run(
         // A search edit may surface new installed rows — schedule debounced
         // per-row checks after the transition applies (below).
         let was_searching = state.mode == Mode::Search;
+        let mode_before = state.mode;
         let action = handle(&mut state, input);
         // An action that ran awaited the registry while the user kept typing.
         let ran_action = matches!(
             action,
-            TuiAction::Batch { .. } | TuiAction::ForceRetry { .. } | TuiAction::MemberAction { .. }
+            TuiAction::Batch { .. }
+                | TuiAction::ForceRetry { .. }
+                | TuiAction::MemberAction { .. }
+                | TuiAction::RetryFailed { .. }
+                | TuiAction::Relock
+                | TuiAction::Refresh
+                | TuiAction::LoadVersions { .. }
         );
         match action {
             TuiAction::Quit => break,
             TuiAction::None => {}
+            TuiAction::RetryFailed { op, rows, pins } => {
+                let modal = InstallModal::new(&mut terminal, batch_title(op));
+                let ran = retry_failed(&ctx, &mut state, op, &rows, pins, &modal).await;
+                if !ran.is_empty() {
+                    recheck_rows(&ctx, &state, &mut checker, &ran);
+                }
+            }
+            TuiAction::Relock => {
+                state.set_status("updating lock…");
+                terminal.draw(|f| draw(f, &frame(&state)))?;
+                relock_and_report(&ctx, &mut state).await;
+            }
+            TuiAction::OfferInit => {
+                offer_init(&mut state, project_init.as_ref().map(|init| init.config_path.as_path()));
+            }
             TuiAction::Refresh => {
                 state.set_loading(true);
                 state.set_status("refreshing catalog…");
@@ -466,6 +493,8 @@ pub async fn run(
                 .await;
             }
             TuiAction::Batch { op, rows } => {
+                // New work makes the previous failure stale; its own failure sets it again.
+                state.last_error = None;
                 // A modal gauge animates over the marked rows during the
                 // otherwise frozen inline batch: `run_batch_with_progress`
                 // drives start/advance/finish at the per-row grain (n/total +
@@ -487,6 +516,7 @@ pub async fn run(
                 }
             }
             TuiAction::ForceRetry { row, op, pins, force } => {
+                state.last_error = None;
                 // The user chose the dialog's action: re-issue the identical
                 // action with `force`. Runs through the same batch seam so
                 // progress, status and row recomputation stay identical to the
@@ -498,10 +528,11 @@ pub async fn run(
                 }
             }
             TuiAction::MemberAction { op, repo, kind, name } => {
+                state.last_error = None;
                 // P4.4: per-member install/update/uninstall.
                 // Offline guard: install/update need the network.
                 if ctx.offline && op != BatchOp::Uninstall {
-                    state.set_status("offline — cannot install/update");
+                    state.set_error_status("offline — cannot install/update", Origin::User);
                 } else {
                     // A single member is one action — show an indeterminate
                     // "working… <repo>" frame over the frozen inline op rather
@@ -525,9 +556,10 @@ pub async fn run(
                         {
                             recheck_rows(&ctx, &state, &mut checker, &[idx]);
                         }
+                        // A failure raised these itself, ahead of its report.
+                        show_settings_ledger(&mut state, &ledger, op);
+                        show_mod_notes(&mut state, &hooks);
                     }
-                    show_settings_ledger(&mut state, &ledger, op);
-                    show_mod_notes(&mut state, &hooks);
                 }
             }
             TuiAction::LoadCompanion { repo } => {
@@ -642,12 +674,13 @@ pub async fn run(
                     bundle_checker.spawn_fetch(state.scope_label.clone(), bundle_repo, &options);
                 }
             }
-            TuiAction::OpenUrl { url } => {
-                state.set_status(match open_url(&url) {
-                    Ok(()) => format!("opened {url}"),
-                    Err(e) => format!("open failed: {e}"),
-                });
-            }
+            TuiAction::OpenUrl { url } => match open_url(&url) {
+                Ok(()) => state.set_status(format!("opened {url}")),
+                Err(e) => {
+                    let notice = notice_of(format!("open failed: {e}"), &anyhow::Error::new(e), ctx.locked);
+                    report_failure(&mut state, Origin::User, notice, None);
+                }
+            },
             TuiAction::ToggleScope => {
                 if ctx.toggle_scope() {
                     after_scope_swap(&ctx, &mut state, &mut checker, &mut bundle_checker, &mut adoption);
@@ -659,7 +692,10 @@ pub async fn run(
             }
             TuiAction::OpenConfig => match open_config_dialog(&ctx) {
                 Ok(dialog) => state.open_config(dialog),
-                Err(e) => state.set_status(format!("config unavailable: {e:#}")),
+                Err(e) => {
+                    let notice = notice_of(format!("config unavailable: {e:#}"), &e, ctx.locked);
+                    report_failure(&mut state, Origin::User, notice, None);
+                }
             },
             TuiAction::ConfigWrite(edit) => {
                 preview.restore(&mut state, &mut theme::set);
@@ -692,11 +728,13 @@ pub async fn run(
                 }
             }
             TuiAction::InitProject => {
+                state.last_error = None;
                 if let Some(init) = &project_init {
                     match (init.create)() {
                         Ok(swap) => {
                             let created = init.config_path.display().to_string();
                             project_init = None;
+                            state.project_setup_available = false;
                             ctx.alt = Some(swap);
                             ctx.toggle_scope();
                             after_scope_swap(&ctx, &mut state, &mut checker, &mut bundle_checker, &mut adoption);
@@ -704,7 +742,10 @@ pub async fn run(
                         }
                         // The session stays in its current scope, and `g`
                         // offers the setup again.
-                        Err(e) => state.set_status(format!("project setup failed: {e:#}")),
+                        Err(e) => {
+                            let notice = notice_of(format!("project setup failed: {e:#}"), &e, ctx.locked);
+                            report_failure(&mut state, Origin::User, notice, None);
+                        }
                     }
                 }
             }
@@ -716,9 +757,7 @@ pub async fn run(
             schedule_row_checks(&ctx, &state, &mut checker, Instant::now());
         }
 
-        // Keys typed while the action ran were meant for the list, not for the
-        // dialog it just opened, whose destructive button a queued pair confirms.
-        if ran_action && state.mode == Mode::ConfirmForce {
+        if typeahead_due(mode_before, state.mode, ran_action) {
             drop_typeahead(&mut state, std::iter::from_fn(next_queued_event));
         }
 
@@ -762,6 +801,17 @@ async fn reload_catalog(
     arm_background_checks(ctx, state, checker);
 }
 
+/// Whether the keys queued during one loop pass must be dropped: keys typed
+/// while an action ran, or before a dialog this pass opened was drawn, were
+/// meant for the list, and a queued pair would confirm the dialog's button.
+fn typeahead_due(before: Mode, after: Mode, ran_action: bool) -> bool {
+    match after {
+        Mode::ConfirmForce => ran_action,
+        Mode::ErrorNotice => ran_action || before != Mode::ErrorNotice,
+        _ => false,
+    }
+}
+
 /// The next terminal event already queued, as [`drop_typeahead`] reads it: a
 /// resize carries the new size, any other event `None`. Ends at an empty queue.
 fn next_queued_event() -> Option<Option<(u16, u16)>> {
@@ -784,6 +834,7 @@ fn after_scope_swap(
     bundle_checker: &mut super::bundle_member_fetch::BundleMemberChecker,
     adoption: &mut Background,
 ) {
+    state.drop_error_fix();
     state.set_scope_label(&ctx.scope_label);
     state.set_invocation(&ctx.invocation);
     state.set_clients(client_names(ctx));
@@ -1027,6 +1078,59 @@ fn apply_outdated_if_fresh(state: &mut TuiState, repo: &str, msg_generation: u64
     is_generation_fresh(msg_generation, live_generation) && state.mark_outdated_if_installed(repo)
 }
 
+/// Fold one failed row check into the generation's single background report,
+/// one entry per artifact: a re-scheduled check replaces its own entry.
+/// A check from a superseded scope says nothing about the current rows and is
+/// dropped. Returns `true` when a report was made.
+fn record_check_failure(
+    state: &mut TuiState,
+    repo: String,
+    error: String,
+    generation: u64,
+    live_generation: u64,
+) -> bool {
+    if !is_generation_fresh(generation, live_generation) {
+        return false;
+    }
+    // `report_failure` logs only the summary and the first five lines, so each
+    // artifact's own error is logged here to keep the rest recoverable.
+    tracing::warn!(repo = %repo, "update check failed: {error}");
+    if state.check_failures.0 != generation {
+        state.check_failures = (generation, std::collections::BTreeMap::new());
+    }
+    state.check_failures.1.insert(repo, error);
+    let failed = &state.check_failures.1;
+    let mut detail: Vec<String> = failed
+        .iter()
+        .take(LISTED_FAILURES)
+        .map(|(repo, error)| format!("{repo}: {error}"))
+        .collect();
+    if failed.len() > LISTED_FAILURES {
+        detail.push(more_in_log(failed.len() - LISTED_FAILURES));
+    }
+    let count = failed.len();
+    let notice = ErrorNotice {
+        summary: format!(
+            "update check failed for {count} artifact{} (tui.log)",
+            if count == 1 { "" } else { "s" }
+        ),
+        detail,
+        remedy: None,
+        fix: None,
+        auto_open: false,
+    };
+    report_failure(state, Origin::Background, notice, None);
+    true
+}
+
+/// Drop a passed row check from the generation's failures. No report is made:
+/// the count shown corrects itself at the next failure.
+fn clear_check_failure(state: &mut TuiState, repo: &str, generation: u64) {
+    if state.check_failures.0 == generation {
+        state.check_failures.1.remove(repo);
+    }
+}
+
 /// Drain every pending [`CheckMsg`] non-blockingly and apply it to `state`.
 /// Returns `true` when anything changed (so the caller redraws). This is the
 /// only place background results touch the screen model — through the pure
@@ -1064,14 +1168,23 @@ fn drain_checks(
             // The in-flight slot is freed by the task itself on completion,
             // so no bookkeeping is needed here.
             CheckMsg::RowOutdated { repo, generation } => {
+                clear_check_failure(state, &repo, generation);
                 if apply_outdated_if_fresh(state, &repo, generation, live_generation) {
                     changed = true;
                 }
             }
-            CheckMsg::RowUpToDate { generation, .. } | CheckMsg::Failed { generation, .. } => {
-                // No state change either way; the stamp is irrelevant beyond
-                // the (intentional) no-op. Stale stamps are simply ignored.
-                let _ = generation;
+            // An up-to-date row changes nothing on screen.
+            CheckMsg::RowUpToDate { repo, generation } => {
+                clear_check_failure(state, &repo, generation);
+            }
+            CheckMsg::Failed {
+                repo,
+                error,
+                generation,
+            } => {
+                if record_check_failure(state, repo, error, generation, live_generation) {
+                    changed = true;
+                }
             }
         }
     }
@@ -1480,16 +1593,20 @@ async fn reload_into(ctx: &TuiContext, state: &mut TuiState, force: bool) {
                 RegistryDisplay::of(ctx),
             );
         }
-        Err(e) => {
-            tracing::warn!(error = %e, "catalog load failed; TUI degrading to empty rows");
-            state.set_status(format!("catalog load failed: {e}"));
-            state.set_loading(false);
-        }
+        Err(e) => report_catalog_failure(state, e, ctx.locked),
     }
     // Last, so the success arm's status reset (`apply_catalog_results`)
     // cannot wipe it: a catalog that loaded fine still renders every row
     // `not-installed` when the lock behind the badges was unreadable.
     note_unreadable_lock(ctx, lock.as_ref(), state);
+}
+
+/// Report a failed catalog load; the rows already shown stay.
+fn report_catalog_failure(state: &mut TuiState, e: crate::catalog::catalog_error::CatalogError, locked: bool) {
+    let summary = format!("catalog load failed: {e}");
+    let notice = notice_of(summary, &anyhow::Error::from(crate::error::Error::from(e)), locked);
+    report_failure(state, Origin::User, notice, Some(TuiAction::Refresh));
+    state.set_loading(false);
 }
 
 /// Aggregate the per-registry health verdict a finished catalog load implies.
@@ -1597,10 +1714,11 @@ fn c019_filter_emptied(group: &catalog_service::CatalogGroup, registries: &[Reso
 /// - `set_default_registry` / `set_registry_order` keep D-ELIDE / F13 in sync.
 /// - `set_registry_health` stores the per-registry offline/truncated verdict.
 /// - `set_registry_labels` stores the alias map for display (A/B display labels).
-/// - `set_status(String::new())` is the **B1 regression guard**: clears the
+/// - `clear_status_on_reload` is the **B1 regression guard**: clears the
 ///   transient "refreshing catalog…" / "loading catalog…" message on success
 ///   so the status falls through to the registry-health line (D-DEGRADE) or
-///   marked-count.  Any caller that skips this call will regress B1.
+///   marked-count, while keeping a failure the user started.  Any caller that
+///   skips this call will regress B1.
 /// - `apply_default_collapse` seeds the collapse set from `expand_levels` so the
 ///   tree opens folded to the configured depth. On the **load** path only — the
 ///   background-refresh path (`merge_catalog_rows`) never calls this, so a live
@@ -1632,9 +1750,10 @@ fn apply_catalog_results(
     state.set_registry_labels(display.labels);
     // Clear the transient message so the render status falls through to the
     // registry-health line (D-DEGRADE) or marked-count; `set_rows` already
-    // cleared the loading flag. Empty/gated registries surface as 0/0 tree
-    // roots (D-EMPTY), so no count string is needed here.
-    state.set_status(String::new());
+    // cleared the loading flag. A failure of user-started work survives the
+    // reload. Empty/gated registries surface as 0/0 tree roots (D-EMPTY), so
+    // no count string is needed here.
+    state.clear_status_on_reload();
 }
 
 /// Resolve a catalog entry's optional kind field, substituting `"-"` when
@@ -2438,8 +2557,9 @@ fn note_unreadable_lock(ctx: &TuiContext, lock: Option<&GrimoireLock>, state: &m
     if e.is_not_found() {
         return;
     }
-    tracing::warn!(error = %e, "lock unreadable; every row degrades to not-installed");
-    state.set_status(format!("lock unreadable — install state not shown: {e}"));
+    let summary = format!("lock unreadable — install state not shown: {e}");
+    let notice = notice_of(summary, &anyhow::Error::from(crate::error::Error::from(e)), ctx.locked);
+    report_failure(state, Origin::Background, notice, None);
 }
 
 /// Best-effort scope load for badges (advisory — never fails the TUI).
@@ -2718,7 +2838,7 @@ async fn load_versions(ctx: &TuiContext, state: &mut TuiState, row: usize) {
     };
     // A2: use authoritative registry + repository fields directly.
     if r.registry.is_empty() || r.repository.is_empty() {
-        state.set_status(format!("malformed catalog repo: {}", r.repo));
+        state.set_error_status(format!("malformed catalog repo: {}", r.repo), Origin::User);
         state.cancel_version();
         return;
     }
@@ -2730,8 +2850,13 @@ async fn load_versions(ctx: &TuiContext, state: &mut TuiState, row: usize) {
             state.cancel_version();
         }
         Err(e) => {
-            state.set_status(format!("tag lookup failed: {e}"));
+            let summary = format!("tag lookup failed: {e}");
+            // Back on the list first, so the dialog can open over it.
             state.cancel_version();
+            let notice = notice_of(summary, &anyhow::Error::from(crate::error::Error::from(e)), ctx.locked);
+            // No retry is held: the picker is closed, and a catalog reload makes
+            // `row` name another artifact, so a later retry would list its tags.
+            report_failure(state, Origin::User, notice, None);
         }
     }
 }
@@ -2853,6 +2978,32 @@ async fn run_batch_with_progress(
     run_batch_scoped(ctx, state, rows, op, progress, &ForceScope::from(force), carried).await;
 }
 
+/// Run the error dialog's retry: the rows a batch failed on, never forced,
+/// carrying the pins the failed attempt moved. Returns the rows it ran.
+async fn retry_failed(
+    ctx: &TuiContext,
+    state: &mut TuiState,
+    op: BatchOp,
+    rows: &[usize],
+    pins: PinChanges,
+    progress: &dyn InstallProgress,
+) -> Vec<usize> {
+    state.last_error = None;
+    // A delete is confirmed by its own dialog; retrying one here would delete
+    // files with no confirmation, so the batch never holds one and none runs.
+    let rows: Vec<usize> = if op == BatchOp::Uninstall {
+        Vec::new()
+    } else {
+        rows.iter().copied().filter(|&i| i < state.rows.len()).collect()
+    };
+    if rows.is_empty() {
+        state.set_status("nothing to retry");
+        return rows;
+    }
+    run_batch_scoped(ctx, state, &rows, op, progress, &ForceScope::None, pins).await;
+    rows
+}
+
 /// As [`run_batch_with_progress`], with what a forced retry overrides: the nodes
 /// its dialog listed, within the row's own force set.
 async fn run_batch_scoped(
@@ -2866,7 +3017,7 @@ async fn run_batch_scoped(
 ) {
     // Install/update need the network; uninstall is purely local.
     if ctx.offline && op != BatchOp::Uninstall {
-        state.set_status("offline — cannot install/update");
+        state.set_error_status("offline — cannot install/update", Origin::User);
         return;
     }
     let (verb, verbed) = match op {
@@ -2877,6 +3028,7 @@ async fn run_batch_scoped(
     let total = rows.len();
     let (mut ok, mut failed) = (0usize, 0usize);
     let mut last_err: Option<String> = None;
+    let mut failures: Vec<FailedRow> = Vec::new();
     let mut held_remedy: Option<String> = None;
     // A refusal `--force` resolves, queued for the modal confirmation below,
     // with the nodes its dialog lists.
@@ -2979,7 +3131,7 @@ async fn run_batch_scoped(
                 if let Some(ahead) = hooks_ahead(&e) {
                     hooks.extend(ahead);
                 }
-                last_err = Some(match e.downcast_ref::<HeldRefusal>() {
+                let line = match e.downcast_ref::<HeldRefusal>() {
                     Some(_) => {
                         held_remedy = Some(held_lead(total).to_string());
                         held_refusal_line(&row.repo, total)
@@ -2990,7 +3142,14 @@ async fn run_batch_scoped(
                         }
                         failure_line(&row.repo, &e)
                     }
+                };
+                // The dialog lists at most a few rows and points at `tui.log` for the rest.
+                tracing::error!("{}: {}", row.repo, stripped_chain(&e).join(": "));
+                failures.push(FailedRow {
+                    row: i,
+                    notice: notice_of(line.clone(), &e, ctx.locked),
                 });
+                last_err = Some(line);
             }
         }
     }
@@ -3021,7 +3180,7 @@ async fn run_batch_scoped(
 
     // A completed batch consumes the marks (they describe past intent).
     state.clear_marks();
-    state.set_status(batch_line(&BatchTally {
+    let line = batch_line(&BatchTally {
         verbed,
         total,
         ok,
@@ -3037,7 +3196,20 @@ async fn run_batch_scoped(
         kept: &kept,
         removed_dependencies: &removed_dependencies,
         grim: &ctx.invocation,
-    }));
+    });
+    let report = (!failures.is_empty()).then(|| {
+        let notice = batch_notice(line.clone(), &failures);
+        // A failed delete is never retried from the dialog, and a retry never
+        // forces: one held after an Overwrite would repeat the flag prompt's
+        // step without asking again.
+        let retry = (op != BatchOp::Uninstall && matches!(force, ForceScope::None)).then(|| TuiAction::RetryFailed {
+            op,
+            rows: failures.iter().map(|f| f.row).collect(),
+            pins: pins.clone(),
+        });
+        (notice, retry)
+    });
+    state.set_status(line);
     // Raised last so it overlays the settled status line rather than being
     // clobbered by it.
     if let Some((row, op, repo, detail, nodes)) = refused {
@@ -3052,6 +3224,58 @@ async fn run_batch_scoped(
     }
     show_settings_ledger(state, &ledger, op);
     show_mod_notes(state, &hooks);
+    // Reported after every other dialog and panel: one raised over the error
+    // dialog would leave it pending behind a mode that is not `ErrorNotice`.
+    if let Some((notice, retry)) = report {
+        report_failure(state, Origin::User, notice, retry);
+    }
+}
+
+/// One row a batch failed on: its `rows` index and its notice, summarised by its status line.
+struct FailedRow {
+    row: usize,
+    notice: ErrorNotice,
+}
+
+/// How many failures an error dialog lists before pointing at `tui.log`.
+const LISTED_FAILURES: usize = 5;
+
+/// The line that stands for the `hidden` failures past [`LISTED_FAILURES`].
+fn more_in_log(hidden: usize) -> String {
+    format!("… and {hidden} more in tui.log")
+}
+
+/// The one notice for a batch's failed rows. A fix, remedy or auto-open holds
+/// only when every row agrees, so the dialog never offers what one row refuses.
+fn batch_notice(summary: String, rows: &[FailedRow]) -> ErrorNotice {
+    let detail = match rows {
+        [one] => one.notice.detail.clone(),
+        _ => {
+            let mut lines: Vec<String> = rows
+                .iter()
+                .take(LISTED_FAILURES)
+                .map(|r| r.notice.summary.clone())
+                .collect();
+            if rows.len() > LISTED_FAILURES {
+                lines.push(more_in_log(rows.len() - LISTED_FAILURES));
+            }
+            lines
+        }
+    };
+    let first = rows.first().map(|r| &r.notice);
+    let fix = first
+        .and_then(|n| n.fix)
+        .filter(|fix| rows.iter().all(|r| r.notice.fix == Some(*fix)));
+    let remedy = first
+        .and_then(|n| n.remedy.clone())
+        .filter(|remedy| rows.iter().all(|r| r.notice.remedy.as_ref() == Some(remedy)));
+    ErrorNotice {
+        summary,
+        detail,
+        remedy,
+        fix,
+        auto_open: rows.iter().all(|r| r.notice.auto_open),
+    }
 }
 
 /// A delete refused by a drifted value a declaration still reaches. `grim
@@ -4682,6 +4906,71 @@ fn row_refresh(op: BatchOp, kind: ArtifactKind, name: &str) -> Refresh {
     }
 }
 
+/// Bring the lock in line with the declaration and install nothing: plain
+/// `grim lock`, under the config lock and the `--locked` refusal. Returns the
+/// pins it moved or dropped.
+///
+/// # Errors
+///
+/// The `--locked` refusal, a declaration or lock read, the relock (a major
+/// downgrade refuses with 78), a settings conflict (78), or the save.
+async fn relock_only(ctx: &TuiContext) -> anyhow::Result<PinChanges> {
+    let _guard = config_guard(ctx)?;
+    require_in_line(ctx)?;
+    let (_options, _registries, set) = load_scope_declaration(ctx)?;
+    let previous = load_previous(&ctx.lock_path)?;
+    let prior = previous.as_ref().map(|lock| Prior::checked(lock, &set));
+    let run = LockRun::in_scope(ctx.offline, &ctx.invocation);
+    // Default options: accepting a lower major stays `grim lock --allow-downgrade`
+    // in a shell, so a key here never moves a pin down a major.
+    let options = ResolveOptions::default();
+    let target = target_lock(
+        &set,
+        prior.as_ref(),
+        &Refresh::Nothing,
+        &ctx.access,
+        &options,
+        &config_anchor(ctx),
+        run,
+    )
+    .await
+    .map_err(|e| with_remedy(e.naming(&ctx.invocation), &RemedyCommand::Lock));
+    let target = grim(target)?;
+    refuse_settings_conflict(ctx, &target.lock).await?;
+    // The save of a non-Update op is `grim lock`'s: prove the dropped pins, then save.
+    let relocked = save_relock(ctx, BatchOp::Install, &Refresh::Nothing, target, previous.as_ref()).await?;
+    crate::command::lock::warn_moved_bundle_pins(previous.as_ref(), &relocked.lock);
+    Ok(relocked.pins)
+}
+
+/// Run the error dialog's project setup: open the setup confirmation for
+/// `config_path`, whose own confirm writes the config; nothing is written here.
+fn offer_init(state: &mut TuiState, config_path: Option<&std::path::Path>) {
+    match config_path {
+        Some(path) => state.open_confirm_init(&path.display().to_string()),
+        None => state.set_status("project setup is not available here"),
+    }
+}
+
+/// Run the error dialog's relock: the status line on success, the error
+/// dialog on failure, whose retry is the relock again.
+async fn relock_and_report(ctx: &TuiContext, state: &mut TuiState) {
+    state.last_error = None;
+    match relock_only(ctx).await {
+        Ok(pins) => {
+            recompute_states(ctx, state);
+            state.set_status(format!(
+                "lock updated; repeat the action that failed{}",
+                moved_note(&pins)
+            ));
+        }
+        Err(e) => {
+            let notice = notice_of(failure_line("lock update failed", &e), &e, ctx.locked);
+            report_failure(state, Origin::User, notice, Some(TuiAction::Relock));
+        }
+    }
+}
+
 /// A saved relock.
 struct Relocked {
     lock: GrimoireLock,
@@ -5225,33 +5514,85 @@ async fn perform_local_dev(
 /// The status-line sentence for a failed action.
 ///
 /// A containment refusal is spelled out in plain words with its remediation,
-/// and gets **no override control of any kind** — not a popup, not a button.
-/// Offering one on a security refusal trains click-through
-/// (`adr_anchor_escape_recovery.md` §D3), and `--force` does not bypass
-/// containment anyway. Keyed on grim's own reason classification, never on the
-/// error text or an exit code.
+/// gets **no override control of any kind**, and opens no dialog by itself; the
+/// notice `e` reopens carries `Close` alone. Offering a control on a security
+/// refusal trains click-through (`adr_anchor_escape_recovery.md` §D3), and
+/// `--force` does not bypass containment anyway. Keyed on grim's own reason
+/// classification, never on the error text or an exit code.
 fn failure_line(repo: &str, e: &anyhow::Error) -> String {
-    // The whole chain: an outer context's advice alone can read as the cause.
-    // [`moved_note`], [`HookNote::lead`] and [`relock_lead`] name these contexts, so
-    // they stay out of it, and so does the CLI's sentence naming the relock's skip.
-    let relock = e.is::<RelockRefused>();
-    let skip = usize::from(e.is::<MovedAhead>()) + usize::from(e.is::<HooksAhead>()) + usize::from(relock);
-    let chain = e
-        .chain()
-        .skip(skip)
-        .skip_while(|cause| relock && cause.downcast_ref::<crate::error::Error>().is_none())
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(": ");
+    let chain = stripped_chain(e).join(": ");
     let detail = if crate::error::classify(e).reason == Some(crate::error::ErrorReason::AnchorEscape) {
-        "a recorded path resolves outside its anchor root; grim will not read or write \
-         through it — uninstall and reinstall to repair. Files may remain on disk."
+        super::failure::ANCHOR_ESCAPE_REPAIR
     } else {
         chain.lines().next().unwrap_or_default()
     };
     // Row names and error chains carry registry text, and ratatui drops an ESC
     // but draws the rest of its sequence.
     sanitize_member_label(&format!("{repo}: {detail}"))
+}
+
+/// Each cause of `e`, outermost first, without the TUI-local context layers.
+fn stripped_chain(e: &anyhow::Error) -> Vec<String> {
+    // The whole chain: an outer context's advice alone can read as the cause.
+    // [`moved_note`], [`HookNote::lead`] and [`relock_lead`] name these contexts, so
+    // they stay out of it, and so does the CLI's sentence naming the relock's skip.
+    let relock = e.is::<RelockRefused>();
+    let skip = usize::from(e.is::<MovedAhead>()) + usize::from(e.is::<HooksAhead>()) + usize::from(relock);
+    e.chain()
+        .skip(skip)
+        .skip_while(|cause| relock && cause.downcast_ref::<crate::error::Error>().is_none())
+        .map(ToString::to_string)
+        .collect()
+}
+
+/// Builds the notice for `e`: `summary` is the status text, the detail is the stripped chain.
+fn notice_of(summary: String, e: &anyhow::Error, locked: bool) -> ErrorNotice {
+    super::failure::notice_for(&summary, stripped_chain(e), crate::error::classify(e), locked)
+}
+
+/// The action the offered fix runs, or `None` when this site cannot honour it.
+fn fix_action(fix: Option<FixKind>, retry: Option<TuiAction>, init_available: bool) -> Option<TuiAction> {
+    match fix? {
+        FixKind::Retry => retry,
+        FixKind::Relock => Some(TuiAction::Relock),
+        FixKind::OfferInit => init_available.then_some(TuiAction::OfferInit),
+    }
+}
+
+/// Log a failure once, put it on the status line and keep it for `e`; a user's
+/// failure opens its dialog when the list is in front. `retry` is what a
+/// Retry fix runs at this site; `None` where the site may not repeat itself.
+///
+/// A background failure never covers a user's failure, on the status line or
+/// in `last_error`: the user's is the one they are waiting to read.
+fn report_failure(state: &mut TuiState, origin: Origin, notice: ErrorNotice, retry: Option<TuiAction>) {
+    let logged = std::iter::once(&notice.summary)
+        .chain(&notice.detail)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(": ");
+    match origin {
+        Origin::User => tracing::error!("{logged}"),
+        Origin::Background => tracing::warn!("{logged}"),
+    }
+    let user = origin == Origin::User;
+    if user || state.status_severity != StatusSeverity::Error(Origin::User) {
+        state.set_error_status(notice.summary.clone(), origin);
+    }
+    let action = fix_action(notice.fix, retry, state.project_setup_available);
+    let open = user && notice.auto_open && state.mode == Mode::List;
+    let pending = PendingError { notice, action, origin };
+    if user
+        || state
+            .last_error
+            .as_ref()
+            .is_none_or(|last| last.origin == Origin::Background)
+    {
+        state.last_error = Some(pending.clone());
+    }
+    if open {
+        state.open_error_notice(pending);
+    }
 }
 
 /// grim's own description of a refusal `--force` resolves, or `None` for an
@@ -6325,7 +6666,7 @@ fn land_settings_gates(
         }
         Ok(Err(e)) => {
             tracing::warn!(error = %e, "settings gates could not be read; rows show their lifecycle only");
-            state.set_status("settings gates could not be read; see tui.log");
+            state.set_error_status("settings gates could not be read; see tui.log", Origin::User);
             true
         }
         Err(e) => {
@@ -7190,6 +7531,8 @@ pub(crate) fn resolve_member_tag(repo: &str, rows: &[TuiRow]) -> String {
 
 /// Run one bundle member's install, update or uninstall, and return the label
 /// for its status line, or `None` once the failure is on the status line.
+/// A failure raises the settings and mod panels itself, before its report, so
+/// the error dialog opens only over the list; the caller raises them on success.
 #[expect(
     clippy::too_many_arguments,
     reason = "the action and its member, plus the settings ledger and hook note it fills"
@@ -7252,7 +7595,18 @@ async fn member_action(
             }
             let lead = hooks_ahead(&e).map(HookNote::lead).unwrap_or_default();
             let skip = relock_lead(&e).map(|lead| format!("{lead}; ")).unwrap_or_default();
-            state.set_status(format!("{skip}{lead}{}{moved}", failure_line(repo, &e)));
+            let summary = format!("{skip}{lead}{}{moved}", failure_line(repo, &e));
+            // A failed delete is never retried from the dialog.
+            let retry = (op != BatchOp::Uninstall).then(|| TuiAction::MemberAction {
+                op,
+                repo: repo.to_string(),
+                kind,
+                name: name.to_string(),
+            });
+            let notice = notice_of(summary, &e, ctx.locked);
+            show_settings_ledger(state, ledger, op);
+            show_mod_notes(state, hooks);
+            report_failure(state, Origin::User, notice, retry);
             None
         }
     }
@@ -7778,6 +8132,111 @@ mod tests {
         assert_eq!(s.rows[0].state, ArtifactState::Outdated);
     }
 
+    fn fail_check(s: &mut TuiState, n: usize, generation: u64, live: u64) -> bool {
+        record_check_failure(s, format!("r/{n}"), format!("boom {n}"), generation, live)
+    }
+
+    #[test]
+    fn check_failures_share_one_growing_background_report() {
+        let mut s = TuiState::new();
+        assert!(fail_check(&mut s, 0, 1, 1));
+        assert_eq!(s.status_line, "update check failed for 1 artifact (tui.log)");
+        assert!(fail_check(&mut s, 1, 1, 1));
+        assert!(fail_check(&mut s, 2, 1, 1));
+        assert_eq!(s.status_line, "update check failed for 3 artifacts (tui.log)");
+        assert_eq!(s.status_severity, StatusSeverity::Error(Origin::Background));
+        assert_eq!(s.mode, Mode::List);
+        let last = s.last_error.as_ref().expect("a background notice");
+        assert_eq!(last.origin, Origin::Background);
+        assert_eq!(last.notice.detail, vec!["r/0: boom 0", "r/1: boom 1", "r/2: boom 2"]);
+    }
+
+    #[test]
+    fn a_repo_failing_twice_counts_once_and_a_pass_removes_it() {
+        let mut s = TuiState::new();
+        fail_check(&mut s, 0, 1, 1);
+        fail_check(&mut s, 0, 1, 1);
+        assert_eq!(s.status_line, "update check failed for 1 artifact (tui.log)");
+        fail_check(&mut s, 1, 1, 1);
+        clear_check_failure(&mut s, "r/0", 1);
+        assert_eq!(
+            s.status_line, "update check failed for 2 artifacts (tui.log)",
+            "a pass reports nothing"
+        );
+        fail_check(&mut s, 2, 1, 1);
+        assert_eq!(s.status_line, "update check failed for 2 artifacts (tui.log)");
+        assert_eq!(s.last_error.unwrap().notice.detail, vec!["r/1: boom 1", "r/2: boom 2"]);
+    }
+
+    #[test]
+    fn a_pass_from_another_generation_removes_nothing() {
+        let mut s = TuiState::new();
+        fail_check(&mut s, 0, 2, 2);
+        clear_check_failure(&mut s, "r/0", 1);
+        fail_check(&mut s, 1, 2, 2);
+        assert_eq!(s.status_line, "update check failed for 2 artifacts (tui.log)");
+    }
+
+    #[test]
+    fn check_failure_detail_caps_at_five_lines() {
+        let mut s = TuiState::new();
+        for n in 0..7 {
+            fail_check(&mut s, n, 1, 1);
+        }
+        let detail = &s.last_error.as_ref().unwrap().notice.detail;
+        assert_eq!(detail.len(), 6);
+        assert_eq!(detail[4], "r/4: boom 4");
+        assert_eq!(detail[5], "… and 2 more in tui.log");
+    }
+
+    #[test]
+    fn stale_check_failure_changes_nothing() {
+        let mut s = TuiState::new();
+        assert!(!fail_check(&mut s, 0, 0, 1));
+        assert_eq!(s.status_line, "");
+        assert!(s.last_error.is_none());
+    }
+
+    #[test]
+    fn new_generation_restarts_the_failure_count() {
+        let mut s = TuiState::new();
+        fail_check(&mut s, 0, 1, 1);
+        fail_check(&mut s, 1, 1, 1);
+        assert!(fail_check(&mut s, 2, 2, 2));
+        assert_eq!(s.status_line, "update check failed for 1 artifact (tui.log)");
+        assert_eq!(s.last_error.as_ref().unwrap().notice.detail, vec!["r/2: boom 2"]);
+    }
+
+    #[test]
+    fn check_failure_leaves_a_user_error_alone() {
+        let mut s = TuiState::new();
+        s.set_error_status("install failed", Origin::User);
+        let user = PendingError {
+            notice: ErrorNotice {
+                summary: "install failed".into(),
+                detail: vec![],
+                remedy: None,
+                fix: None,
+                auto_open: false,
+            },
+            action: None,
+            origin: Origin::User,
+        };
+        s.last_error = Some(user.clone());
+        fail_check(&mut s, 0, 1, 1);
+        assert_eq!(s.status_line, "install failed");
+        assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+        assert_eq!(s.last_error.as_ref().unwrap().notice, user.notice);
+    }
+
+    #[test]
+    fn check_failure_replaces_an_info_status() {
+        let mut s = TuiState::new();
+        s.set_status("3 rows".to_string());
+        fail_check(&mut s, 0, 1, 1);
+        assert_eq!(s.status_severity, StatusSeverity::Error(Origin::Background));
+    }
+
     #[test]
     fn catalog_ready_stamp_freshness_gates_the_merge() {
         // The same predicate that guards per-row flips guards the CatalogReady
@@ -7846,6 +8305,48 @@ mod tests {
             s.registry_labels.is_empty(),
             "registry_labels must reflect the passed map (empty in this fixture)"
         );
+    }
+
+    fn reload_with_status(s: &mut TuiState) {
+        apply_catalog_results(
+            s,
+            vec![installed_row("ghcr.io/acme/skill-a")],
+            crate::tui::state::RegistryHealth::default(),
+            false,
+            RegistryDisplay {
+                elision: None,
+                order: vec![],
+                locators: vec![],
+                labels: BTreeMap::new(),
+            },
+        );
+    }
+
+    #[test]
+    fn apply_catalog_results_keeps_a_user_error_and_clears_a_background_one() {
+        use crate::tui::state::{Origin, PendingError, StatusSeverity};
+        let mut s = TuiState::new();
+        s.last_error = Some(PendingError {
+            notice: crate::tui::failure::ErrorNotice {
+                summary: "boom".to_string(),
+                detail: vec![],
+                remedy: None,
+                fix: None,
+                auto_open: false,
+            },
+            action: None,
+            origin: Origin::User,
+        });
+        s.set_error_status("install failed", Origin::User);
+        reload_with_status(&mut s);
+        assert_eq!(s.status_line, "install failed");
+        assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+
+        s.set_error_status("refresh failed", Origin::Background);
+        reload_with_status(&mut s);
+        assert_eq!(s.status_line, "");
+        assert_eq!(s.status_severity, StatusSeverity::Info);
+        assert!(s.last_error.is_some(), "the kept error outlives a reload");
     }
 
     // GAP-2 extension: apply_catalog_results propagates non-empty labels map.
@@ -12717,7 +13218,7 @@ mod tests {
 
         let line = &state.status_line;
         assert_eq!(line.matches("skill 'a'").count(), 1, "named once: {line}");
-        let drawn = drawn_title_row(&state);
+        let drawn = drawn_title_row_behind_dialog(&mut state);
         assert!(drawn.contains("1 failed"), "ahead of the cut: {drawn:?}");
         assert!(drawn.contains("skill 'a'"), "ahead of the cut: {drawn:?}");
     }
@@ -12863,7 +13364,7 @@ mod tests {
         run_batch(&ctx, &mut state, &[0], BatchOp::Install).await;
 
         assert_ne!(pin_of(&ctx, "a"), pin, "the relock saved before the install failed");
-        let drawn = drawn_title_row(&state);
+        let drawn = drawn_title_row_behind_dialog(&mut state);
         assert!(drawn.contains("1 failed"), "ahead of the cut: {drawn:?}");
         assert!(drawn.contains("skill 'a'"), "ahead of the cut: {drawn:?}");
     }
@@ -13042,6 +13543,20 @@ mod tests {
     /// The title row as an 80-column terminal draws it.
     fn drawn_title_row(state: &TuiState) -> String {
         drawn_title_row_at(state, 80)
+    }
+
+    /// The title row the error dialog covers: the status line it leaves behind.
+    fn drawn_title_row_behind_dialog(state: &mut TuiState) -> String {
+        assert_eq!(state.mode, Mode::ErrorNotice, "{}", state.status_line);
+        let pending = state.pending_error.take();
+        // An open dialog draws no `e` hint, so none is drawn here either.
+        let last = state.last_error.take();
+        state.mode = Mode::List;
+        let drawn = drawn_title_row(state);
+        state.pending_error = pending;
+        state.last_error = last;
+        state.mode = Mode::ErrorNotice;
+        drawn
     }
 
     /// The title row as a `width`-column terminal draws it.
@@ -19487,6 +20002,998 @@ mod tests {
         assert!(line.starts_with("r/alpha: "), "got {line}");
     }
 
+    mod failure_report {
+        use super::*;
+        use crate::cli::exit_code::ExitCode;
+        use crate::error::{Classification, ErrorReason};
+        use crate::oci::access::error::{AccessError, AccessErrorKind};
+        use crate::oci::access::{CatalogListing, Operation};
+        use crate::oci::manifest::OciManifest;
+        use crate::oci::{Digest, PinnedIdentifier};
+        use crate::tui::failure::notice_for;
+
+        /// A registry that answers every call with a transport failure (exit 69).
+        struct Down;
+
+        fn down() -> AccessError {
+            AccessError::without_identifier(AccessErrorKind::Registry("connection refused".into()))
+        }
+
+        #[async_trait::async_trait]
+        impl OciAccess for Down {
+            async fn resolve_digest(&self, _: &Identifier, _: Operation) -> Result<Option<Digest>, AccessError> {
+                Err(down())
+            }
+            async fn fetch_manifest(&self, _: &PinnedIdentifier) -> Result<Option<OciManifest>, AccessError> {
+                Err(down())
+            }
+            async fn fetch_manifest_bytes(&self, _: &PinnedIdentifier) -> Result<Option<Vec<u8>>, AccessError> {
+                Err(down())
+            }
+            async fn fetch_blob(&self, _: &Identifier, _: &Digest, _: u64) -> Result<Option<Vec<u8>>, AccessError> {
+                Err(down())
+            }
+            async fn list_tags(&self, _: &Identifier) -> Result<Option<Vec<String>>, AccessError> {
+                Err(down())
+            }
+            async fn list_catalog(&self, _: &str) -> Result<CatalogListing, AccessError> {
+                Err(down())
+            }
+            async fn push_blob(&self, _: &Identifier, _: &[u8]) -> Result<Digest, AccessError> {
+                Err(down())
+            }
+            async fn push_manifest(&self, _: &Identifier, _: &OciManifest) -> Result<Digest, AccessError> {
+                Err(down())
+            }
+            async fn put_tag(&self, _: &Identifier, _: &str, _: &Digest) -> Result<(), AccessError> {
+                Err(down())
+            }
+        }
+
+        fn notice(fix: Option<FixKind>, auto_open: bool) -> ErrorNotice {
+            ErrorNotice {
+                summary: "install failed".to_string(),
+                detail: vec!["registry said no".to_string()],
+                remedy: None,
+                fix,
+                auto_open,
+            }
+        }
+
+        fn escape() -> anyhow::Error {
+            anyhow::Error::from(crate::error::Error::from(
+                crate::install::path_anchor::AnchorError::EscapedAnchor {
+                    anchor: crate::install::path_anchor::PathAnchor::VendorRoot("claude"),
+                    resolved: std::path::PathBuf::from("/elsewhere/rules/x.md"),
+                },
+            ))
+        }
+
+        fn refused_relock() -> anyhow::Error {
+            anyhow::Error::from(crate::error::Error::from(AccessError::without_identifier(
+                AccessErrorKind::OfflineMiss,
+            )))
+            .context("the CLI's sentence naming the relock's skip")
+            .context(RelockRefused {
+                lead: "`grim uninstall --no-relock skill a` deletes it anyway".to_string(),
+            })
+        }
+
+        fn stale_lock() -> anyhow::Error {
+            anyhow::Error::from(crate::error::Error::from(crate::lock::lock_error::LockError::new(
+                "grimoire.lock",
+                crate::lock::lock_error::LockErrorKind::UnfollowableGraph {
+                    message: "cycle".to_string(),
+                },
+            )))
+        }
+
+        #[test]
+        fn failure_line_output_is_unchanged_by_the_chain_helper() {
+            let plain = anyhow::anyhow!("registry unreachable").context("install failed");
+            assert_eq!(
+                failure_line("r/alpha", &plain),
+                "r/alpha: install failed: registry unreachable"
+            );
+            assert_eq!(
+                failure_line("r/alpha", &refused_relock()),
+                "r/alpha: offline mode blocked a required network operation"
+            );
+            assert_eq!(
+                failure_line("r/alpha", &escape()),
+                format!("r/alpha: {}", crate::tui::failure::ANCHOR_ESCAPE_REPAIR)
+            );
+        }
+
+        #[test]
+        fn a_user_failure_opens_its_dialog_over_the_list() {
+            let mut s = TuiState::new();
+            assert_eq!(s.mode, Mode::List);
+            report_failure(
+                &mut s,
+                Origin::User,
+                notice(Some(FixKind::Retry), true),
+                Some(TuiAction::Refresh),
+            );
+            assert_eq!(s.mode, Mode::ErrorNotice);
+            assert_eq!(s.status_line, "install failed");
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+            let last = s.last_error.as_ref().expect("kept for `e`");
+            assert_eq!(last.notice, notice(Some(FixKind::Retry), true));
+            assert_eq!(last.action, Some(TuiAction::Refresh));
+            assert_eq!(s.pending_error.as_ref(), Some(last));
+        }
+
+        #[test]
+        fn a_user_failure_behind_another_mode_opens_no_dialog() {
+            for mode in [Mode::Help, Mode::ConfirmBatch] {
+                let mut s = TuiState::new();
+                s.mode = mode;
+                report_failure(&mut s, Origin::User, notice(None, true), None);
+                assert_eq!(s.mode, mode);
+                assert!(s.pending_error.is_none());
+                assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+                assert!(s.last_error.is_some());
+            }
+        }
+
+        #[test]
+        fn a_containment_refusal_stays_on_the_status_line_with_close_alone() {
+            let class = Classification {
+                exit: ExitCode::DataError,
+                reason: Some(ErrorReason::AnchorEscape),
+            };
+            let n = notice_for("r/a: outside its anchor root", vec![], class, false);
+            let mut s = TuiState::new();
+            report_failure(&mut s, Origin::User, n, Some(TuiAction::Refresh));
+            assert_eq!(s.mode, Mode::List, "no dialog opens by itself");
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+            assert_eq!(s.last_error.as_ref().and_then(|l| l.action.clone()), None);
+            assert!(s.reopen_last_error());
+            assert_eq!(s.error_fix(), None, "the reopened notice offers Close alone");
+        }
+
+        #[test]
+        fn a_background_failure_never_covers_a_users() {
+            let mut s = TuiState::new();
+            s.set_status("refreshing catalog…");
+            report_failure(&mut s, Origin::Background, notice(Some(FixKind::Retry), true), None);
+            assert_eq!(s.mode, Mode::List, "a background failure never opens a dialog");
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::Background));
+            assert_eq!(s.last_error.as_ref().map(|l| l.origin), Some(Origin::Background));
+
+            let mut later = notice(None, true);
+            later.summary = "lock unreadable".to_string();
+            report_failure(&mut s, Origin::Background, later.clone(), None);
+            assert_eq!(
+                s.last_error.as_ref().map(|l| &l.notice),
+                Some(&later),
+                "replaces a background one"
+            );
+
+            s.mode = Mode::Help;
+            report_failure(&mut s, Origin::User, notice(None, true), None);
+            report_failure(&mut s, Origin::Background, later, None);
+            assert_eq!(s.status_line, "install failed");
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+            assert_eq!(s.last_error.as_ref().map(|l| l.origin), Some(Origin::User));
+        }
+
+        #[test]
+        fn a_retry_without_an_offered_fix_is_dropped() {
+            let mut s = TuiState::new();
+            report_failure(&mut s, Origin::User, notice(None, true), Some(TuiAction::Refresh));
+            assert_eq!(s.last_error.and_then(|l| l.action), None);
+        }
+
+        #[test]
+        fn fix_action_runs_only_what_the_site_can_honour() {
+            let retry = Some(TuiAction::Refresh);
+            for init in [false, true] {
+                assert_eq!(fix_action(None, retry.clone(), init), None);
+                assert_eq!(fix_action(Some(FixKind::Retry), retry.clone(), init), retry);
+                assert_eq!(fix_action(Some(FixKind::Retry), None, init), None);
+                assert_eq!(fix_action(Some(FixKind::Relock), None, init), Some(TuiAction::Relock));
+                assert_eq!(
+                    fix_action(Some(FixKind::OfferInit), None, init),
+                    init.then_some(TuiAction::OfferInit)
+                );
+            }
+        }
+
+        #[test]
+        fn notice_of_keeps_tui_contexts_out_of_the_detail() {
+            let n = notice_of("s".to_string(), &refused_relock(), false);
+            assert_eq!(n.detail, stripped_chain(&refused_relock()));
+            assert_eq!(n.detail, ["offline mode blocked a required network operation"]);
+
+            assert_eq!(
+                notice_of("s".to_string(), &stale_lock(), false).fix,
+                Some(FixKind::Relock)
+            );
+            assert_eq!(notice_of("s".to_string(), &stale_lock(), true).fix, None);
+        }
+
+        #[test]
+        fn a_failed_catalog_load_offers_refresh_only_when_retry_is_offered() {
+            use crate::catalog::catalog_error::{CatalogError, CatalogErrorKind};
+            let mut s = TuiState::new();
+            let unreachable = CatalogError::new(
+                "all.json",
+                CatalogErrorKind::IndexFetch {
+                    locator: "https://index.example".to_string(),
+                    source: "connection refused".into(),
+                },
+            );
+            report_catalog_failure(&mut s, unreachable, false);
+            assert!(s.status_line.starts_with("catalog load failed: "), "{}", s.status_line);
+            assert_eq!(
+                s.last_error.as_ref().and_then(|l| l.action.clone()),
+                Some(TuiAction::Refresh)
+            );
+
+            let mut s = TuiState::new();
+            let parse = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+            report_catalog_failure(
+                &mut s,
+                CatalogError::new("all.json", CatalogErrorKind::Parse(parse)),
+                false,
+            );
+            assert_eq!(s.last_error.and_then(|l| l.action), None);
+        }
+
+        #[tokio::test]
+        async fn a_failed_tag_lookup_holds_no_retry() {
+            let tmp = tempfile::tempdir().unwrap();
+            let ctx = test_ctx(tmp.path(), Arc::new(Down));
+            let mut s = TuiState::new();
+            s.view_mode = ViewMode::Flat;
+            s.set_rows(vec![skill_row("a")]);
+            let row = s.open_version_pick().expect("the row opens the picker");
+            load_versions(&ctx, &mut s, row).await;
+            assert!(s.status_line.starts_with("tag lookup failed: "), "{}", s.status_line);
+            assert_eq!(s.mode, Mode::ErrorNotice);
+            assert_eq!(s.error_fix(), None);
+            assert_eq!(s.last_error.and_then(|l| l.action), None);
+        }
+
+        /// The error dialog is open exactly while a failure is pending in it.
+        pub(super) fn dialog_matches_pending(s: &TuiState) {
+            assert_eq!(
+                s.mode == Mode::ErrorNotice,
+                s.pending_error.is_some(),
+                "mode {:?}, status {}",
+                s.mode,
+                s.status_line
+            );
+        }
+
+        /// A registry that serves everything but the blobs of one repository.
+        struct BlobsFail {
+            reg: crate::oci::access::memory_registry::MemoryRegistry,
+            repository: &'static str,
+            err: fn() -> AccessError,
+        }
+
+        #[async_trait::async_trait]
+        impl OciAccess for BlobsFail {
+            async fn resolve_digest(&self, id: &Identifier, op: Operation) -> Result<Option<Digest>, AccessError> {
+                self.reg.resolve_digest(id, op).await
+            }
+            async fn fetch_manifest(&self, id: &PinnedIdentifier) -> Result<Option<OciManifest>, AccessError> {
+                self.reg.fetch_manifest(id).await
+            }
+            async fn fetch_blob(&self, id: &Identifier, d: &Digest, max: u64) -> Result<Option<Vec<u8>>, AccessError> {
+                if id.repository() == self.repository {
+                    return Err((self.err)());
+                }
+                self.reg.fetch_blob(id, d, max).await
+            }
+            async fn list_tags(&self, id: &Identifier) -> Result<Option<Vec<String>>, AccessError> {
+                self.reg.list_tags(id).await
+            }
+            async fn list_catalog(&self, registry: &str) -> Result<CatalogListing, AccessError> {
+                self.reg.list_catalog(registry).await
+            }
+            async fn push_blob(&self, id: &Identifier, bytes: &[u8]) -> Result<Digest, AccessError> {
+                self.reg.push_blob(id, bytes).await
+            }
+            async fn push_manifest(&self, id: &Identifier, m: &OciManifest) -> Result<Digest, AccessError> {
+                self.reg.push_manifest(id, m).await
+            }
+            async fn put_tag(&self, id: &Identifier, tag: &str, d: &Digest) -> Result<(), AccessError> {
+                self.reg.put_tag(id, tag, d).await
+            }
+        }
+
+        fn unauthorized() -> AccessError {
+            AccessError::without_identifier(AccessErrorKind::Authentication("401".into()))
+        }
+
+        /// Skills `a` and `b` published; `b`'s blobs fail with `err`.
+        async fn two_skills_b_failing(workspace: &std::path::Path, err: fn() -> AccessError) -> TuiContext {
+            std::fs::write(workspace.join("grimoire.toml"), "[skills]\n\n[rules]\n").unwrap();
+            let reg = crate::oci::access::memory_registry::MemoryRegistry::new();
+            publish_skill(&reg, "a", "first").await;
+            publish_skill(&reg, "b", "first").await;
+            test_ctx(
+                workspace,
+                Arc::new(BlobsFail {
+                    reg,
+                    repository: "acme/b",
+                    err,
+                }),
+            )
+        }
+
+        fn failed(row: usize, fix: Option<FixKind>, remedy: Option<&str>, auto_open: bool) -> FailedRow {
+            FailedRow {
+                row,
+                notice: ErrorNotice {
+                    summary: format!("row {row} failed"),
+                    detail: vec![format!("cause {row}"), format!("root {row}")],
+                    remedy: remedy.map(str::to_string),
+                    fix,
+                    auto_open,
+                },
+            }
+        }
+
+        #[test]
+        fn batch_notice_lists_five_rows_then_points_at_the_log() {
+            let one = batch_notice("s".to_string(), &[failed(0, None, None, true)]);
+            assert_eq!(one.summary, "s");
+            assert_eq!(one.detail, ["cause 0", "root 0"]);
+
+            let three: Vec<_> = (0..3).map(|i| failed(i, None, None, true)).collect();
+            assert_eq!(
+                batch_notice("s".to_string(), &three).detail,
+                ["row 0 failed", "row 1 failed", "row 2 failed"]
+            );
+
+            let seven: Vec<_> = (0..7).map(|i| failed(i, None, None, true)).collect();
+            let detail = batch_notice("s".to_string(), &seven).detail;
+            assert_eq!(detail.len(), 6, "{detail:?}");
+            assert_eq!(detail[4], "row 4 failed");
+            assert_eq!(detail[5], "… and 2 more in tui.log");
+        }
+
+        #[test]
+        fn batch_notice_offers_only_what_every_row_agrees_on() {
+            let retry = Some(FixKind::Retry);
+            let same = [failed(0, retry, Some("r"), true), failed(1, retry, Some("r"), true)];
+            let n = batch_notice("s".to_string(), &same);
+            assert_eq!((n.fix, n.remedy.as_deref(), n.auto_open), (retry, Some("r"), true));
+
+            let mixed = [failed(0, retry, Some("r"), true), failed(1, None, Some("r"), true)];
+            assert_eq!(batch_notice("s".to_string(), &mixed).fix, None);
+            let other = [failed(0, retry, Some("r"), true), failed(1, retry, Some("q"), true)];
+            assert_eq!(batch_notice("s".to_string(), &other).remedy, None);
+
+            let escape = [failed(0, None, None, true), failed(1, None, None, false)];
+            assert!(!batch_notice("s".to_string(), &escape).auto_open);
+        }
+
+        /// An anchor escape never opens a dialog by itself, in a batch too.
+        #[test]
+        fn a_batch_with_an_anchor_escape_opens_no_dialog() {
+            let rows = [
+                FailedRow {
+                    row: 0,
+                    notice: notice_of(failure_line("a", &escape()), &escape(), false),
+                },
+                failed(1, None, None, true),
+            ];
+            let mut s = TuiState::new();
+            report_failure(&mut s, Origin::User, batch_notice("1 failed".to_string(), &rows), None);
+            assert_eq!(s.mode, Mode::List);
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+            assert!(s.last_error.is_some());
+        }
+
+        /// The retry names exactly the failed row and carries the pins its
+        /// attempt moved; it never carries force.
+        #[tokio::test]
+        async fn a_failed_install_retries_its_row_with_the_pins_it_moved() {
+            let tmp = tempfile::tempdir().unwrap();
+            let (reg, mut ctx) = project_where_a_relock_moves_a(tmp.path()).await;
+            ctx.access = Arc::new(BlobsFail {
+                reg,
+                repository: "acme/c",
+                err: down,
+            });
+            let mut s = TuiState::new();
+            s.set_rows(vec![skill_row("c")]);
+
+            run_batch(&ctx, &mut s, &[0], BatchOp::Install).await;
+
+            assert_eq!(s.mode, Mode::ErrorNotice, "{}", s.status_line);
+            dialog_matches_pending(&s);
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+            let last = s.last_error.clone().expect("the failure is kept");
+            assert_eq!(last.notice.summary, s.status_line);
+            assert!(s.status_line.contains("1 failed"), "{}", s.status_line);
+            let Some(TuiAction::RetryFailed { op, rows, pins }) = last.action else {
+                panic!("a retry is held: {:?}", last.action);
+            };
+            assert_eq!((op, rows), (BatchOp::Install, vec![0]));
+            assert_eq!(pins.moved, only_a());
+        }
+
+        #[tokio::test]
+        async fn a_batch_retries_only_the_rows_that_failed() {
+            let tmp = tempfile::tempdir().unwrap();
+            let ctx = two_skills_b_failing(tmp.path(), down).await;
+            let mut s = TuiState::new();
+            s.set_rows(vec![skill_row("a"), skill_row("b")]);
+
+            run_batch(&ctx, &mut s, &[0, 1], BatchOp::Install).await;
+
+            assert_eq!(s.mode, Mode::ErrorNotice, "{}", s.status_line);
+            assert_eq!(s.error_fix(), Some(FixKind::Retry));
+            let action = s.last_error.and_then(|l| l.action);
+            assert!(
+                matches!(&action, Some(TuiAction::RetryFailed { op: BatchOp::Install, rows, .. }) if rows == &[1]),
+                "{action:?}"
+            );
+        }
+
+        /// Rows that disagree on the fix get a dialog that lists them and offers none.
+        #[tokio::test]
+        async fn a_mixed_batch_lists_its_rows_and_offers_no_fix() {
+            let tmp = tempfile::tempdir().unwrap();
+            let ctx = two_skills_b_failing(tmp.path(), down).await;
+            let mut s = TuiState::new();
+            s.set_rows(vec![skill_row("b"), skill_row("nowhere")]);
+
+            run_batch(&ctx, &mut s, &[0, 1], BatchOp::Install).await;
+
+            assert_eq!(s.mode, Mode::ErrorNotice, "{}", s.status_line);
+            assert_eq!(s.error_fix(), None);
+            let detail = &s.pending_error.as_ref().unwrap().notice.detail;
+            assert_eq!(detail.len(), 2, "{detail:?}");
+            assert!(detail[0].contains("acme/b"), "{detail:?}");
+            assert!(detail[1].contains("acme/nowhere"), "{detail:?}");
+        }
+
+        #[tokio::test]
+        async fn a_refused_credential_names_grim_login_and_offers_the_retry() {
+            let tmp = tempfile::tempdir().unwrap();
+            let ctx = two_skills_b_failing(tmp.path(), unauthorized).await;
+            let mut s = TuiState::new();
+            s.set_rows(vec![skill_row("b")]);
+
+            run_batch(&ctx, &mut s, &[0], BatchOp::Install).await;
+
+            let last = s.last_error.expect("the failure is kept");
+            let remedy = last.notice.remedy.unwrap_or_default();
+            assert!(remedy.contains("grim login"), "{remedy}");
+            assert!(
+                matches!(
+                    last.action,
+                    Some(TuiAction::RetryFailed {
+                        op: BatchOp::Install,
+                        ..
+                    })
+                ),
+                "{:?}",
+                last.action
+            );
+        }
+
+        #[tokio::test]
+        async fn a_successful_batch_keeps_an_info_status() {
+            let tmp = tempfile::tempdir().unwrap();
+            let ctx = two_skills_b_failing(tmp.path(), down).await;
+            let mut s = TuiState::new();
+            s.set_rows(vec![skill_row("a")]);
+
+            run_batch(&ctx, &mut s, &[0], BatchOp::Install).await;
+
+            assert_eq!(s.status_severity, StatusSeverity::Info, "{}", s.status_line);
+            assert!(s.last_error.is_none());
+            assert_eq!(s.mode, Mode::List);
+        }
+
+        /// Without a settings or mods panel, a failed member action opens its dialog.
+        #[tokio::test]
+        async fn a_failed_member_action_without_a_panel_opens_its_dialog() {
+            let tmp = tempfile::tempdir().unwrap();
+            std::fs::write(tmp.path().join("grimoire.toml"), "[skills]\n\n[rules]\n").unwrap();
+            let ctx = test_ctx(tmp.path(), Arc::new(Down));
+            let mut s = TuiState::new();
+            let label = member_action(
+                &ctx,
+                &mut s,
+                BatchOp::Install,
+                "localhost:5050/acme/m",
+                ArtifactKind::Skill,
+                "m",
+                &mut SettingsLedger::default(),
+                &mut HookNote::default(),
+            )
+            .await;
+            assert_eq!(label, None);
+            assert_eq!(s.mode, Mode::ErrorNotice, "{}", s.status_line);
+            dialog_matches_pending(&s);
+        }
+
+        #[tokio::test]
+        async fn a_failed_member_install_keeps_its_action_and_a_failed_delete_none() {
+            let tmp = tempfile::tempdir().unwrap();
+            std::fs::write(tmp.path().join("grimoire.toml"), "[skills]\n\n[rules]\n").unwrap();
+            let ctx = test_ctx(tmp.path(), Arc::new(Down));
+            let mut s = TuiState::new();
+            let (repo, name) = ("localhost:5050/acme/m", "m");
+            let label = member_action(
+                &ctx,
+                &mut s,
+                BatchOp::Install,
+                repo,
+                ArtifactKind::Skill,
+                name,
+                &mut SettingsLedger::default(),
+                &mut HookNote::default(),
+            )
+            .await;
+            assert_eq!(label, None, "the install fails: {}", s.status_line);
+            assert_eq!(
+                s.last_error.as_ref().and_then(|l| l.action.clone()),
+                Some(TuiAction::MemberAction {
+                    op: BatchOp::Install,
+                    repo: repo.to_string(),
+                    kind: ArtifactKind::Skill,
+                    name: name.to_string(),
+                }),
+                "status: {}",
+                s.status_line
+            );
+
+            let mut s = TuiState::new();
+            let label = member_action(
+                &ctx,
+                &mut s,
+                BatchOp::Uninstall,
+                "noslash",
+                ArtifactKind::Skill,
+                "noslash",
+                &mut SettingsLedger::default(),
+                &mut HookNote::default(),
+            )
+            .await;
+            assert_eq!(label, None);
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+            assert_eq!(s.last_error.and_then(|l| l.action), None);
+        }
+
+        /// A delete that fails with a retryable error still holds no retry: the
+        /// fix would delete files with no confirmation.
+        #[tokio::test]
+        async fn a_retryable_delete_failure_holds_no_action_and_shows_close_alone() {
+            let tmp = tempfile::tempdir().unwrap();
+            let (_reg, ctx) = project_with_two_rows(tmp.path()).await;
+            let _held = config_guard(&ctx).unwrap();
+
+            let mut s = TuiState::new();
+            let label = member_action(
+                &ctx,
+                &mut s,
+                BatchOp::Uninstall,
+                "localhost:5050/acme/a",
+                ArtifactKind::Skill,
+                "a",
+                &mut SettingsLedger::default(),
+                &mut HookNote::default(),
+            )
+            .await;
+            assert_eq!(label, None, "the delete fails: {}", s.status_line);
+            let mut batch = TuiState::new();
+            batch.set_rows(vec![skill_row("a")]);
+            run_batch(&ctx, &mut batch, &[0], BatchOp::Uninstall).await;
+
+            for s in [s, batch] {
+                let last = s.last_error.clone().expect("the failure is kept");
+                assert_eq!(last.notice.fix, Some(FixKind::Retry), "retryable: {}", s.status_line);
+                assert_eq!(last.action, None);
+                assert_eq!(s.mode, Mode::ErrorNotice, "{}", s.status_line);
+                let view = crate::tui::render::plain_popup_view(&s).expect("the dialog");
+                assert_eq!((view.action, view.notice), ("Close", true));
+            }
+        }
+
+        /// A step that followed the Overwrite prompt never gets a retry.
+        #[tokio::test]
+        async fn a_forced_attempt_that_fails_holds_no_retry() {
+            let tmp = tempfile::tempdir().unwrap();
+            let ctx = two_skills_b_failing(tmp.path(), down).await;
+            let mut s = TuiState::new();
+            s.set_rows(vec![skill_row("b")]);
+
+            run_batch_scoped(
+                &ctx,
+                &mut s,
+                &[0],
+                BatchOp::Install,
+                &SilentProgress,
+                &ForceScope::All,
+                PinChanges::default(),
+            )
+            .await;
+
+            let last = s.last_error.expect("the failure is kept");
+            assert_eq!(last.notice.fix, Some(FixKind::Retry), "retryable");
+            assert_eq!(last.action, None);
+        }
+
+        /// The retry names the failed row's own index, not its batch position.
+        #[tokio::test]
+        async fn a_retry_names_the_row_index_not_the_batch_position() {
+            let tmp = tempfile::tempdir().unwrap();
+            let ctx = two_skills_b_failing(tmp.path(), down).await;
+            let mut s = TuiState::new();
+            s.set_rows(vec![skill_row("a"), skill_row("aa"), skill_row("b")]);
+            assert_eq!(s.rows[2].repo, skill_row("b").repo, "the fixture");
+
+            run_batch(&ctx, &mut s, &[0, 2], BatchOp::Install).await;
+
+            let action = s.last_error.and_then(|l| l.action);
+            assert!(
+                matches!(&action, Some(TuiAction::RetryFailed { rows, .. }) if rows == &[2]),
+                "{action:?}"
+            );
+        }
+
+        #[test]
+        fn typeahead_drops_before_a_dialog_the_user_did_not_see_open() {
+            use Mode::{ConfirmBatch, ConfirmForce, ErrorNotice, List, Search};
+            for (before, after, ran, drop) in [
+                (List, ConfirmForce, true, true),
+                (List, ConfirmForce, false, false),
+                (List, ErrorNotice, true, true),
+                (ErrorNotice, ErrorNotice, true, true),
+                (List, ErrorNotice, false, true),
+                (ConfirmBatch, ErrorNotice, false, true),
+                (ErrorNotice, ErrorNotice, false, false),
+                (List, List, true, false),
+                (Search, Search, false, false),
+                (List, ConfirmBatch, true, false),
+            ] {
+                assert_eq!(
+                    typeahead_due(before, after, ran),
+                    drop,
+                    "{before:?} -> {after:?}, ran {ran}"
+                );
+            }
+        }
+
+        #[test]
+        fn an_unreadable_lock_is_a_background_failure() {
+            let tmp = tempfile::tempdir().unwrap();
+            let ctx = test_ctx(tmp.path(), Arc::new(Down));
+            std::fs::write(&ctx.lock_path, "this is not TOML at all\n[[[").unwrap();
+            let mut s = TuiState::new();
+            note_unreadable_lock(&ctx, None, &mut s);
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::Background));
+            assert_eq!(s.mode, Mode::List);
+            assert_eq!(s.last_error.map(|l| l.origin), Some(Origin::Background));
+        }
+
+        #[tokio::test]
+        async fn refusals_are_user_errors_without_a_dialog() {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut ctx = test_ctx(tmp.path(), Arc::new(Down));
+            ctx.offline = true;
+            let mut s = TuiState::new();
+            s.set_rows(vec![skill_row("a")]);
+            run_batch_scoped(
+                &ctx,
+                &mut s,
+                &[0],
+                BatchOp::Install,
+                &SilentProgress,
+                &ForceScope::None,
+                PinChanges::default(),
+            )
+            .await;
+            assert_eq!(s.status_line, "offline — cannot install/update");
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+            assert_eq!(s.mode, Mode::List);
+
+            let mut s = TuiState::new();
+            s.view_mode = ViewMode::Flat;
+            let mut row = skill_row("a");
+            row.registry = String::new();
+            s.set_rows(vec![row]);
+            let row = s.open_version_pick().expect("the row opens the picker");
+            load_versions(&ctx, &mut s, row).await;
+            assert!(
+                s.status_line.starts_with("malformed catalog repo: "),
+                "{}",
+                s.status_line
+            );
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+            assert_eq!(s.mode, Mode::List);
+            assert!(s.last_error.is_none());
+
+            let mut s = TuiState::new();
+            land_settings_gates(&ctx, &mut s, Ok(Err(anyhow::anyhow!("unreadable"))));
+            assert_eq!(s.status_line, "settings gates could not be read; see tui.log");
+            assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+            assert_eq!(s.mode, Mode::List);
+        }
+
+        /// Skills `a` and `b` published, `b`'s blobs failing until the caller
+        /// swaps `ctx.access` for the returned registry.
+        async fn b_down_until_swapped(
+            workspace: &std::path::Path,
+        ) -> (crate::oci::access::memory_registry::MemoryRegistry, TuiContext) {
+            std::fs::write(workspace.join("grimoire.toml"), "[skills]\n\n[rules]\n").unwrap();
+            let reg = crate::oci::access::memory_registry::MemoryRegistry::new();
+            publish_skill(&reg, "a", "first").await;
+            publish_skill(&reg, "b", "first").await;
+            let access = Arc::new(BlobsFail {
+                reg: reg.clone(),
+                repository: "acme/b",
+                err: down,
+            });
+            (reg, test_ctx(workspace, access))
+        }
+
+        /// Install rows `a` and `b` with `b` failing, then press the dialog's fix.
+        async fn retry_of_failed_b(ctx: &TuiContext, s: &mut TuiState) -> (BatchOp, Vec<usize>, PinChanges) {
+            s.set_rows(vec![skill_row("a"), skill_row("b")]);
+            run_batch(ctx, s, &[0, 1], BatchOp::Install).await;
+            let Some(TuiAction::RetryFailed { op, rows, pins }) = s.take_error_fix() else {
+                panic!("the dialog holds a retry: {}", s.status_line);
+            };
+            (op, rows, pins)
+        }
+
+        #[tokio::test]
+        async fn the_retry_reruns_only_the_failed_row_once_the_registry_answers() {
+            let tmp = tempfile::tempdir().unwrap();
+            let (reg, mut ctx) = b_down_until_swapped(tmp.path()).await;
+            let mut s = TuiState::new();
+            let (op, rows, pins) = retry_of_failed_b(&ctx, &mut s).await;
+            assert_eq!(rows, [1]);
+            ctx.access = Arc::new(reg);
+
+            let ran = retry_failed(&ctx, &mut s, op, &rows, pins, &SilentProgress).await;
+
+            assert_eq!(ran, [1]);
+            assert!(s.last_error.is_none(), "{}", s.status_line);
+            assert_eq!(s.status_severity, StatusSeverity::Info, "{}", s.status_line);
+            assert!(s.status_line.starts_with("installed (1 ok)"), "{}", s.status_line);
+            assert!(ctx.workspace.join(".claude/skills/b/SKILL.md").is_file());
+        }
+
+        #[tokio::test]
+        async fn a_retry_against_a_registry_still_down_opens_a_new_dialog() {
+            let tmp = tempfile::tempdir().unwrap();
+            let (_reg, ctx) = b_down_until_swapped(tmp.path()).await;
+            let mut s = TuiState::new();
+            let (op, rows, pins) = retry_of_failed_b(&ctx, &mut s).await;
+            assert_eq!(s.mode, Mode::List, "the fix closed the dialog");
+
+            let ran = retry_failed(&ctx, &mut s, op, &rows, pins, &SilentProgress).await;
+
+            assert_eq!(ran, [1]);
+            assert_eq!(s.mode, Mode::ErrorNotice, "{}", s.status_line);
+            dialog_matches_pending(&s);
+            let action = s.last_error.and_then(|l| l.action);
+            assert!(
+                matches!(&action, Some(TuiAction::RetryFailed { op: BatchOp::Install, rows, .. }) if rows == &[1]),
+                "{action:?}"
+            );
+        }
+
+        /// A user's file at the destination stops the retry at the Overwrite
+        /// dialog: the retry itself never forces.
+        #[tokio::test]
+        async fn the_retry_never_forces() {
+            let tmp = tempfile::tempdir().unwrap();
+            let (reg, mut ctx) = b_down_until_swapped(tmp.path()).await;
+            let mut s = TuiState::new();
+            let (op, rows, pins) = retry_of_failed_b(&ctx, &mut s).await;
+            let mine = ctx.workspace.join(".claude/skills/b");
+            std::fs::create_dir_all(&mine).unwrap();
+            std::fs::write(mine.join("SKILL.md"), "mine\n").unwrap();
+            ctx.access = Arc::new(reg);
+
+            retry_failed(&ctx, &mut s, op, &rows, pins, &SilentProgress).await;
+
+            assert_eq!(s.mode, Mode::ConfirmForce, "{}", s.status_line);
+            assert_eq!(std::fs::read_to_string(mine.join("SKILL.md")).unwrap(), "mine\n");
+        }
+
+        /// The failed attempt saved its relock, so the retry moves nothing itself:
+        /// the pins the first attempt moved ride the held action through.
+        #[tokio::test]
+        async fn the_retry_carries_the_pins_the_failed_attempt_moved() {
+            let tmp = tempfile::tempdir().unwrap();
+            let (reg, mut ctx) = project_where_a_relock_moves_a(tmp.path()).await;
+            ctx.access = Arc::new(BlobsFail {
+                reg: reg.clone(),
+                repository: "acme/c",
+                err: down,
+            });
+            let mut s = TuiState::new();
+            s.set_rows(vec![skill_row("c")]);
+            run_batch(&ctx, &mut s, &[0], BatchOp::Install).await;
+            let Some(TuiAction::RetryFailed { op, rows, pins }) = s.take_error_fix() else {
+                panic!("the dialog holds a retry: {}", s.status_line);
+            };
+            ctx.access = Arc::new(reg);
+
+            retry_failed(&ctx, &mut s, op, &rows, pins, &SilentProgress).await;
+
+            let line = &s.status_line;
+            assert!(line.starts_with("installed (1 ok)"), "{line}");
+            assert!(line.contains("skill 'a'"), "the retry keeps the note: {line}");
+        }
+
+        /// A row past the end is dropped; with none left, or for a delete,
+        /// nothing runs.
+        #[tokio::test]
+        async fn a_retry_runs_only_rows_that_exist_and_never_a_delete() {
+            let tmp = tempfile::tempdir().unwrap();
+            let (_reg, ctx) = b_down_until_swapped(tmp.path()).await;
+            let mut s = TuiState::new();
+            s.set_rows(vec![skill_row("a")]);
+            run_batch(&ctx, &mut s, &[0], BatchOp::Install).await;
+            let installed = ctx.workspace.join(".claude/skills/a/SKILL.md");
+            assert!(installed.is_file(), "the fixture: {}", s.status_line);
+
+            for (op, rows) in [
+                (BatchOp::Install, vec![5]),
+                (BatchOp::Update, vec![]),
+                (BatchOp::Uninstall, vec![0]),
+            ] {
+                let ran = retry_failed(&ctx, &mut s, op, &rows, PinChanges::default(), &SilentProgress).await;
+                assert!(ran.is_empty(), "{op:?}");
+                assert_eq!(s.status_line, "nothing to retry");
+                assert_eq!(s.status_severity, StatusSeverity::Info);
+                assert!(s.last_error.is_none());
+            }
+            assert!(installed.is_file(), "a delete is never retried");
+
+            let ran = retry_failed(
+                &ctx,
+                &mut s,
+                BatchOp::Install,
+                &[0, 5],
+                PinChanges::default(),
+                &SilentProgress,
+            )
+            .await;
+            assert_eq!(ran, [0]);
+        }
+
+        /// A hand edit the lock lags is locked and nothing is installed.
+        #[tokio::test]
+        async fn the_relock_writes_the_lock_and_installs_nothing() {
+            let tmp = tempfile::tempdir().unwrap();
+            let (reg, ctx) = project_with_two_rows(tmp.path()).await;
+            publish_skill(&reg, "c", "first").await;
+            hand_edit_declaration(&ctx);
+            let state_file = ctx.workspace.join(".grimoire/state.json");
+            let (a, record) = (pin_of(&ctx, "a"), std::fs::read(&state_file).unwrap());
+            let mut s = TuiState::new();
+
+            relock_and_report(&ctx, &mut s).await;
+
+            assert_eq!(s.status_line, "lock updated; repeat the action that failed");
+            assert_eq!(s.status_severity, StatusSeverity::Info);
+            assert!(s.last_error.is_none());
+            assert!(pin_of(&ctx, "c").is_some(), "c is locked");
+            assert_eq!(pin_of(&ctx, "a"), a, "a carries its pin");
+            assert!(!ctx.workspace.join(".claude/skills/c").exists());
+            assert_eq!(std::fs::read(&state_file).unwrap(), record, "no install record changes");
+        }
+
+        /// A relock whose new declaration claims a lower major of `x` refuses as
+        /// `grim lock` does; the notice names the shell flag and offers no fix.
+        #[tokio::test]
+        async fn the_relock_never_moves_a_pin_down_a_major() {
+            use crate::command::lock::test_registry::{REGISTRY, downgrade_fix, release_skill};
+            let tmp = tempfile::tempdir().unwrap();
+            let (reg, ctx, _x31) = project_holding_x_at_3(tmp.path()).await;
+            release_skill(&reg, "b", "1.0.0", &[("x", &format!("{REGISTRY}/acme/x:2"))]).await;
+            let config = std::fs::read_to_string(&ctx.config_path).unwrap();
+            let edited = config.replace("[skills]\n", &format!("[skills]\nb = \"{REGISTRY}/acme/b:1\"\n"));
+            assert_ne!(config, edited, "the fixture");
+            std::fs::write(&ctx.config_path, edited).unwrap();
+            let before = std::fs::read(&ctx.lock_path).unwrap();
+
+            let err = relock_only(&ctx).await.expect_err("a major downgrade refuses");
+
+            let classified = crate::error::classify(&err);
+            assert_eq!(classified.exit, ExitCode::ConfigError, "{err:#}");
+            assert_eq!(classified.reason, Some(ErrorReason::MajorDowngrade));
+            assert!(
+                downgrade_fix(&err).is_some_and(|fix| fix.contains("--allow-downgrade")),
+                "{err:#}"
+            );
+            assert_eq!(std::fs::read(&ctx.lock_path).unwrap(), before);
+
+            let mut s = TuiState::new();
+            relock_and_report(&ctx, &mut s).await;
+            assert!(s.status_line.starts_with("lock update failed: "), "{}", s.status_line);
+            let last = s.last_error.expect("the failure is kept");
+            assert!(last.notice.remedy.is_some());
+            assert_eq!((last.notice.fix, last.action), (None, None));
+            assert_eq!(std::fs::read(&ctx.lock_path).unwrap(), before);
+        }
+
+        #[tokio::test]
+        async fn the_relock_under_locked_refuses_and_writes_nothing() {
+            let tmp = tempfile::tempdir().unwrap();
+            let (reg, mut ctx) = project_with_two_rows(tmp.path()).await;
+            publish_skill(&reg, "c", "first").await;
+            hand_edit_declaration(&ctx);
+            ctx.locked = true;
+            let before = std::fs::read(&ctx.lock_path).unwrap();
+
+            let err = relock_only(&ctx).await.expect_err("--locked refuses a stale lock");
+
+            assert_eq!(crate::error::classify(&err).reason, Some(ErrorReason::StaleLock));
+            assert_eq!(std::fs::read(&ctx.lock_path).unwrap(), before);
+            let mut s = TuiState::new();
+            relock_and_report(&ctx, &mut s).await;
+            assert_eq!(s.last_error.expect("kept").action, None);
+            assert_eq!(std::fs::read(&ctx.lock_path).unwrap(), before);
+        }
+
+        #[tokio::test]
+        async fn a_failed_relock_holds_the_relock_as_its_retry() {
+            let tmp = tempfile::tempdir().unwrap();
+            std::fs::write(
+                tmp.path().join("grimoire.toml"),
+                "[skills]\na = \"localhost:5050/acme/a:1\"\n\n[rules]\n",
+            )
+            .unwrap();
+            let ctx = test_ctx(tmp.path(), Arc::new(Down));
+            let mut s = TuiState::new();
+
+            relock_and_report(&ctx, &mut s).await;
+
+            assert_eq!(s.mode, Mode::ErrorNotice, "{}", s.status_line);
+            assert_eq!(s.error_fix(), Some(FixKind::Retry));
+            assert_eq!(s.last_error.and_then(|l| l.action), Some(TuiAction::Relock));
+            assert!(!ctx.lock_path.exists());
+        }
+
+        #[test]
+        fn offer_init_opens_the_setup_confirmation_and_writes_nothing() {
+            let tmp = tempfile::tempdir().unwrap();
+            let path = tmp.path().join("grimoire.toml");
+            let mut s = TuiState::new();
+            offer_init(&mut s, Some(&path));
+            assert_eq!(s.mode, Mode::ConfirmInit);
+            assert!(!path.exists());
+
+            let mut s = TuiState::new();
+            offer_init(&mut s, None);
+            assert_eq!(s.mode, Mode::List);
+            assert_eq!(s.status_line, "project setup is not available here");
+        }
+
+        /// The batch's report reads the session flag: a missing config offers
+        /// the setup only where the session can write one.
+        #[test]
+        fn a_missing_config_offers_setup_only_where_the_session_can() {
+            use crate::config::config_error::{ConfigError, ConfigErrorKind};
+            let missing = ConfigError::new(std::path::PathBuf::new(), ConfigErrorKind::NotDiscovered);
+            let e = anyhow::Error::from(crate::error::Error::from(missing));
+            for available in [false, true] {
+                let mut s = TuiState::new();
+                s.project_setup_available = available;
+                report_failure(&mut s, Origin::User, notice_of("s".to_string(), &e, false), None);
+                assert_eq!(s.error_fix(), available.then_some(FixKind::OfferInit));
+            }
+        }
+    }
+
     // ── GAP-B: regression — resolve_member_tag is wired into the member install path ──
     //
     // The prior builder had resolve_member_tag implemented but UNWIRED (every
@@ -20890,7 +22397,7 @@ mod tests {
                 "{}",
                 state.status_line
             );
-            let drawn = drawn_title_row(&state);
+            let drawn = drawn_title_row_behind_dialog(&mut state);
             assert!(drawn.contains("1 failed; hook 'g' consented"), "{drawn:?}");
         }
 
@@ -21990,6 +23497,55 @@ mod tests {
             assert!(shows(&drawn(&state), ADDED_MODEL));
         }
 
+        /// The settings panel a failed member action raises stays in front, and
+        /// the failure waits on the status line and behind `e`.
+        #[cfg(unix)]
+        #[tokio::test]
+        async fn a_failed_member_action_leaves_its_settings_panel_up() {
+            let project = Project::new(&config(true, false));
+            project.consent();
+            let ctx = project.ctx(registry_with_team().await);
+            let _state_dir = ReadOnlyStateDir::new(&ctx.workspace);
+            let mut state = TuiState::new();
+            state.set_rows(vec![settings_catalog_row()]);
+
+            let label = member_action(
+                &ctx,
+                &mut state,
+                BatchOp::Install,
+                REPO,
+                ArtifactKind::Settings,
+                "team",
+                &mut SettingsLedger::default(),
+                &mut HookNote::default(),
+            )
+            .await;
+
+            assert_eq!(label, None);
+            assert_eq!(state.mode, Mode::SettingsResult, "{}", state.status_line);
+            assert!(state.last_error.is_some());
+            assert_eq!(state.status_severity, StatusSeverity::Error(Origin::User));
+            super::failure_report::dialog_matches_pending(&state);
+        }
+
+        /// A delete refused by a drifted value opens its forced-retry dialog;
+        /// the failure opens no error dialog over it and holds no retry.
+        #[tokio::test]
+        async fn a_refused_delete_keeps_its_dialog_and_holds_no_retry() {
+            let project = Project::new(&config(true, false));
+            let (ctx, mut state) = installed_pack_of_three(&project).await;
+            let settings = ctx.workspace.join(".claude/settings.local.json");
+            std::fs::write(&settings, r#"{"model":"opus","language":"en"}"#).unwrap();
+
+            run_batch(&ctx, &mut state, &[0], BatchOp::Uninstall).await;
+
+            assert_eq!(state.mode, Mode::ConfirmForce, "{}", state.status_line);
+            super::failure_report::dialog_matches_pending(&state);
+            let last = state.last_error.as_ref().expect("the refused row failed");
+            assert_eq!(last.action, None);
+            assert_eq!(state.status_severity, StatusSeverity::Error(Origin::User));
+        }
+
         /// A member install whose last step, writing its state, fails.
         #[cfg(unix)]
         #[tokio::test]
@@ -22632,6 +24188,33 @@ mod tests {
 
             assert!(state.status_line.contains("failed"), "{}", state.status_line);
             assert_eq!(std::fs::read(&ctx.lock_path).unwrap(), before, "{}", state.status_line);
+        }
+
+        /// The error dialog's relock refuses two armed packages that set one key,
+        /// as `grim lock` exits 78, and writes no lock.
+        #[tokio::test]
+        async fn the_dialogs_relock_refuses_a_settings_conflict_and_writes_no_lock() {
+            let rival = "rival = \"localhost:5050/acme/rival:1\"\n";
+            let project = Project::new(&format!("{}{rival}", config(true, true)));
+            let keys = BTreeSet::from([CONSENT_KEY.to_string(), "rival@localhost:5050/acme/rival".to_string()]);
+            consent::record(
+                project.home.path(),
+                ConfigScope::Project,
+                project.workspace.path(),
+                &keys,
+            )
+            .unwrap();
+            let reg = MemoryRegistry::new();
+            publish(&reg, "acme/team", br#"{"description":"d","claude":{"model":"sonnet"}}"#).await;
+            publish(&reg, "acme/rival", br#"{"description":"d","claude":{"model":"opus"}}"#).await;
+            let ctx = project.ctx(Arc::new(reg));
+
+            let err = relock_only(&ctx).await.expect_err("team and rival set one key");
+
+            let exit = crate::error::classify(&err).exit;
+            assert_eq!(exit, crate::cli::exit_code::ExitCode::ConfigError, "{err:#}");
+            assert!(format!("{err:#}").contains("settings conflict"), "{err:#}");
+            assert!(!ctx.lock_path.exists(), "{err:#}");
         }
 
         /// A delete relocks as `grim uninstall` does: a hand-declared package that

@@ -64,6 +64,7 @@ theme_roles! {
     button_dimmed,
     tab_inactive,
     status_message,
+    status_error,
     deprecated,
     deprecated_bold,
     column_registry,
@@ -181,6 +182,7 @@ pub static TERMINAL: Theme = Theme {
     button_dimmed: modifier(DIM),
     tab_inactive: PLAIN,
     status_message: fg_mod(Color::Green, BOLD),
+    status_error: fg_mod(Color::Red, BOLD),
     deprecated: fg(Color::Yellow),
     deprecated_bold: fg_mod(Color::Yellow, BOLD),
     column_registry: fg_mod(Color::Magenta, BOLD),
@@ -254,6 +256,7 @@ pub const fn from_palette(p: &Palette) -> Theme {
         button_dimmed: fg_mod(p.muted, DIM),
         tab_inactive: fg(p.fg),
         status_message: fg_mod(p.green, BOLD),
+        status_error: fg_mod(p.red, BOLD),
         deprecated: fg(p.yellow),
         deprecated_bold: fg_mod(p.yellow, BOLD),
         column_registry: fg_mod(p.magenta, BOLD),
@@ -809,6 +812,19 @@ mod tests {
         ("nord", &NORD),
         ("dracula", &DRACULA),
     ];
+
+    #[test]
+    fn status_error_is_bold_and_differs_from_status_message() {
+        let themes = std::iter::once(("terminal", &TERMINAL)).chain(BUILT_IN.iter().copied().take(1));
+        for (name, theme) in themes {
+            assert!(
+                theme.status_error.add_modifier.contains(Modifier::BOLD),
+                "{name}: status_error is not bold"
+            );
+            assert_ne!(theme.status_error, theme.status_message, "{name}");
+            assert_ne!(theme.status_error.fg, theme.status_message.fg, "{name}");
+        }
+    }
 
     #[test]
     fn dark_status_follows_its_palette() {

@@ -140,6 +140,8 @@ pub enum Mode {
     FilterSort,
     /// The config popup: settings rows edited through `grim config`'s writers.
     Config,
+    /// Reading a failure, with its fix button when it has one.
+    ErrorNotice,
 }
 
 /// What a finished action did to settings values, when
@@ -494,6 +496,30 @@ pub struct RegistryHealth {
     pub filtered: Vec<String>,
 }
 
+/// Who started the work whose failure is on the status line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    User,
+    Background,
+}
+
+/// How the status line is to be read: a plain message or a failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StatusSeverity {
+    #[default]
+    Info,
+    Error(Origin),
+}
+
+/// A failure kept so the user can reopen it, with the action its fix button runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingError {
+    pub notice: crate::tui::failure::ErrorNotice,
+    pub action: Option<crate::tui::event::TuiAction>,
+    /// A background failure never replaces a user's in `last_error`.
+    pub origin: Origin,
+}
+
 /// The whole screen model.
 #[derive(Debug, Clone)]
 pub struct TuiState {
@@ -559,6 +585,22 @@ pub struct TuiState {
     pub truncated: bool,
     /// A one-line status / hint shown at the bottom.
     pub status_line: String,
+    /// Whether [`Self::status_line`] reports a failure, and whose.
+    pub status_severity: StatusSeverity,
+    /// The latest failure, kept so the user can reopen it.
+    pub last_error: Option<PendingError>,
+    /// The background update checks that failed under one generation, as
+    /// repo to error, so a growing count reports through one status line.
+    pub check_failures: (u64, std::collections::BTreeMap<String, String>),
+    /// Whether the session can write a project config, so a missing-config
+    /// failure may offer to set one up.
+    pub project_setup_available: bool,
+    /// The failure on screen, when [`Mode::ErrorNotice`].
+    pub pending_error: Option<PendingError>,
+    /// Whether the fix button, not Close, is focused.
+    pub error_fix_focused: bool,
+    /// The error dialog body's scroll offset, in wrapped rows.
+    pub error_scroll: u16,
     /// Marked rows for batch actions, as indices into `rows` (stable
     /// across filter changes — a mark survives a query edit).
     pub marked: std::collections::BTreeSet<usize>,
@@ -732,6 +774,13 @@ impl Default for TuiState {
             offline: false,
             truncated: false,
             status_line: String::new(),
+            status_severity: StatusSeverity::Info,
+            last_error: None,
+            check_failures: (0, std::collections::BTreeMap::new()),
+            project_setup_available: false,
+            pending_error: None,
+            error_fix_focused: false,
+            error_scroll: 0,
             marked: std::collections::BTreeSet::new(),
             scope_label: String::new(),
             invocation: crate::config::scope::Invocation::WALKED,
@@ -858,6 +907,17 @@ impl TuiState {
         self.pending_batch = None;
         self.confirm = None;
         if matches!(self.mode, Mode::ConfirmBatch | Mode::ConfirmForce) {
+            self.mode = Mode::List;
+        }
+        // A retry holds `rows` indices too: kept after a reload it would hit
+        // whatever row now sits there, so only the notice survives.
+        if let Some(last) = self.last_error.as_mut()
+            && matches!(last.action, Some(super::event::TuiAction::RetryFailed { .. }))
+        {
+            last.action = None;
+        }
+        if self.mode == Mode::ErrorNotice {
+            self.pending_error = None;
             self.mode = Mode::List;
         }
         // Full reload invalidates all bundle-member cache entries: the set of
@@ -1275,9 +1335,26 @@ impl TuiState {
         self.rows.iter().filter(|r| r.state == ArtifactState::Outdated).count()
     }
 
-    /// Replace the status line.
+    /// Replace the status line with a plain message (severity `Info`).
     pub fn set_status(&mut self, line: impl Into<String>) {
         self.status_line = line.into();
+        self.status_severity = StatusSeverity::Info;
+    }
+
+    /// Replace the status line with a failure started by `origin`.
+    pub fn set_error_status(&mut self, line: impl Into<String>, origin: Origin) {
+        self.status_line = line.into();
+        self.status_severity = StatusSeverity::Error(origin);
+    }
+
+    /// Clear the status line after a catalog reload, unless it reports a
+    /// failure of something the user started. A reload re-evaluates what an
+    /// info or background message described; a user's failure must stay
+    /// until they have seen it.
+    pub fn clear_status_on_reload(&mut self) {
+        if self.status_severity != StatusSeverity::Error(Origin::User) {
+            self.set_status(String::new());
+        }
     }
 
     /// Apply a new query string and recompute the filter, clamping the
@@ -1290,7 +1367,7 @@ impl TuiState {
         // search it would bury the "weaker matches hidden" notice that
         // explains the list they are looking at.
         if query != self.query && !query.is_empty() {
-            self.status_line.clear();
+            self.set_status(String::new());
         }
         let was_ranked = self.search_query().has_text_terms();
         self.query = query;
@@ -2450,6 +2527,77 @@ impl TuiState {
         });
     }
 
+    /// Show a failure's dialog, with Close focused.
+    pub fn open_error_notice(&mut self, pending: PendingError) {
+        self.pending_error = Some(pending);
+        self.error_fix_focused = false;
+        self.error_scroll = 0;
+        self.mode = Mode::ErrorNotice;
+    }
+
+    /// The fix the open dialog offers: only one with an action to run.
+    pub fn error_fix(&self) -> Option<super::failure::FixKind> {
+        let p = self.pending_error.as_ref()?;
+        p.action.as_ref().and(p.notice.fix)
+    }
+
+    /// Close the error dialog and clear a failure status; `last_error` stays.
+    pub fn close_error_notice(&mut self) {
+        self.pending_error = None;
+        self.mode = Mode::List;
+        if matches!(self.status_severity, StatusSeverity::Error(_)) {
+            self.set_status("");
+        }
+    }
+
+    /// Close the dialog, yielding its action when a fix is offered on a screen
+    /// that shows its button whole. Setting up the project resolves the
+    /// failure, so it is no longer worth reopening.
+    pub fn take_error_fix(&mut self) -> Option<super::event::TuiAction> {
+        self.error_fix()?;
+        if self.popup_too_narrow() {
+            self.close_error_notice();
+            return None;
+        }
+        let action = self.pending_error.as_mut().and_then(|p| p.action.take());
+        self.close_error_notice();
+        if matches!(action, Some(super::event::TuiAction::OfferInit)) {
+            self.last_error = None;
+        }
+        action
+    }
+
+    /// Reopen the latest failure, or say there is none.
+    pub fn reopen_last_error(&mut self) -> bool {
+        let Some(last) = self.last_error.clone() else {
+            self.set_status("no error to show");
+            return false;
+        };
+        self.open_error_notice(last);
+        true
+    }
+
+    /// Move focus between Close and the fix, when a fix is offered. A screen
+    /// too narrow for the buttons never offers the fix.
+    pub fn error_focus_move(&mut self) {
+        if self.error_fix().is_some() && (self.error_fix_focused || !self.popup_too_narrow()) {
+            self.error_fix_focused = !self.error_fix_focused;
+        }
+    }
+
+    /// Forget the held fix after a scope swap, keeping the notice for `e`. The
+    /// action was built against the old scope's lock, config and rows, so run
+    /// after the swap it would install, update or relock the wrong scope.
+    pub fn drop_error_fix(&mut self) {
+        if let Some(last) = self.last_error.as_mut() {
+            last.action = None;
+        }
+        if self.mode == Mode::ErrorNotice {
+            self.pending_error = None;
+            self.mode = Mode::List;
+        }
+    }
+
     /// Dismiss the settings panel.
     pub fn close_settings_result(&mut self) {
         self.settings_result = None;
@@ -2593,11 +2741,13 @@ impl TuiState {
             &mut self.pending_batch,
             &mut self.pending_init,
             &mut self.settings_result,
+            &self.pending_error,
         ) {
-            (Some(b), _, _) => &mut b.scroll,
-            (None, Some(p), _) => &mut p.scroll,
-            (None, None, Some(r)) => &mut r.scroll,
-            (None, None, None) => return,
+            (Some(b), _, _, _) => &mut b.scroll,
+            (None, Some(p), _, _) => &mut p.scroll,
+            (None, None, Some(r), _) => &mut r.scroll,
+            (None, None, None, Some(_)) => &mut self.error_scroll,
+            (None, None, None, None) => return,
         };
         *offset = layout.scrolled(*offset, rows);
     }
@@ -2774,6 +2924,82 @@ mod tests {
             row("r/gamma", "third thing", &["rust", "lint"], ArtifactState::Outdated),
         ]);
         s
+    }
+
+    fn pending_error() -> PendingError {
+        PendingError {
+            notice: crate::tui::failure::ErrorNotice {
+                summary: "boom".to_string(),
+                detail: vec![],
+                remedy: None,
+                fix: None,
+                auto_open: false,
+            },
+            action: None,
+            origin: Origin::User,
+        }
+    }
+
+    #[test]
+    fn set_status_resets_severity_to_info() {
+        let mut s = TuiState::new();
+        s.set_error_status("failed", Origin::User);
+        s.set_status("installed");
+        assert_eq!(
+            (s.status_line.as_str(), s.status_severity),
+            ("installed", StatusSeverity::Info)
+        );
+        s.set_error_status("failed", Origin::Background);
+        s.set_status("");
+        assert_eq!((s.status_line.as_str(), s.status_severity), ("", StatusSeverity::Info));
+    }
+
+    #[test]
+    fn set_error_status_records_the_origin() {
+        let mut s = TuiState::new();
+        for origin in [Origin::User, Origin::Background] {
+            s.set_error_status("failed", origin);
+            assert_eq!(s.status_line, "failed");
+            assert_eq!(s.status_severity, StatusSeverity::Error(origin));
+        }
+    }
+
+    #[test]
+    fn clear_status_on_reload_keeps_only_a_user_error() {
+        let mut s = TuiState::new();
+        s.set_error_status("failed", Origin::User);
+        s.clear_status_on_reload();
+        assert_eq!(s.status_line, "failed");
+        assert_eq!(s.status_severity, StatusSeverity::Error(Origin::User));
+
+        s.set_status("refreshing catalog…");
+        s.clear_status_on_reload();
+        assert_eq!((s.status_line.as_str(), s.status_severity), ("", StatusSeverity::Info));
+
+        s.set_error_status("failed", Origin::Background);
+        s.clear_status_on_reload();
+        assert_eq!((s.status_line.as_str(), s.status_severity), ("", StatusSeverity::Info));
+    }
+
+    #[test]
+    fn apply_query_clears_a_user_error_status() {
+        let mut s = seeded();
+        s.set_error_status("failed", Origin::User);
+        s.apply_query("alpha");
+        assert_eq!((s.status_line.as_str(), s.status_severity), ("", StatusSeverity::Info));
+    }
+
+    #[test]
+    fn last_error_survives_every_status_write() {
+        let mut s = seeded();
+        s.last_error = Some(pending_error());
+        s.set_status("x");
+        s.set_error_status("y", Origin::User);
+        s.clear_status_on_reload();
+        s.set_error_status("z", Origin::Background);
+        s.clear_status_on_reload();
+        s.apply_query("alpha");
+        assert_eq!(s.last_error, Some(pending_error()));
     }
 
     #[test]
@@ -3703,6 +3929,87 @@ mod tests {
         s.mode = Mode::Search;
         s.set_rows(seeded().rows);
         assert_eq!(s.mode, Mode::Search);
+    }
+
+    fn retry_error() -> PendingError {
+        PendingError {
+            notice: crate::tui::failure::ErrorNotice {
+                fix: Some(crate::tui::failure::FixKind::Retry),
+                ..pending_error().notice
+            },
+            action: Some(crate::tui::event::TuiAction::RetryFailed {
+                op: BatchOp::Install,
+                rows: vec![1],
+                pins: PinChanges::default(),
+            }),
+            origin: Origin::User,
+        }
+    }
+
+    #[test]
+    fn a_scope_swap_drops_the_held_fix_and_keeps_the_notice() {
+        let mut s = seeded();
+        s.last_error = Some(retry_error());
+        s.drop_error_fix();
+        assert_eq!(s.last_error.as_ref().and_then(|l| l.action.clone()), None);
+        assert!(s.reopen_last_error(), "the notice is still kept for `e`");
+        assert_eq!(s.error_fix(), None, "it reopens with Close alone");
+
+        let mut s = seeded();
+        s.last_error = Some(retry_error());
+        s.open_error_notice(retry_error());
+        s.drop_error_fix();
+        assert_eq!((s.mode, s.pending_error.is_none()), (Mode::List, true));
+        assert_eq!(s.last_error.map(|l| l.notice), Some(retry_error().notice));
+    }
+
+    #[test]
+    fn an_error_dialog_too_narrow_for_its_buttons_never_runs_the_fix() {
+        for (width, offered) in [(12, false), (80, true)] {
+            let mut s = seeded();
+            s.set_term_size((width, 24));
+            s.open_error_notice(retry_error());
+            s.error_focus_move();
+            assert_eq!(s.error_fix_focused, offered, "focus at {width} columns");
+            // Focused before the terminal shrank.
+            s.error_fix_focused = true;
+            assert_eq!(s.take_error_fix().is_some(), offered, "fix at {width} columns");
+            assert_eq!(s.mode, Mode::List, "Close is still reached at {width} columns");
+        }
+    }
+
+    // A kept retry names `rows` indices, so a reload strips it; the notice and
+    // an action that holds no index survive.
+    #[test]
+    fn reload_closes_the_error_dialog_and_strips_a_stale_retry() {
+        use crate::tui::event::TuiAction;
+        let retry = TuiAction::RetryFailed {
+            op: BatchOp::Install,
+            rows: vec![1],
+            pins: PinChanges::default(),
+        };
+        let mut s = seeded();
+        s.last_error = Some(PendingError {
+            action: Some(retry.clone()),
+            ..pending_error()
+        });
+        s.open_error_notice(PendingError {
+            action: Some(retry),
+            ..pending_error()
+        });
+        s.set_error_status("install failed", Origin::User);
+        s.set_rows(seeded().rows);
+        assert!(s.pending_error.is_none());
+        assert_eq!(s.mode, Mode::List);
+        assert_eq!(s.status_line, "install failed", "the reload does not touch the status");
+        assert_eq!(s.last_error, Some(pending_error()), "notice kept, action gone");
+
+        s.last_error = Some(PendingError {
+            action: Some(TuiAction::Relock),
+            ..pending_error()
+        });
+        s.set_rows(seeded().rows);
+        assert_eq!(s.last_error.and_then(|p| p.action), Some(TuiAction::Relock));
     }
 
     #[test]
