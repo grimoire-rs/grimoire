@@ -106,6 +106,13 @@ research-axes:
 
 ## Memory
 
+- **Active plan (2026-11-30, hex-plan high, no ADR):** `.agents/plans/plan_error_presenter.md`, state `review`, finalized 2026-11-30 onto `main` `011f5299`, next: the owner merges the pull request (executed on `hex/plan-error-presenter`; extension branch of the same name in `../vscode-wt-error-presenter`, unpushed; open points for the owner are in the plan's last Schedule log entry). TUI and VS Code error presenter with reason-keyed fix actions. Research: `.agents/research/research_error_presentation_patterns.md`. 20 contracts, 20 scenarios. Part A (this repo): P1 TUI presenter (seven serial steps, `hard`), then P2 docs. Part B (`grimoire-vscode`): P3, its own pull request. No contract wave. One spec review round and one re-validation pass; the last C-019 rewrite is unreviewed.
+  - Three open questions ride with recommendations: where Part B runs; two deviations from `adr_anchor_escape_recovery.md` (D-1 exit-code keying for auth, offline and unreachable registry; D-2 a `Close`-only notice for an anchor escape); whether the error dialog opens by itself.
+  - The planner's rulings R-1 to R-11 are in the plan's Key decisions table. They are not owner decisions.
+  **Pitfall:** a `Retry` button on a step that runs after a consent prompt re-grants consent (`views/hookPrompt.ts:133` runs `grim hook allow`). Check what a retried step executes before offering it.
+  **Pitfall:** a plan that spans `grimoire-vscode` cannot carry a `Repo` column, because `hex.md` has no `Federation:` entry. This plan uses a second pipeline table for Part B.
+  **Pitfall:** `cd` inside a Bash call moves the session's working directory into the sibling repo; use absolute paths or `cd` back in the same call.
+
 - **Active plan (2026-11-19, hex-plan xhigh, goal loop `.agents/goals/adr-mod-artifact-kind.md`):**
   `.agents/plans/plan_mod_artifact_kind.md`, State `plan-approved`, Next `/hex-execute .agents/plans/plan_mod_artifact_kind.md`, branch `hex/adr-mod-artifact-kind` in the worktree `.agents/worktrees/adr-mod-artifact-kind` of the duo checkout. Built from `adr_mod_artifact_kind.md` (Proposed; the owner's status flip is human step H-2, needed before `/hex-finalize`).
   - Eleven pipelines in seven waves: P0 the prerequisite fix to the skill kind (1) → P1 consent move (2) → CW (3) → PA, PV, PC, PG (4) → PB `hard`, PD (5) → PP probe (6) → PZ docs (7). Critical path P0 → P1 → CW → PC → PB → PP → PZ.
