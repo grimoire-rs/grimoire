@@ -3919,6 +3919,7 @@ pick a version, `o` to open the selected entry's repository URL in the
 browser, `g` to switch scope, `h` to show/hide deprecated artifacts,
 `F` to open the [filter and sort popup](./browse.md#filter-sort),
 `C` to edit settings and registries in the [config popup](./browse.md#tui-config),
+`e` to reopen the last [error](#tui-errors),
 and `space` to mark rows. A search that hides rows below the relevance cutoff
 says so in the status line, as `N weaker matches hidden`.
 
@@ -4133,6 +4134,43 @@ page), `tab` switches its panel. Every one of them works from wherever you
 are. Outside a search, `esc` quits on the first press. Scrolling is clamped
 at both ends: it saturates at the top and stops when the content's last line reaches the pane's bottom
 edge.
+
+### When an action fails {#tui-errors}
+
+A failure of something you started opens an error dialog over the list. This
+covers install, update, uninstall, a bundle member action, the catalog load,
+project setup, the lock update and a tag lookup. The dialog shows a one-line
+summary, the cause chain, a remedy sentence where grim knows one, and buttons.
+`Close` is always there. A second button appears only where grim's error
+classification allows a fix:
+
+| Button | When | What it does |
+|---|---|---|
+| `Retry` | The registry did not answer, a login is needed, or another grim holds the project | Repeats the failed action. After a login failure, run `grim login <registry>` in a shell first |
+| `Relock` | `grimoire.lock` is missing or out of date | Writes `grimoire.lock` and installs nothing, as `grim lock` does. Repeat the action that failed afterwards |
+| `Set up project` | There is no `grimoire.toml` | Opens the project setup confirmation |
+
+Offline mode, a refused downgrade, a failed uninstall, a failure after the
+Overwrite confirmation and a failed tag lookup offer `Close` only. So does a
+path-containment refusal (a recorded path that resolves outside its install
+root), and its dialog does not open by itself. A session that runs under
+`--locked` or `GRIM_LOCKED` offers no lock fix, and the remedy names the switch
+instead. A fix never forces an overwrite and never allows a downgrade. `Retry`
+repeats the action that failed and adds nothing to it.
+
+The status line marks an error with a leading `! ` in the error colour. While
+the error is kept and no dialog is open, the line ends with ` (e: details)`.
+`e` in the list reopens the last error. Switching scope with `g` drops the kept
+fix button, and a catalog reload drops a kept `Retry` of an install or update;
+the error text stays. In the dialog,
+`Tab`, `←` and `→` (or `h` and `l`) move between buttons, `Enter` presses the
+focused one, `Esc` closes, `q` quits, and `↑`/`↓`, `j`/`k` and `pgup`/`pgdn`
+scroll a long body. Keys typed while grim was working are dropped when the
+dialog opens, so a queued `Enter` cannot press a button.
+
+A failed background update check opens no dialog. All of them share one status
+line, `update check failed for N artifact(s) (tui.log)`, counted per artifact,
+and `e` lists them.
 
 ### Detail tabs and repository docs {#tui-detail-tabs}
 
