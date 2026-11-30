@@ -42,6 +42,7 @@ pub mod config_dialog;
 pub mod confirm;
 pub mod detail;
 pub mod event;
+pub mod failure;
 pub mod install_progress;
 pub mod list_popup;
 pub mod markdown;

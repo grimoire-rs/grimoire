@@ -86,11 +86,16 @@ pub enum CheckMsg {
     /// The row's floating tag still resolves to its locked digest (or the
     /// tag vanished / offline yielded nothing). No state change. Stamped
     /// with the scheduling generation.
-    RowUpToDate { generation: u64 },
-    /// The per-row check failed (transport/auth). Degrade silently — the
-    /// row keeps whatever state it had; the next scheduled check retries.
-    /// Stamped with the scheduling generation.
-    Failed { generation: u64 },
+    RowUpToDate { repo: String, generation: u64 },
+    /// The per-row check failed (transport/auth). The row keeps whatever
+    /// state it had; the next scheduled check retries. `error` is the full
+    /// cause chain, a `String` so the message stays `Clone`. Stamped with the
+    /// scheduling generation.
+    Failed {
+        repo: String,
+        error: String,
+        generation: u64,
+    },
 }
 
 /// The work a single per-row check needs: the stable key to report back
@@ -351,10 +356,17 @@ impl UpdateChecker {
                                 generation,
                             }
                         } else {
-                            CheckMsg::RowUpToDate { generation }
+                            CheckMsg::RowUpToDate {
+                                repo: check.repo,
+                                generation,
+                            }
                         }
                     }
-                    Err(_) => CheckMsg::Failed { generation },
+                    Err(e) => CheckMsg::Failed {
+                        repo: check.repo,
+                        error: crate::error::printed_chain(&anyhow::Error::from(e)),
+                        generation,
+                    },
                 };
                 // Drop on a full channel: a stale per-row result is
                 // superseded by the next scheduled check; never block.
@@ -484,7 +496,7 @@ mod tests {
 
     use crate::oci::PinnedIdentifier;
     use crate::oci::access::Operation;
-    use crate::oci::access::error::AccessError;
+    use crate::oci::access::error::{AccessError, AccessErrorKind};
     use crate::oci::manifest::OciManifest;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::sync::Notify;
@@ -500,6 +512,8 @@ mod tests {
         /// test can pin a task in flight to exercise dedup deterministically.
         gate: Notify,
         gated: std::sync::atomic::AtomicBool,
+        /// When set, `resolve_digest` fails like a dead registry.
+        failing: std::sync::atomic::AtomicBool,
     }
 
     impl GatedAccess {
@@ -509,6 +523,7 @@ mod tests {
                 newer: Algorithm::Sha256.hash(b"newer"),
                 gate: Notify::new(),
                 gated: std::sync::atomic::AtomicBool::new(false),
+                failing: std::sync::atomic::AtomicBool::new(false),
             })
         }
         fn release(&self) {
@@ -523,6 +538,11 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             if self.gated.load(Ordering::SeqCst) {
                 self.gate.notified().await;
+            }
+            if self.failing.load(Ordering::SeqCst) {
+                return Err(AccessError::without_identifier(AccessErrorKind::Registry(
+                    "connection refused".into(),
+                )));
             }
             Ok(Some(self.newer.clone()))
         }
@@ -893,5 +913,26 @@ mod tests {
             matches!(msg, CheckMsg::RowUpToDate { .. }),
             "a higher tag the declaration does not point at is not an available update, got {msg:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn failing_resolve_reports_the_repo_and_the_error() {
+        let access = GatedAccess::new();
+        access.failing.store(true, Ordering::SeqCst);
+        let dyn_access: Arc<dyn OciAccess> = access.clone();
+        let (mut checker, mut rx) = UpdateChecker::new(dyn_access, "localhost:5000".to_string());
+
+        checker.spawn_row_checks(vec![RowCheck {
+            repo: "localhost:5000/acme/code-review".to_string(),
+            id: Identifier::new_registry("acme/code-review", "localhost:5000").clone_with_tag("latest"),
+            locked_digest: Algorithm::Sha256.hash(b"v1"),
+        }]);
+        match rx.recv().await.expect("one result") {
+            CheckMsg::Failed { repo, error, .. } => {
+                assert_eq!(repo, "localhost:5000/acme/code-review");
+                assert!(error.contains("connection refused"), "got {error:?}");
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
     }
 }
