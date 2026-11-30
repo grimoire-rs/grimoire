@@ -64,6 +64,10 @@ Check every popup (`src/tui/`) for spacing, not just for content:
 - **Prove it** with a `TestBackend` buffer test, not the `RenderModel`
   alone — layout bugs only show in the drawn cells.
 
+## TUI Failures
+
+A failure goes through `report_failure` in `src/tui/app.rs`, never a bare `set_status`. `Origin::User` opens the error dialog; `Origin::Background` only marks the status line and never covers a user's error. The fix comes from `failure::notice_for` over `error::classify`, and `report_failure` derives the action itself (`fix_action`). A held fix is dropped on scope swap (`drop_error_fix`); `set_rows` drops a held `RetryFailed`, whose row indices it invalidates. No retry for a delete, after a force prompt, or for an anchor escape. `relock_only` is the TUI's `grim lock`.
+
 ## Quality Gate
 
 During the review-fix loop, run `task rust:verify` — not the full
