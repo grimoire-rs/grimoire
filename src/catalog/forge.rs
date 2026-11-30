@@ -533,7 +533,9 @@ async fn github_pull_request(
     if response.status().as_u16() == 422 {
         // Likely "a pull request already exists" — the force-push above
         // already updated it; find and reuse its URL. The head owner is the
-        // fork owner when forking, else the upstream owner.
+        // fork owner when forking, else the upstream owner. Keep GitHub's
+        // own message for the case where none is found (e.g. title too long).
+        let rejection = status_error(response).await;
         let owner = fork
             .map(|f| f.head_owner.as_str())
             .unwrap_or_else(|| project.split('/').next().unwrap_or_default());
@@ -554,7 +556,7 @@ async fn github_pull_request(
             .and_then(|pr| pr.get("html_url"))
             .and_then(serde_json::Value::as_str)
             .map(str::to_string)
-            .ok_or_else(|| "pull request exists but could not be located".to_string());
+            .ok_or(rejection);
     }
     if !response.status().is_success() {
         return Err(status_error(response).await);
@@ -2271,6 +2273,48 @@ mod tests {
             result, None,
             "an unreachable forge API must degrade to None, never fail the announce"
         );
+    }
+
+    /// A 422 with no open pull request to reuse must surface GitHub's own
+    /// message (here: title too long), not a misleading "could not be located".
+    #[tokio::test]
+    async fn github_422_without_existing_pr_surfaces_the_response_body() {
+        let msg = r#"{"message":"Validation Failed","errors":[{"field":"title","code":"custom","message":"title is too long (maximum is 256 characters)"}]}"#;
+        let (host, handle) = spawn_mock_forge(move |first| {
+            if first.starts_with("post") {
+                format!(
+                    "HTTP/1.1 422 Unprocessable Entity\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    msg.len(),
+                    msg
+                )
+            } else if first.contains("/pulls") {
+                ok_json_response("[]")
+            } else {
+                ok_json_response(r#"{"default_branch":"main"}"#)
+            }
+        })
+        .await;
+        let ctx = ForgeContext {
+            kind: ForgeKind::GitHub,
+            api_url: Some(format!("http://{host}")),
+            token: Some("ghp-x".to_string()),
+            ci_namespace: None,
+        };
+        let err = github_pull_request(
+            &reqwest::Client::new(),
+            &ctx,
+            &format!("http://{host}"),
+            "acme/index",
+            "announce/x",
+            "t",
+            None,
+        )
+        .await
+        .unwrap_err();
+        handle.abort();
+        assert!(err.contains("422"), "{err}");
+        assert!(err.contains("title is too long"), "{err}");
+        assert!(!err.contains("could not be located"), "{err}");
     }
 
     // ── W6/W7 regression: GitLab fork identity gate + reuse-enumeration retry ──

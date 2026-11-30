@@ -293,22 +293,23 @@ pub async fn announce(http: &reqwest::Client, request: &AnnounceRequest) -> Resu
     }
 
     let names: Vec<&str> = request.packages.iter().map(|p| p.name.as_str()).collect();
-    let message = format!("announce: {}", names.join(", "));
-    git(
-        Some(&clone),
+    let list = names.join(", ");
+    let subject = announce_subject(&names);
+    // A long list moves to the commit body: GitHub rejects titles over 256 characters.
+    let mut commit_args = vec![
+        "-c",
+        "user.name=grim",
+        "-c",
+        "user.email=announce@grimoire.rs",
         "commit",
-        &[
-            "-c",
-            "user.name=grim",
-            "-c",
-            "user.email=announce@grimoire.rs",
-            "commit",
-            "--quiet",
-            "-m",
-            &message,
-        ],
-    )
-    .await?;
+        "--quiet",
+        "-m",
+        subject.as_str(),
+    ];
+    if subject != format!("announce: {list}") {
+        commit_args.extend(["-m", list.as_str()]);
+    }
+    git(Some(&clone), "commit", &commit_args).await?;
 
     // Force-push our own topic branch (deterministic per package set ⇒ safe to move),
     // then open the change request the best way the forge allows.
@@ -339,7 +340,7 @@ pub async fn announce(http: &reqwest::Client, request: &AnnounceRequest) -> Resu
                 &request.forge,
                 &request.repo_url,
                 &branch,
-                &message,
+                &subject,
                 fork.as_ref(),
             )
             .await
@@ -360,7 +361,7 @@ pub async fn announce(http: &reqwest::Client, request: &AnnounceRequest) -> Resu
     // the MR via push options (native GitLab feature, harmless elsewhere).
     // A server without push-options support fails the whole push — retry
     // once as a plain push rather than sniffing localized git stderr.
-    let title_option = format!("merge_request.title={message}");
+    let title_option = format!("merge_request.title={subject}");
     let options_push = git_stderr(
         &clone,
         "push",
@@ -680,9 +681,30 @@ async fn git_output_impl(
     Ok(output)
 }
 
+/// Commit subject and change-request title: the full name list when it fits
+/// in 72 characters, else a count (GitHub rejects titles over 256 characters).
+fn announce_subject(names: &[&str]) -> String {
+    let full = format!("announce: {}", names.join(", "));
+    if full.chars().count() <= 72 {
+        full
+    } else {
+        format!("announce: {} packages", names.len())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn announce_subject_lists_short_sets_and_counts_long_ones() {
+        assert_eq!(announce_subject(&["a", "b"]), "announce: a, b");
+        let names: Vec<String> = (0..107).map(|i| format!("package-{i}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let subject = announce_subject(&refs);
+        assert_eq!(subject, "announce: 107 packages");
+        assert!(subject.len() <= 72);
+    }
 
     #[tokio::test]
     async fn a_failed_git_command_reports_no_url_credential() {
