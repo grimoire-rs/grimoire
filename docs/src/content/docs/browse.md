@@ -42,6 +42,10 @@ set `grim status` prints. The two share `installed`, `outdated` and `modified`
 and nothing else. Every word from both is defined once at
 [artifact states](./commands.md#artifact-states).
 
+A failed action opens an error dialog with the cause, a remedy where grim knows one,
+and a `Retry`, `Relock` or `Set up project` button where a fix applies. The status
+line marks the error with a leading `! `. See [when an action fails](./commands.md#tui-errors).
+
 ## Choose a theme {#themes}
 
 The browser ships 14 built-in themes. The value set is closed: any other name
@@ -115,6 +119,7 @@ shorter one. The website and the VS Code extension have no key map.
 | `tab` / `shift-tab` | Switch the detail panel between overview, readme and changelog |
 | `h` | Show or hide deprecated artifacts |
 | `r` | Refresh the catalog |
+| `e` | Reopen the last [error dialog](./commands.md#tui-errors). The status line ends with `(e: details)` while one is kept |
 | `/` | Start a search. `enter` keeps the query. `esc` clears it, and a second `esc` leaves the search |
 | `esc` | Quit, on the first press outside a search |
 | `?` | Open this help |
