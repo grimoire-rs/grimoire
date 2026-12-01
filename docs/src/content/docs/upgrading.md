@@ -19,6 +19,24 @@ and which [logo][ref-logo-svg] a package publishes.
 Two more arrived in 0.17.0: the [consent record is asked again](#consent-reask),
 and [a skill can no longer carry a Claude plugin manifest](#skill-plugin-manifest).
 
+## A publish with a pinned entry plans first {#publish-pinned-plan}
+
+After 0.17.0, a `grim publish` run with at least one `pin = true` entry plans
+every entry without pushing, then pushes only when every entry planned. A
+pinned entry pins a member of the same manifest to the digest the run
+pushes for it.
+
+**What you will see.** A run that used to push its members and then fail on the
+pinned entry pushes nothing. Its report reads `dry-run` or `skipped` for
+the entries that planned and `failed` for the one that did not. A `--dry-run`
+that exited `79` for a new member of the same manifest exits `0`.
+
+The extra pass costs one more pack, git provenance read and set of registry
+reads per entry, and a warning that planning emits prints twice. A manifest
+with no pinned entry is unchanged. A pinned entry whose member tag is neither
+written by the run nor on the registry still exits `79`, before any push.
+See [pinned members](./publishing.md#pin).
+
 ## Global Claude hooks need Claude Code 2.1.139 {#claude-hooks-exec-form}
 
 After 0.17.0, grim registers Claude Code's global hooks on Linux and macOS

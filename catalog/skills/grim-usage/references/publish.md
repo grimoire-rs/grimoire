@@ -134,7 +134,8 @@ re-releasing an existing skill, rule, agent or hook version with the other
 setting adopts the published manifest when content is equal (bundle and MCP
 releases still refuse), and `--force` converts it with a new digest that
 breaks locks pinning the old one. A `--dry-run` preview digest equals a real
-push's digest, except when a real run adopts the existing manifest. A gzip layer grim's own reader would refuse
+push's digest, except when a real run adopts the existing manifest; the same holds for a pinned
+entry whose members the same run publishes. A gzip layer grim's own reader would refuse
 (tar over 64 MiB and over 100x its gzip size) is refused at release with exit
 65; use `--compression none`. The `release` and `publish` JSON reports carry
 an always-present `compression` (`none`/`gzip`, `null` for bundle and mcp).
@@ -223,9 +224,15 @@ Key behaviors — confirmed invariants, not subject to minor-release drift:
   resume from a specific entry.
 - **`pin = true` applies to every kind.** It freezes a bundle's members or
   another artifact's declared dependencies, and does nothing for an entry
-  with neither.
+  with neither. A member that is another entry of the same manifest is
+  pinned to the digest this run pushes for the tag it names (bare means
+  `latest`), also under `--dry-run`. A tag the run does not write and the
+  registry lacks (`latest` under `--no-cascade`, a channel version) exits 79.
+  A manifest with a pinned entry is planned in full before anything is
+  pushed, so a refusal leaves the registry untouched.
 - **Dependency order.** An entry follows the same-manifest entries it
-  requires, then the kind order. A requires cycle exits 65 before any push.
+  requires, then the kind order, matching on kind and repository (the tag
+  plays no part). A requires cycle exits 65 before any push.
 - **Catalog-wide version.** `--version` is the single version source for a
   run. An optional top-level `version` covers every entry that omits its
   own or sets the literal `${version}`; explicit per-entry versions

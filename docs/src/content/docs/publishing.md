@@ -838,7 +838,8 @@ still exits `65`.
 
 `--dry-run` makes no guard read. Its preview digest equals the digest a real
 push of the same content reports. A real run that adopts reports the existing
-digest instead, so the two differ only in that case.
+digest instead, so the two differ only in that case. The same holds for a
+[pinned](#pin) entry whose members the same manifest publishes.
 
 `--force` never adopts. It moves the tag to the new manifest, so it is the
 only way to convert an existing version to or from gzip. That changes the
@@ -994,6 +995,24 @@ grim release ./python-stack.toml ghcr.io/acme/python-stack:1.0.0 --pin
 references in the artifact's [declared dependencies](#requires), and it does
 nothing for an artifact that declares none.
 
+With `pin = true` on a `publish.toml` entry, a member that is another entry of
+the same run pins to the digest this run pushes. The tag the member names
+selects that digest. A bare reference means `latest`.
+
+This holds under `--dry-run` too. A dry run of a manifest that names a new
+member succeeds. The preview digest of the pinned entry equals the digest a
+real publish reports.
+
+An entry that `--only` leaves out is not part of the run. Neither is one that
+already exists and is skipped. Such a member resolves on the registry like any
+other.
+
+The member's tag must be one this run writes for that member, or one already on
+the registry. Under `--no-cascade`, or for a channel version, `latest` is
+neither. The entry then exits `79` with
+`'<name>' (<registry>/<repository>:<tag>): tag not found`. Name a tag the run
+writes, or publish with cascade on.
+
 A pinned bundle is reproducible on its own. It always expands to the exact same
 member digests, even on an air-gapped or tunneled network that cannot re-resolve
 a tag. Re-run the release, from a cron job tracking `:stable` for example, to
@@ -1018,7 +1037,8 @@ grim release ./gws-drive ghcr.io/acme/skills/gws-drive:1.0.0 --pin
 
 `--pin`, or `pin = true` on the `publish.toml` entry, resolves every floating
 reference in the declarations to a digest and freezes it into the published
-artifact, the same as for [bundle members](#pin). A relative reference is
+artifact, the same as for [bundle members](#pin). That includes the rule for
+members of the same manifest. A relative reference is
 resolved against the release target first and then pinned absolute. A tag in
 a requirement is a [version claim](./artifacts.md#what-the-tag-claims), and
 `--pin` freezes it to a digest claim, which names one exact manifest.
@@ -1030,10 +1050,11 @@ same manifest it requires, then falls back to the
 [kind order](#batch-publish-ordering). A dependency is therefore on the
 registry before the artifact that names it, whichever kinds are involved.
 Entries that require each other in a cycle exit `65` before anything is
-pushed. A relative reference counts as an edge only when it names the exact
-sibling version tag, so declare `./gws-shared:1.0.0` and not a floating tag if
-you rely on the ordering for a first release. That reference is also a
-[claim](./artifacts.md#what-the-tag-claims) of at least 1.0.0 and below 2.0.0.
+pushed. The ordering matches on kind and repository, so the tag of the
+reference plays no part. A pinned entry needs its tag to exist by then, as
+[described above](#pin). A reference such as
+`./gws-shared:1.0.0` is also a [claim](./artifacts.md#what-the-tag-claims) of
+at least 1.0.0 and below 2.0.0.
 
 Nothing checks that a dependency exists when you publish without `--pin`.
 Consumers meet a missing target at [`grim lock`](./commands.md#lock), which
@@ -1587,6 +1608,19 @@ Several additional conditions exit 65 at validation time:
   match `[A-Za-z0-9_][A-Za-z0-9._-]{0,127}` is rejected before it ever
   reaches the registry. A slash-bearing CI ref like `feature/foo` is one
   example.
+
+When at least one entry has `pin = true`, a real run first plans every entry
+without pushing, the same pass `--dry-run` makes. It pushes only when every
+entry planned.
+
+If planning fails, nothing is pushed or announced and no description companion
+is pushed. The exit code is the failure's, `79` for a missing member tag. The
+report reads `dry-run` or `skipped` for the entries that planned and `failed`
+for the one that did not. Later entries are not reported.
+
+The extra pass costs one more pack, git provenance read and set of registry
+reads per entry. A warning that planning emits prints again in the real pass.
+A manifest with no pinned entry is unchanged.
 
 Once validation has passed, a failure during the release run (a registry
 error, say) is fail-fast, so the first failing entry

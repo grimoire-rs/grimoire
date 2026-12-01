@@ -4651,7 +4651,9 @@ the remaining entries. Pass `--force` to move existing exact-version tags
 instead. The two modes are mutually exclusive.
 
 `--dry-run` validates the manifest and prints the full push plan. It reads the
-floats it would move, and never writes. `--only <name>` (repeatable) filters to a single
+floats it would move, and never writes. A [pinned](./publishing.md#pin) member
+that the same manifest publishes is pinned to the digest the run would push.
+A dry run needs no registry copy of it. `--only <name>` (repeatable) filters to a single
 entry; a name absent from the manifest exits 65. `--version <version>` is
 the single version source: a **semver** value overrides the manifest's
 top-level `version` (the catalog-wide value entries inherit) and every entry
@@ -4697,7 +4699,9 @@ see [Push vs pull registries](./publishing.md#batch-publish-push-registry).
 
 Exit codes from the release path propagate per entry. Validation failures
 exit 65 (data error), and so do entries that require each other in a cycle,
-before any push. The report renders for all completed entries plus
+before any push. A pinned entry whose member tag is neither written by the run
+nor on the registry exits 79 before any push, because a manifest with a pinned
+entry is [planned first](./publishing.md#batch-publish-validation). The report renders for all completed entries plus
 the first failed entry; re-run with `--only` for surgical recovery.
 
 ```sh
