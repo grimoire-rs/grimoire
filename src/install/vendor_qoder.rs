@@ -208,7 +208,8 @@ impl Vendor for QoderVendor {
 
     // ponytail: Qoder's CLI hook schema is Claude's, so the address and the
     // element (incl. `*` as match-all and `timeout` in seconds) are Claude's
-    // verbatim; fork them here the day the two diverge.
+    // verbatim; fork them here the day the two diverge. Qoder keeps the shell
+    // form at both scopes: its CLI has not been run with an exec row.
     fn hook_splice_shape(&self) -> Option<HookSpliceShape> {
         ClaudeVendor.hook_splice_shape()
     }

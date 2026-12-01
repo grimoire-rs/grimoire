@@ -49,7 +49,7 @@ use crate::oci::hook::{HookCommand, HookRegistration, HookSurface};
 use crate::skill::agent_frontmatter::ParsedAgent;
 use crate::skill::rule_frontmatter::ParsedRule;
 
-use super::hook_command::{CommandForm, WindowsShell};
+use super::hook_command::{CommandForm, HostOs, WindowsShell};
 use super::render::{self, RenderError, RenderedDoc};
 use super::vendor::MergeClass::{Map, OwnFile, Scalar, Set};
 use super::vendor::SettingsScopes::GlobalOnly;
@@ -271,7 +271,7 @@ impl Vendor for CodexVendor {
     }
 
     /// Shell form through `cmd /C` on Windows, which cannot carry an embedded quote.
-    fn hook_command_form(&self) -> CommandForm {
+    fn hook_command_form(&self, _scope: ConfigScope, _host_os: HostOs) -> CommandForm {
         CommandForm::Shell(WindowsShell::Cmd)
     }
 

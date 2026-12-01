@@ -498,9 +498,9 @@ pub fn client_arms_on_this_host(client: ClientTarget) -> bool {
 
 /// Whether the launcher's path cannot be written into `client`'s command on this
 /// host. The read-only twin of the check `converge_on` refuses on.
-pub fn launcher_unquotable(client: ClientTarget, grim_home: &Path) -> bool {
+pub fn launcher_unquotable(client: ClientTarget, grim_home: &Path, scope: ConfigScope) -> bool {
     hook_command::check(
-        client.vendor().hook_command_form(),
+        client.vendor().hook_command_form(scope, HostOs::current()),
         &super::launcher::path(grim_home),
         HostOs::current(),
     )
@@ -618,6 +618,7 @@ fn converge_on(
         launcher: &launcher,
         token: &token,
         host_os: HostOs::current(),
+        scope,
     };
     // Read under the guard, so a named run compares against the rows the table
     // held when it took the lock. Quiet: `converge_root` reports a table it
@@ -659,7 +660,13 @@ fn converge_on(
             ));
             continue;
         }
-        if hook_command::check(client.vendor().hook_command_form(), &launcher, armed_paths.host_os).is_err() {
+        if hook_command::check(
+            client.vendor().hook_command_form(scope, armed_paths.host_os),
+            &launcher,
+            armed_paths.host_os,
+        )
+        .is_err()
+        {
             outcomes.extend(disarm_all(
                 &[(client, surface)],
                 grim_home,
@@ -988,6 +995,7 @@ struct ArmedPaths<'a> {
     launcher: &'a Path,
     token: &'a RootToken,
     host_os: HostOs,
+    scope: ConfigScope,
 }
 
 /// One hook the desired set wants armed: the dispatch row **and** the manifest
@@ -1127,7 +1135,14 @@ fn register_desired(
     let mut registrations = Vec::with_capacity(desired.len());
     let mut rows = Vec::with_capacity(desired.len());
     for hook in desired {
-        match vendor.hook_registration(&hook.manifest, hook.event, armed.launcher, armed.token, armed.host_os) {
+        match vendor.hook_registration(
+            &hook.manifest,
+            hook.event,
+            armed.launcher,
+            armed.token,
+            armed.host_os,
+            armed.scope,
+        ) {
             Ok(registration) => {
                 registrations.push(registration);
                 rows.push(hook.entry.clone());
@@ -1832,6 +1847,7 @@ fn armed_elements(
         launcher: &launcher,
         token: &token,
         host_os: HostOs::current(),
+        scope,
     };
     for (client, _) in &surfaces.0 {
         let vendor = client.vendor();
@@ -3344,6 +3360,7 @@ mod tests {
                 launcher: &self.launcher,
                 token: &self.token,
                 host_os: HostOs::Unix,
+                scope: ConfigScope::Global,
             }
         }
     }
@@ -3781,6 +3798,7 @@ mod tests {
                     &paths.launcher,
                     &paths.token,
                     HostOs::Unix,
+                    ConfigScope::Global,
                 )
                 .unwrap();
             let mut slower = registration.clone();
@@ -3896,23 +3914,24 @@ mod tests {
                 &paths.launcher,
                 &paths.token,
                 HostOs::Unix,
+                ConfigScope::Global,
             )
             .unwrap()
     }
 
-    /// A splice surface fed an exec-form registration is a builder bug (only
-    /// Copilot builds exec form, and it has no splice surface): loud in debug,
-    /// skipped in release rather than armed with a half-built element.
+    /// A splice surface fed a registration its vendor cannot write (an empty
+    /// argv) is a builder bug: loud in debug, skipped in release rather than
+    /// armed with a half-built element.
     #[cfg(debug_assertions)]
     #[test]
     #[should_panic(expected = "refused a registration its own builder produced")]
-    fn a_splice_surface_refuses_an_exec_form_registration_loudly() {
+    fn a_splice_surface_refuses_an_empty_argv_loudly() {
         let home = tempfile::tempdir().unwrap();
         let surface = home.path().join("settings.json");
         let registration = crate::oci::hook::HookRegistration {
             event: "PreToolUse".to_string(),
             matcher: None,
-            command: crate::oci::hook::HookCommand::Argv(vec!["/x/grim-hook".into(), "claude".into()]),
+            command: crate::oci::hook::HookCommand::Argv(Vec::new()),
             shell: None,
             timeout: None,
         };
@@ -3939,6 +3958,7 @@ mod tests {
                 &paths.launcher,
                 &paths.token,
                 HostOs::Unix,
+                ConfigScope::Global,
             )
             .unwrap();
         let surface = home.path().join("qoder/settings.json");
@@ -6122,7 +6142,7 @@ mod tests {
         assert_eq!(std::fs::read(run.surface()).unwrap(), surface);
     }
 
-    fn claude_registration(home: &Path, matcher: &str) -> crate::oci::hook::HookRegistration {
+    fn claude_registration(home: &Path, matcher: &str, scope: ConfigScope) -> crate::oci::hook::HookRegistration {
         let paths = probe_armed_paths(home);
         let manifest = HookManifest::from_toml_str(&format!(
             "schema = 1\nname = \"g\"\ndescription = \"d\"\n\n[[hooks]]\nid = \"o\"\nevent = \"PreToolUse\"\n\
@@ -6136,6 +6156,7 @@ mod tests {
                 &paths.launcher,
                 &paths.token,
                 HostOs::Unix,
+                scope,
             )
             .unwrap()
     }
@@ -6169,7 +6190,7 @@ mod tests {
     ) {
         let dir = tempfile::tempdir().unwrap();
         let surface = dir.path().join("settings.local.json");
-        let registration = claude_registration(dir.path(), "Bash");
+        let registration = claude_registration(dir.path(), "Bash", ConfigScope::Project);
         converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&registration), None).unwrap();
         let doc = serde_json::from_str(&std::fs::read_to_string(&surface).unwrap()).unwrap();
         (dir, surface, registration, doc)
@@ -6179,6 +6200,70 @@ mod tests {
     fn write_bash_hooks(surface: &Path, mut doc: serde_json::Value, hooks: Vec<serde_json::Value>) {
         doc["hooks"]["PreToolUse"][0]["hooks"] = hooks.into();
         std::fs::write(surface, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    }
+
+    /// A form change replaces the owned element in place, marked or not.
+    #[test]
+    fn a_shell_form_element_is_replaced_by_the_exec_form() {
+        for strip_marker in [false, true] {
+            let (dir, surface, _shell, doc) = armed_claude_surface();
+            let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+            assert!(element.get("args").is_none(), "{element}");
+            if strip_marker {
+                write_bash_hooks(&surface, doc, vec![unmarked(&element)]);
+            }
+            let exec = claude_registration(dir.path(), "Bash", ConfigScope::Global);
+
+            converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&exec), None).unwrap();
+
+            let text = std::fs::read_to_string(&surface).unwrap();
+            let groups = pre_tool_use_groups(&text);
+            assert_eq!(groups.len(), 1, "{text}");
+            let hooks = groups[0]["hooks"].as_array().unwrap();
+            assert_eq!(hooks.len(), 1, "{text}");
+            assert_eq!(hooks[0]["args"].as_array().unwrap().len(), 3, "{text}");
+            assert!(hooks[0].get("shell").is_none(), "{text}");
+            assert_eq!(hooks[0][HOOK_MARKER_KEY], HOOK_MARKER_VALUE, "{text}");
+            assert_eq!(
+                converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&exec), None).unwrap(),
+                SurfaceWrite::Unchanged
+            );
+        }
+    }
+
+    /// The reverse change replaces the exec element with the shell one, marked or not.
+    #[test]
+    fn an_exec_form_element_is_replaced_by_the_shell_form() {
+        for strip_marker in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let surface = dir.path().join("settings.local.json");
+            let exec = claude_registration(dir.path(), "Bash", ConfigScope::Global);
+            converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&exec), None).unwrap();
+            let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&surface).unwrap()).unwrap();
+            let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+            assert_eq!(element["args"].as_array().unwrap().len(), 3, "{element}");
+            if strip_marker {
+                write_bash_hooks(&surface, doc, vec![unmarked(&element)]);
+            }
+            let shell = claude_registration(dir.path(), "Bash", ConfigScope::Project);
+
+            converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&shell), None).unwrap();
+
+            let text = std::fs::read_to_string(&surface).unwrap();
+            let groups = pre_tool_use_groups(&text);
+            assert_eq!(groups.len(), 1, "{text}");
+            let hooks = groups[0]["hooks"].as_array().unwrap();
+            assert_eq!(hooks.len(), 1, "{text}");
+            assert!(hooks[0].get("args").is_none(), "{text}");
+            assert!(
+                hooks[0]["command"].as_str().unwrap().contains(" claude PreToolUse "),
+                "{text}"
+            );
+            assert_eq!(
+                converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&shell), None).unwrap(),
+                SurfaceWrite::Unchanged
+            );
+        }
     }
 
     /// A client that rewrites the file and drops the marker must not make the
@@ -6358,7 +6443,7 @@ mod tests {
     #[test]
     fn a_changed_matcher_leaves_nothing_in_the_old_group() {
         let (dir, surface, _registration, _doc) = armed_claude_surface();
-        let write = claude_registration(dir.path(), "Write");
+        let write = claude_registration(dir.path(), "Write", ConfigScope::Project);
 
         converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&write), None).unwrap();
 

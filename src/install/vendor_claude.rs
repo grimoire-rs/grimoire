@@ -21,6 +21,7 @@ use crate::skill::agent_frontmatter::ParsedAgent;
 use crate::skill::rule_frontmatter::ParsedRule;
 
 use super::claude_config;
+use super::hook_command::{CommandForm, HostOs, WindowsShell};
 use super::render::{self, RenderError, RenderedDoc};
 use super::vendor::MergeClass::{Map, Scalar, Set};
 use super::vendor::SettingsScopes::Both;
@@ -312,20 +313,11 @@ impl Vendor for ClaudeVendor {
     /// attacker T3). Codex and copilot have working project surfaces too and
     /// still decline, because theirs are *tracked* files.
     ///
-    /// Two corrections WP-B executed against the earlier design
-    /// (`research_hooks_launcher_verification.md` § 2.1, § 6.1), both of which a
-    /// later reader will be tempted to undo:
-    ///
-    /// - **Claude has no exec-form argv.** The entry is
-    ///   `{"type":"command","command":"<string>"}` and that string is run by
-    ///   `/bin/sh` with full expansion — WP-B set a variable in the client's
-    ///   environment and watched it expand into the launcher's argv. Claude is
-    ///   *not* immune "by construction, no shell"; it is immune because grim
-    ///   writes an absolute literal into a non-committed file.
-    /// - **No shell guard in the string.** The command is the bare native
-    ///   launcher plus its operands; the launcher exits 0 itself when it has
-    ///   nothing to do, and a missing one surfaces as Claude's own non-blocking
-    ///   hook error rather than grim masking it.
+    /// A shell-form command string is run by `/bin/sh` with full expansion, so
+    /// Claude is immune because grim writes an absolute literal into a
+    /// non-committed file, not because it has no shell. The command carries no
+    /// shell guard: the launcher exits 0 itself when it has nothing to do, and a
+    /// missing one surfaces as Claude's own non-blocking hook error.
     ///
     /// **Watchlisted, and I1 leans on it:** that Claude Code itself adds
     /// `settings.local.json` to `.gitignore` is documented upstream but was
@@ -337,6 +329,17 @@ impl Vendor for ClaudeVendor {
 
     fn hook_config_path(&self, workspace: &Path, scope: ConfigScope) -> Option<PathBuf> {
         hook_config_path(workspace, scope)
+    }
+
+    /// Exec form only in the user-level `~/.claude/settings.json` on Unix.
+    /// Copilot reads the project `.claude/settings.local.json` too and drops
+    /// `args`, which would run the launcher with no operands and deny every
+    /// Copilot tool call, so the project file keeps the shell string.
+    fn hook_command_form(&self, scope: ConfigScope, host_os: HostOs) -> CommandForm {
+        match (scope, host_os) {
+            (ConfigScope::Global, HostOs::Unix) => CommandForm::Exec,
+            _ => CommandForm::Shell(WindowsShell::PowerShell),
+        }
     }
 
     /// Claude's nested address: `hooks.<Event>[].hooks[]`, groups keyed on
@@ -363,15 +366,19 @@ impl Vendor for ClaudeVendor {
     fn hook_spliced_handler(&self, registration: &HookRegistration) -> Option<SplicedHandler> {
         let mut element = serde_json::Map::new();
         element.insert("type".to_string(), serde_json::Value::String("command".to_string()));
-        // Claude has no exec form; an `Argv` is refused rather than joined, and
-        // `converge_splice` treats the refusal as a caller bug.
-        let HookCommand::Shell(command) = &registration.command else {
-            return None;
-        };
-        let command = command.clone();
-        element.insert("command".to_string(), serde_json::Value::String(command));
-        if registration.shell == Some(HookShell::PowerShell) {
-            element.insert("shell".to_string(), serde_json::Value::String("powershell".to_string()));
+        match &registration.command {
+            HookCommand::Shell(command) => {
+                element.insert("command".to_string(), serde_json::Value::String(command.clone()));
+                if registration.shell == Some(HookShell::PowerShell) {
+                    element.insert("shell".to_string(), serde_json::Value::String("powershell".to_string()));
+                }
+            }
+            // An empty argv is a caller bug that `converge_splice` treats as a refusal.
+            HookCommand::Argv(argv) => {
+                let (program, args) = argv.split_first()?;
+                element.insert("command".to_string(), serde_json::Value::String(program.clone()));
+                element.insert("args".to_string(), serde_json::json!(args));
+            }
         }
         if let Some(timeout) = registration.timeout {
             element.insert("timeout".to_string(), serde_json::Value::from(timeout));
@@ -769,6 +776,41 @@ mod tests {
             serde_json::json!({ "env": { "CLAUDE_CONFIG_DIR": value } }).to_string(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn hook_spliced_handler_writes_an_argv_as_command_and_args() {
+        let registration = |command| HookRegistration {
+            event: "PreToolUse".to_owned(),
+            matcher: Some("Bash".to_owned()),
+            command,
+            shell: None,
+            timeout: Some(5),
+        };
+        let argv = [
+            "/h/my dir/grim-hook",
+            "claude",
+            "PreToolUse",
+            "0123456789abcdef0123456789abcdef",
+        ];
+        let handler = ClaudeVendor
+            .hook_spliced_handler(&registration(HookCommand::Argv(argv.map(str::to_owned).to_vec())))
+            .unwrap();
+        assert_eq!(
+            handler.element,
+            serde_json::json!({
+                "type": "command",
+                "command": "/h/my dir/grim-hook",
+                "args": ["claude", "PreToolUse", "0123456789abcdef0123456789abcdef"],
+                "timeout": 5,
+                "com.grimoire.managed": "hook-dispatcher",
+            })
+        );
+        assert!(
+            ClaudeVendor
+                .hook_spliced_handler(&registration(HookCommand::Argv(Vec::new())))
+                .is_none()
+        );
     }
 
     #[test]

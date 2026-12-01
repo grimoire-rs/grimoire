@@ -2385,7 +2385,7 @@ impl HookArmingInputs {
         let unquotable = clients
             .iter()
             .copied()
-            .filter(|client| crate::install::hook_registrar::launcher_unquotable(*client, ctx.grim_home()))
+            .filter(|client| crate::install::hook_registrar::launcher_unquotable(*client, ctx.grim_home(), scope.scope))
             .collect();
         let user_owned = clients
             .iter()
