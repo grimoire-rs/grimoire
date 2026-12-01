@@ -19,6 +19,16 @@ and which [logo][ref-logo-svg] a package publishes.
 Two more arrived in 0.17.0: the [consent record is asked again](#consent-reask),
 and [a skill can no longer carry a Claude plugin manifest](#skill-plugin-manifest).
 
+## Global Claude hooks need Claude Code 2.1.139 {#claude-hooks-exec-form}
+
+After 0.17.0, grim registers Claude Code's global hooks on Linux and macOS
+with a `command` and `args` instead of one command string. Claude Code knows
+`args` since 2.1.139. An older Claude Code runs the launcher with no operands,
+so the hooks do not run, gatekeepers included, until you update Claude Code.
+Project-scope hooks are unaffected. The same release also reduces duplicate
+`grim-hook` entries in Claude's `settings.json` to one on the next `grim
+install`, `grim update` or `grim uninstall`.
+
 ## Consent is asked again once per workspace {#consent-reask}
 
 The workspace consent record moved from `$GRIM_HOME/hooks/consent/` to

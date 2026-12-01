@@ -554,8 +554,9 @@ exclusions are what keep 1.x able to move at all:
     addressed to the invocation. An unreadable entry the invocation selects
     makes the launcher exit `65`, because skipping it could drop a guard. New
     capability arrives as optional table fields, never as argv,
-  - the registration shape: Copilot gets an `exec` and `args` pair, and
-    Claude Code, Codex and Qoder get one shell string,
+  - the registration shape: Copilot gets an `exec` and `args` pair, and so
+    does Claude Code at global scope on Linux and macOS (`command` and
+    `args`). Claude Code elsewhere, Codex and Qoder get one shell string,
     `<launcher> <client> <event> <root>`. The same grim writes the same bytes
     every run. Codex keys its stored approval on that text, so a change would
     ask every Codex user to approve their hooks again.

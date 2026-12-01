@@ -167,6 +167,18 @@ binary nor your config. The `<root>` operand is an opaque token that names the
 workspace the registration came from. The launcher selects the armed entries
 whose `event` matches and whose `matcher` admits the tool name.
 
+How the client is told to run the launcher depends on the client and scope:
+
+- **Copilot** gets an `exec` and `args` pair.
+- **Claude Code at global scope on Linux and macOS** gets a `command` plus
+  `args`, run without a shell. This needs Claude Code 2.1.139 or newer.
+- **Claude Code at project scope or on Windows, Qoder and Codex** get one
+  command string, `<launcher> <client> <event> <root>`.
+
+Claude Code can drop the marker grim adds to its entries when it rewrites
+`settings.json`. Grim therefore also recognises its own entry by the shape of
+its command, so it never adds a second copy or leaves one behind.
+
 - **Matcher.** An exact tool name, an `A|B` alternation, or a glob, never a
   regular expression. With no `matcher`, the entry runs for every tool call.
 - **`argv`** runs in exec form, with no shell. Grim expands `${GRIM_HOOK_DIR}`
