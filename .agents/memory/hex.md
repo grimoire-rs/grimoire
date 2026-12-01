@@ -112,6 +112,11 @@ research-axes:
   **Pitfall:** a `Retry` button on a step that runs after a consent prompt re-grants consent (`views/hookPrompt.ts:133` runs `grim hook allow`). Check what a retried step executes before offering it.
   **Pitfall:** a plan that spans `grimoire-vscode` cannot carry a `Repo` column, because `hex.md` has no `Federation:` entry. This plan uses a second pipeline table for Part B.
   **Pitfall:** `cd` inside a Bash call moves the session's working directory into the sibling repo; use absolute paths or `cd` back in the same call.
+- **Active plan (2026-11-30, hex-plan high):**
+  `.agents/plans/bugfix_plan_hook_registration_ownership.md`, State `review`, finalized 2026-12-01 (series recomposed onto main; the merge is the owner's), branch `fix/hook-registration-ownership` in the duo checkout. Fixes grimoire-rs/grimoire#409 and plans grimoire-rs/grimoire#252 behind probes.
+  - Three serial pipelines: P1 fix → P2 exec form (skipped unless a probe is green) → P3 records. Research: `.agents/research/research_hook_exec_form_and_ownership.md`.
+  - Two open questions ride with recommendations: a Copilot CLI session for probe E-2, a logged-in `qodercli` for probe E-3.
+  **Pitfall:** a regression test for a lost marker passes on HEAD when the run under test re-adds a marked element first; the element must sit in a held group.
 
 - **Active plan (2026-11-19, hex-plan xhigh, goal loop `.agents/goals/adr-mod-artifact-kind.md`):**
   `.agents/plans/plan_mod_artifact_kind.md`, State `plan-approved`, Next `/hex-execute .agents/plans/plan_mod_artifact_kind.md`, branch `hex/adr-mod-artifact-kind` in the worktree `.agents/worktrees/adr-mod-artifact-kind` of the duo checkout. Built from `adr_mod_artifact_kind.md` (Proposed; the owner's status flip is human step H-2, needed before `/hex-finalize`).
