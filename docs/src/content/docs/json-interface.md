@@ -1285,7 +1285,7 @@ a fault in producing it:
 - `config get` of a valid-but-unset key exits `1` and still prints the
   full `{key, value: null, set: false, scope}` report ([config exit
   codes][commands-config-exit]).
-- `publish` on a fail-fast stop (exit `65`) or an announce failure after
+- `publish` on a fail-fast stop (exit `65`, or `79` when a pinned member cannot be resolved) or an announce failure after
   a successful push (exit `69`) still prints the full report — completed
   entries, the failed entry, `announce: null` ([publish
   report][publishing-report]).
