@@ -457,6 +457,24 @@ def make_settings(
     return PublishedArtifact(repo=repo, tag=tag, digest=digest, kind="settings")
 
 
+_CLIENT_HOOK_MEMBERS = ("type", "command", "args", "timeout", "shell")
+
+
+def strip_unknown_hook_members(path: Path) -> None:
+    """Rewrite the JSON file at ``path`` the way a Claude Code settings rewrite does.
+
+    Every hook item (each element of every ``hooks.<Event>[].hooks[]`` array)
+    keeps only the members the client knows; everything else in the file stays.
+    """
+    document: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    for groups in document.get("hooks", {}).values():
+        for group in groups:
+            group["hooks"] = [
+                {key: item[key] for key in _CLIENT_HOOK_MEMBERS if key in item} for item in group.get("hooks", [])
+            ]
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
 # Vendor config-dir variables for the settings clients that have one, each
 # mapped to the root (relative to the sandbox) it is redirected to.
 _SETTINGS_ROOTS = {

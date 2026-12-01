@@ -423,56 +423,21 @@ pub struct NestedHandlerPath<'a> {
     pub group: NestedGroupPath<'a>,
     /// The **value** at `group.group_key` that keys the managed group.
     pub group_value: &'a str,
-    /// The element-object fields that jointly identify one managed element.
-    ///
-    /// **Semantic identity, not string equality.** Two elements are the
-    /// same registration when, for every name listed here, both objects
-    /// carry that member and the two values are equal *as parsed JSON*.
-    /// Byte or whole-object comparison would both be wrong, and each in a
-    /// way that duplicates an entry on re-install rather than updating it:
-    /// byte equality because the same string has many spellings
-    /// (`"run"` == `"run"`, key order, whitespace), whole-object
-    /// equality because a user may hand-add a field grim does not manage
-    /// (a `timeout`, a comment-adjacent key) and that must not fork the
-    /// entry grim owns.
-    ///
-    /// **Only name fields grim does not recompute between installs.** A
-    /// field derived from `$GRIM_HOME`, from the workspace path, or from
-    /// the grim binary's own location is disqualified: relocating the
-    /// workspace or moving `$GRIM_HOME` changes the value, the identity
-    /// stops matching the entry already on disk, and the next install
-    /// inserts a *second* element beside a husk that no later run can
-    /// name. Recommended shape: one stable grim-owned marker member
-    /// stamped on every element grim writes, serving as **both** the
-    /// identity key here and the `owner` predicate of
-    /// [`owned_nested_handlers`] — which also keeps the two in agreement
-    /// by construction. Whether the target client tolerates an unknown
-    /// member inside such an object is a vendor question and must be
-    /// answered before a literal is chosen.
-    ///
-    /// **The marker's *value* must be a grim constant** — not the artifact
-    /// name, not the scope, not the workspace. `owned_nested_handlers`
-    /// matches `owner` by exact value, so an artifact-derived marker cannot
-    /// be reconstructed for an *uninstalled* artifact: its name is
-    /// precisely what has already left install state, which re-opens the
-    /// unreapable-registration hole this pair exists to close — while
-    /// technically satisfying "stable, not path-derived". If artifact
-    /// identity is ever needed inside the registration, it belongs in a
-    /// *different* member that is neither an identity key nor an `owner`
-    /// field. A constant marker is unambiguous as an identity key because
-    /// there is at most one grim-owned element per group: the registration
-    /// is the dispatcher, not one entry per hook.
-    pub identity_keys: &'a [&'a str],
+    /// Whether an element is one grim owns. The only thing that decides which
+    /// element an upsert replaces, a removal cuts and a read reports; it must
+    /// not depend on anything grim recomputes between installs, or relocating
+    /// the workspace strands the element.
+    pub owned: fn(&serde_json::Value) -> bool,
 }
 
-/// Ensure the element identified by `path` exists inside its group under
+/// Ensure the element `path.owned` accepts exists inside its group under
 /// `container.member`, creating the container, the group array, the group
 /// object and its element array as needed. All bytes outside the spliced
 /// element survive verbatim.
 ///
 /// Locate-or-insert runs at both levels: the group whose `group_key`
 /// equals `path.group_value` (compared parsed), then within that group's
-/// `elements_key` array the element matching `path.identity_keys`. A
+/// `elements_key` array the first element `path.owned` accepts. A
 /// located element whose value already equals `handler` (compared parsed,
 /// so formatting and key order do not count) is [`Splice::Unchanged`].
 ///
@@ -492,33 +457,18 @@ pub struct NestedHandlerPath<'a> {
 /// `elements_key` value is not an array — the conservative
 /// refuse-rather-than-rewrite contract shared with [`upsert_member`].
 ///
-/// Also `InvalidData` for two degenerate identities, both of which would
-/// otherwise corrupt a file grim does not own rather than fail:
-/// - `path.identity_keys` is empty — the match is then vacuously true and
-///   the first element in the group would be adopted and overwritten,
-///   including one a *user* authored;
-/// - `handler` itself lacks one of `path.identity_keys` — the match is
-///   then never satisfiable, so every run would insert another copy,
-///   which is the exact duplicate-on-reinstall bug `identity_keys` exists
-///   to prevent.
-// `allow`, not `expect`, and the choice is forced rather than lax: this
-// module's own tests construct these paths, so in the **test** target an
-// `expect(dead_code)` is unfulfilled and rejected, while in the **bin**
-// target — where nothing calls them yet — its absence is a `dead_code`
-// error. `allow` is the only attribute that satisfies both, so the Stub
-// phase's `expect` mechanic ends here, having already done its job.
-//
-// The obligation it named is still open and no attribute can carry it:
-// `hook_registrar::sync_for_state` must call `owned_nested_handlers` and
-// remove `owned - desired`, or a registration stays armed forever in a file
-// grim does not own (D-1). `expect(dead_code)` never proved that either —
-// it proves an item is reachable, never that it is consumed.
+/// Also `InvalidData` when `path.owned` rejects `handler` itself: the next run
+/// could never locate the element again and would insert another copy.
 pub fn upsert_nested_handler(
     text: &str,
     path: &NestedHandlerPath<'_>,
     handler: &serde_json::Value,
 ) -> io::Result<Splice> {
-    validate_identity(path, handler)?;
+    if !(path.owned)(handler) {
+        return Err(invalid_data(
+            "the managed element is not one the ownership test accepts, so it could never be located again; refusing to edit".to_string(),
+        ));
+    }
     let group = &path.group;
 
     // The three "nothing to locate" cases — no document, no container, no
@@ -562,7 +512,7 @@ pub fn upsert_nested_handler(
             let scanned = scan_object(group_text)?;
             let group_indent = line_indent(array_text, group_span.start);
 
-            // Level 2: the element, by `identity_keys` inside the located group.
+            // Level 2: the first owned element inside the located group.
             let new_group_text = match last_member(&scanned.members, group.elements_key) {
                 None => {
                     let indent = scanned.member_indent_or(group_text, &deeper(&group_indent));
@@ -574,22 +524,23 @@ pub fn upsert_nested_handler(
                 Some(elements_entry) => {
                     let elements_text = &group_text[elements_entry.value.clone()];
                     let elements = scan_array(elements_text, group.elements_key)?;
-                    let new_elements_text = match find_element(elements_text, &elements, path, handler) {
-                        Some(span) if parse_value(&elements_text[span.clone()]).as_ref() == Some(handler) => {
-                            return Ok(Splice::Unchanged);
-                        }
-                        Some(span) => {
-                            let indent = line_indent(elements_text, span.start);
-                            let rendered = indent_block(&pretty(handler)?, &indent);
-                            splice_span(elements_text, &span, &rendered)
-                        }
-                        None => {
-                            let key_indent = elements_entry.key_indent(group_text);
-                            let indent = element_indent(elements_text, &elements, &key_indent);
-                            let rendered = indent_block(&pretty(handler)?, &indent);
-                            insert_element(elements_text, &elements, &rendered, &key_indent)
-                        }
-                    };
+                    let new_elements_text =
+                        match find_element(elements_text, &elements, |candidate| (path.owned)(candidate)) {
+                            Some(span) if parse_value(&elements_text[span.clone()]).as_ref() == Some(handler) => {
+                                return Ok(Splice::Unchanged);
+                            }
+                            Some(span) => {
+                                let indent = line_indent(elements_text, span.start);
+                                let rendered = indent_block(&pretty(handler)?, &indent);
+                                splice_span(elements_text, &span, &rendered)
+                            }
+                            None => {
+                                let key_indent = elements_entry.key_indent(group_text);
+                                let indent = element_indent(elements_text, &elements, &key_indent);
+                                let rendered = indent_block(&pretty(handler)?, &indent);
+                                insert_element(elements_text, &elements, &rendered, &key_indent)
+                            }
+                        };
                     splice_span(group_text, &elements_entry.value, &new_elements_text)
                 }
             };
@@ -605,15 +556,13 @@ pub fn upsert_nested_handler(
     )))
 }
 
-/// Remove the element identified by `path` and `handler`, **one per
-/// call** — matching [`remove_array_element`]; a caller that must
+/// Remove the first element of the group that `path.owned` accepts and that
+/// equals `handler` (compared parsed), **one per call** — matching [`remove_array_element`]; a caller that must
 /// converge over duplicates loops, as `opencode_config` already does.
 ///
-/// Only `path.identity_keys` are consulted to locate the element, so the
-/// caller may pass the same object it would register; the remaining fields
-/// are ignored. An absent container / member / group / element is
-/// [`Splice::Unchanged`]. First match wins, as in
-/// [`upsert_nested_handler`].
+/// Another owned element in the group, one that differs from `handler`, is
+/// left alone. An absent container / member / group / element is
+/// [`Splice::Unchanged`].
 ///
 /// **No-husk cascade.** An emptied element array drops its whole group
 /// object; an emptied group array drops the `container.member` member; and
@@ -647,19 +596,13 @@ pub fn upsert_nested_handler(
 ///
 /// # Errors
 ///
-/// Same shape violations and the same two degenerate-identity refusals as
-/// [`upsert_nested_handler`]. Callers implementing tolerant removal map
-/// these themselves.
+/// The same shape violations as [`upsert_nested_handler`]. Callers
+/// implementing tolerant removal map these themselves.
 pub fn remove_nested_handler(
     text: &str,
     path: &NestedHandlerPath<'_>,
     handler: &serde_json::Value,
 ) -> io::Result<Splice> {
-    // Ahead of the tolerant no-ops below, deliberately: a degenerate identity is
-    // a *caller* defect, not a state of the file, and the same call would be
-    // refused by `upsert_nested_handler`. Reporting it only for some inputs
-    // would make the pair disagree about its own contract.
-    validate_identity(path, handler)?;
     let group = &path.group;
     if text.trim().is_empty() {
         return Ok(Splice::Unchanged);
@@ -691,7 +634,8 @@ pub fn remove_nested_handler(
     };
     let elements_text = &group_text[elements_entry.value.clone()];
     let elements = scan_array(elements_text, group.elements_key)?;
-    let Some(element_span) = find_element(elements_text, &elements, path, handler) else {
+    let matches_handler = |candidate: &serde_json::Value| (path.owned)(candidate) && candidate == handler;
+    let Some(element_span) = find_element(elements_text, &elements, matches_handler) else {
         return Ok(Splice::Unchanged);
     };
 
@@ -751,7 +695,7 @@ pub fn remove_nested_handler(
 /// Semantic lookup (full parse, JSONC-tolerant) — the nested analogue of
 /// [`member_value`], letting a caller distinguish "an element with this
 /// identity exists but differs" from "absent" before an upsert. `None` for
-/// unparsable text and for either degenerate identity; the subsequent
+/// unparsable text and for a `handler` the predicate rejects; the subsequent
 /// [`upsert_nested_handler`] surfaces the error.
 // Test-only: no production caller; the registrar reaps through
 // `owned_nested_handlers` instead.
@@ -761,7 +705,7 @@ pub fn nested_handler_value(
     path: &NestedHandlerPath<'_>,
     handler: &serde_json::Value,
 ) -> Option<serde_json::Value> {
-    if validate_identity(path, handler).is_err() {
+    if !(path.owned)(handler) {
         return None;
     }
     let group = &path.group;
@@ -774,19 +718,13 @@ pub fn nested_handler_value(
         .get(group.elements_key)?
         .as_array()?
         .iter()
-        .find(|element| identity_matches(element, path.identity_keys, handler))
+        .find(|element| (path.owned)(element))
         .cloned()
 }
 
-/// Every element under `path` that grim owns, paired with the
+/// Every element under `path` that `owned` accepts, paired with the
 /// `group_key` value of the group holding it — the read keyed on
 /// **ownership** rather than on identity.
-///
-/// An element is owned when, for every `(name, value)` in `owner`, it
-/// carries that member and the two values are equal as parsed JSON. That
-/// is the same comparison [`NestedHandlerPath::identity_keys`] performs,
-/// against a caller-supplied *predicate* instead of against a specific
-/// element — so one stable grim-owned marker member can serve as both.
 ///
 /// **Why this exists.** Registrations are recomputed wholesale from
 /// install state rather than recorded, and the desired set is
@@ -796,26 +734,15 @@ pub fn nested_handler_value(
 /// would pass to [`remove_nested_handler`] — the registration would stay
 /// armed forever in a file grim does not own. This read closes that: the
 /// registrar enumerates what it owns, computes what it wants, and removes
-/// `owned − desired`. Enumerating rather than retaining keeps each removal
-/// a single reviewable span edit and composes with the existing
-/// remove-in-a-loop precedent.
+/// `owned − desired`.
 ///
 /// Returns pairs in document order. Empty when the container, the member
-/// or the group array is absent, when the text does not parse, **and when
-/// `owner` is empty** — a vacuous predicate would claim every element in
-/// the file, including ones a user authored, so the safe direction for a
-/// removal driver is to own nothing.
+/// or the group array is absent, and when the text does not parse.
 pub fn owned_nested_handlers(
     text: &str,
     path: &NestedGroupPath<'_>,
-    owner: &[(&str, &serde_json::Value)],
+    owned: fn(&serde_json::Value) -> bool,
 ) -> Vec<(String, serde_json::Value)> {
-    // A vacuous predicate would claim every element in the file, a user's
-    // included — and this read drives a *removal*, so the safe direction is to
-    // own nothing.
-    if owner.is_empty() {
-        return Vec::new();
-    }
     let located = parse_value(text)
         .as_ref()
         .and_then(|document| document.get(path.container))
@@ -826,7 +753,7 @@ pub fn owned_nested_handlers(
         return Vec::new();
     };
 
-    let mut owned = Vec::new();
+    let mut found = Vec::new();
     for group in &groups {
         // A group whose `group_key` is absent or not a string is skipped, and a
         // grim-owned element inside one is therefore not reported. That is the
@@ -843,63 +770,15 @@ pub fn owned_nested_handlers(
             continue;
         };
         for element in elements {
-            if owner_matches(element, owner) {
-                owned.push((key.to_string(), element.clone()));
+            if owned(element) {
+                found.push((key.to_string(), element.clone()));
             }
         }
     }
-    owned
+    found
 }
 
 // ── Nested-splice helpers ────────────────────────────────────────────────
-
-/// Refuse the two degenerate identities, both of which corrupt a file grim does
-/// not own rather than fail. Shared by the whole nested trio so the three
-/// entry points cannot disagree about what a usable identity is.
-///
-/// # Errors
-///
-/// `InvalidData` when `identity_keys` is empty (the match is vacuously true, so
-/// the first element in the group — possibly a *user's* — would be adopted and
-/// overwritten), or when `handler` does not carry one of them (the match is
-/// never satisfiable, so every run inserts another copy).
-fn validate_identity(path: &NestedHandlerPath<'_>, handler: &serde_json::Value) -> io::Result<()> {
-    if path.identity_keys.is_empty() {
-        return Err(invalid_data(
-            "an empty identity key set matches any element, a user's included; refusing to edit".to_string(),
-        ));
-    }
-    for key in path.identity_keys {
-        if handler.get(*key).is_none() {
-            return Err(invalid_data(format!(
-                "the managed element carries no '{key}' member, so it could never be located again; refusing to edit"
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// Whether `candidate` carries every `keys` member with the same **parsed**
-/// value as `handler` — the semantic identity comparison
-/// [`NestedHandlerPath::identity_keys`] documents, and the same one
-/// [`owner_matches`] performs against a caller-supplied predicate.
-fn identity_matches(candidate: &serde_json::Value, keys: &[&str], handler: &serde_json::Value) -> bool {
-    let (Some(candidate), Some(handler)) = (candidate.as_object(), handler.as_object()) else {
-        return false;
-    };
-    keys.iter().all(|key| match (candidate.get(*key), handler.get(*key)) {
-        (Some(mine), Some(theirs)) => mine == theirs,
-        _ => false,
-    })
-}
-
-/// Whether `element` carries every `(name, value)` pair in `owner`.
-fn owner_matches(element: &serde_json::Value, owner: &[(&str, &serde_json::Value)]) -> bool {
-    let Some(element) = element.as_object() else {
-        return false;
-    };
-    owner.iter().all(|(name, value)| element.get(*name) == Some(*value))
-}
 
 /// The **first** group in `array_text` whose `group_key` member equals
 /// `group_value`, as a span into `array_text`.
@@ -934,8 +813,8 @@ fn find_group(
     Ok(None)
 }
 
-/// The **first** element of `elements` matching `path.identity_keys`, as a span
-/// into `elements_text`.
+/// The **first** element of `elements` that `matches` accepts, as a span into
+/// `elements_text`.
 ///
 /// A non-object element simply does not match — unlike [`find_group`], which
 /// refuses. Nothing here has to interpret a foreign element to do its job, and
@@ -943,16 +822,12 @@ fn find_group(
 fn find_element(
     elements_text: &str,
     elements: &ScannedArray,
-    path: &NestedHandlerPath<'_>,
-    handler: &serde_json::Value,
+    matches: impl Fn(&serde_json::Value) -> bool,
 ) -> Option<Range<usize>> {
     elements
         .elements
         .iter()
-        .find(|span| {
-            parse_value(&elements_text[(*span).clone()])
-                .is_some_and(|candidate| identity_matches(&candidate, path.identity_keys, handler))
-        })
+        .find(|span| parse_value(&elements_text[(*span).clone()]).is_some_and(|candidate| matches(&candidate)))
         .cloned()
 }
 
@@ -2666,10 +2541,20 @@ mod tests {
 
     // ── Object-in-nested-array splice (the hook dispatcher registration) ──
 
-    /// The marker grim stamps on the element it owns — a **constant** value, so
-    /// the `owner` predicate can still name it after the artifact has left
-    /// install state (`HOOK_MARKER_KEY` / `HOOK_MARKER_VALUE` in `vendor.rs`).
+    /// The marker the tests stamp on the element they own.
     const MARKER: &str = "com.grimoire.managed";
+
+    fn marked(element: &serde_json::Value) -> bool {
+        element.get(MARKER).and_then(serde_json::Value::as_str) == Some("hook-dispatcher")
+    }
+
+    fn owns_nothing(_: &serde_json::Value) -> bool {
+        false
+    }
+
+    fn runs_run(element: &serde_json::Value) -> bool {
+        element.get("command").and_then(serde_json::Value::as_str) == Some("run")
+    }
 
     fn hook_path<'a>(event: &'a str, matcher: &'a str) -> NestedHandlerPath<'a> {
         NestedHandlerPath {
@@ -2680,7 +2565,7 @@ mod tests {
                 elements_key: "hooks",
             },
             group_value: matcher,
-            identity_keys: &[MARKER],
+            owned: marked,
         }
     }
 
@@ -2690,6 +2575,25 @@ mod tests {
 
     fn jsonc(text: &str) -> serde_json::Value {
         serde_json::from_str(&sanitize_jsonc(text)).unwrap_or_else(|e| panic!("not readable JSONC ({e}): {text}"))
+    }
+
+    /// The element passed in is the one removed, not the first that shares its identity key.
+    #[test]
+    fn remove_nested_handler_removes_the_named_element() {
+        let path = hook_path("PreToolUse", "Bash");
+        let text = serde_json::to_string_pretty(&json!({"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [dispatcher("first"), dispatcher("second")]}
+        ]}}))
+        .unwrap();
+
+        let out = changed(remove_nested_handler(&text, &path, &dispatcher("second")).unwrap());
+
+        let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(
+            doc["hooks"]["PreToolUse"][0]["hooks"],
+            json!([dispatcher("first")]),
+            "{out}"
+        );
     }
 
     #[test]
@@ -2943,43 +2847,27 @@ mod tests {
     }
 
     #[test]
-    fn nested_splice_refuses_both_degenerate_identities() {
-        let group = NestedGroupPath {
-            container: "hooks",
-            member: "PreToolUse",
-            group_key: "matcher",
-            elements_key: "hooks",
-        };
-        // Vacuously-true identity: would adopt and overwrite the first element
-        // in the group, including a user-authored one.
-        let vacuous = NestedHandlerPath {
-            group,
-            group_value: "Bash",
-            identity_keys: &[],
-        };
-        // Never-satisfiable identity: would insert another copy on every run.
-        let unsatisfiable = NestedHandlerPath {
-            group,
-            group_value: "Bash",
-            identity_keys: &["com.grimoire.managed"],
+    fn upsert_refuses_a_handler_the_predicate_rejects() {
+        let owns_none = NestedHandlerPath {
+            owned: owns_nothing,
+            ..hook_path("PreToolUse", "Bash")
         };
         let unmarked = json!({"type": "command", "command": "run"});
 
-        for (path, handler) in [(&vacuous, &dispatcher("run")), (&unsatisfiable, &unmarked)] {
-            let err = upsert_nested_handler(CLAUDE_SETTINGS, path, handler).unwrap_err();
+        for (path, handler) in [
+            (&owns_none, dispatcher("run")),
+            (&hook_path("PreToolUse", "Bash"), unmarked),
+        ] {
+            let err = upsert_nested_handler(CLAUDE_SETTINGS, path, &handler).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-            let err = remove_nested_handler(CLAUDE_SETTINGS, path, handler).unwrap_err();
-            assert_eq!(err.kind(), io::ErrorKind::InvalidData, "remove refuses it too");
             assert_eq!(
-                nested_handler_value(CLAUDE_SETTINGS, path, handler),
+                nested_handler_value(CLAUDE_SETTINGS, path, &handler),
                 None,
                 "and the read answers None rather than guessing"
             );
+            // Refused even for an empty document, where a bare insert would be harmless.
+            assert!(upsert_nested_handler("", path, &handler).is_err());
         }
-        // Refused even for an empty document, where a bare insert would be
-        // harmless — the pair must not disagree about its own contract.
-        assert!(upsert_nested_handler("", &vacuous, &dispatcher("run")).is_err());
-        assert!(remove_nested_handler("", &vacuous, &dispatcher("run")).is_err());
     }
 
     #[test]
@@ -3122,10 +3010,10 @@ mod tests {
     }
 
     #[test]
-    fn nested_splice_reads_no_element_field_but_the_identity_keys() {
+    fn nested_splice_lets_the_predicate_alone_decide_ownership() {
         // The primitive is shape-blind: `command`-form, copilot's `exec`/`args`
         // argv form, and an element carrying neither all behave identically,
-        // because nothing here consults a field `identity_keys` did not name.
+        // because nothing here consults a field the predicate did not.
         // (Belt and braces — the element grim splices is its own dispatcher
         // registration, never the authored handler. The handler C-019 validates
         // reaches `DispatchEntry.handler` in the dispatch table, which this
@@ -3181,6 +3069,20 @@ mod tests {
             "updated, not forked: {replaced}"
         );
         assert_eq!(bash["hooks"][1], shapes[0]);
+
+        // The marker is not special: a predicate that owns by `command` locates
+        // an element that carries no marker at all.
+        let by_command = NestedHandlerPath {
+            owned: runs_run,
+            ..path
+        };
+        let plain = json!({"type": "command", "command": "run"});
+        let installed = changed(upsert_nested_handler(CLAUDE_SETTINGS, &by_command, &plain).unwrap());
+        assert_eq!(
+            nested_handler_value(&installed, &by_command, &plain),
+            Some(plain.clone())
+        );
+        assert_eq!(nested_handler_value(&installed, &path, &shapes[0]), None);
     }
 
     #[test]
@@ -3237,9 +3139,7 @@ mod tests {
                 changed(upsert_nested_handler(&text, &hook_path("PreToolUse", matcher), &dispatcher("run")).unwrap());
         }
 
-        let managed = json!("hook-dispatcher");
-        let owner = [(MARKER, &managed)];
-        let owned = owned_nested_handlers(&text, &group, &owner);
+        let owned = owned_nested_handlers(&text, &group, marked);
         assert_eq!(
             owned.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(),
             ["Write", "Bash", "Read"],
@@ -3252,7 +3152,7 @@ mod tests {
             text = changed(remove_nested_handler(&text, &hook_path("PreToolUse", matcher), element).unwrap());
         }
         assert_eq!(text, CLAUDE_SETTINGS, "reaped back to the authored file");
-        assert!(owned_nested_handlers(&text, &group, &owner).is_empty());
+        assert!(owned_nested_handlers(&text, &group, marked).is_empty());
     }
 
     #[test]
@@ -3263,19 +3163,11 @@ mod tests {
             group_key: "matcher",
             elements_key: "hooks",
         };
-        let managed = json!("hook-dispatcher");
         let installed = changed(
             upsert_nested_handler(CLAUDE_SETTINGS, &hook_path("PreToolUse", "Bash"), &dispatcher("run")).unwrap(),
         );
 
-        // An empty predicate is vacuously true, so it would claim every element
-        // in the file — a removal driver must own nothing instead.
-        assert!(owned_nested_handlers(&installed, &group, &[]).is_empty());
-
-        // A different marker value owns nothing (the freeze in `vendor.rs` is
-        // what keeps a shipped registration findable).
-        let other = json!("something-else");
-        assert!(owned_nested_handlers(&installed, &group, &[(MARKER, &other)]).is_empty());
+        assert!(owned_nested_handlers(&installed, &group, owns_nothing).is_empty());
 
         // Unparsable text, absent container, absent member, non-array member.
         for text in [
@@ -3284,14 +3176,11 @@ mod tests {
             "{\"hooks\": {}}",
             "{\"hooks\": {\"PreToolUse\": 3}}",
         ] {
-            assert!(
-                owned_nested_handlers(text, &group, &[(MARKER, &managed)]).is_empty(),
-                "input: {text}"
-            );
+            assert!(owned_nested_handlers(text, &group, marked).is_empty(), "input: {text}");
         }
 
         // The user's own elements are never owned.
-        let owned = owned_nested_handlers(&installed, &group, &[(MARKER, &managed)]);
+        let owned = owned_nested_handlers(&installed, &group, marked);
         assert_eq!(owned.len(), 1, "only grim's element: {owned:?}");
     }
 

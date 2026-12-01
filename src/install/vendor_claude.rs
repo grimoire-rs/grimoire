@@ -349,11 +349,9 @@ impl Vendor for ClaudeVendor {
     /// match-all hook there.
     ///
     /// The element is `{type, command, timeout?, com.grimoire.managed}`. The
-    /// marker goes on the **element**, never the enclosing group: the upsert
-    /// primitive tests its `identity_keys` against the element and
-    /// `owned_nested_handlers` matches its `owner` predicate against elements,
-    /// so a group-level marker makes the upsert refuse *and* the reap own
-    /// nothing.
+    /// marker goes on the **element**, never the enclosing group: the splice
+    /// primitives test ownership against elements, so a group-level marker
+    /// makes the upsert refuse and the reap own nothing.
     fn hook_splice_shape(&self) -> Option<HookSpliceShape> {
         Some(HookSpliceShape {
             container: "hooks",

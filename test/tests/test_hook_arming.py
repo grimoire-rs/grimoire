@@ -53,7 +53,14 @@ from pathlib import Path
 
 import pytest
 
-from src.helpers import make_artifact, make_bundle, make_dependent, make_hook, write_config
+from src.helpers import (
+    make_artifact,
+    make_bundle,
+    make_dependent,
+    make_hook,
+    strip_unknown_hook_members,
+    write_config,
+)
 from src.registry import retag, tag_digest
 
 # POSIX-only, matching the launcher's own v1 scope: the shim is a `sh` script
@@ -1285,3 +1292,70 @@ def test_a_failed_add_then_a_converge_keeps_a_consented_gatekeeper_denying(
 
     assert "deny" in _fire_bash(project_dir).stdout, converged.stderr
     assert _armed_in(runner, project_dir) == {"gate", "mem"}, converged.stderr
+
+
+# ---------------------------------------------------------------------------
+# A client that drops grim's marker must not make grim register twice
+# ---------------------------------------------------------------------------
+
+
+def _dispatchers(project_dir: Path) -> list[dict]:
+    """Every element whose command runs the launcher, marked or not."""
+    hooks = _settings(project_dir).get("hooks", {})
+    return [
+        element
+        for groups in hooks.values()
+        for group in groups
+        for element in group.get("hooks", [])
+        if "grim-hook" in element.get("command", "")
+    ]
+
+
+def test_marker_loss_keeps_one_registration(grim_at, project_dir: Path, registry: str, unique_repo: str) -> None:
+    """A client rewrite that drops the marker leaves one element after the next
+    install, marked again, and the uninstall leaves none behind."""
+    hook = _publish_hook(unique_repo)
+    _declare(project_dir, hook.fq)
+    runner = grim_at(project_dir)
+    runner.run("config", "set", "options.experimental.hooks", "true")
+    runner.run("lock")
+    runner.run("install", "--trust-hooks")
+    surface = project_dir / ".claude" / "settings.local.json"
+    assert len(_dispatchers(project_dir)) == 1, "precondition: one registration"
+
+    strip_unknown_hook_members(surface)
+    assert [MARKER_KEY in e for e in _dispatchers(project_dir)] == [False], "precondition: the marker is gone"
+    runner.run("install", "--trust-hooks")
+
+    elements = _dispatchers(project_dir)
+    assert len(elements) == 1, f"expected 1 dispatcher element, found {len(elements)}: {elements}"
+    assert elements[0].get(MARKER_KEY) == MARKER_VALUE, elements
+
+    runner.run("uninstall", "hook", "shell-guard")
+    assert _dispatchers(project_dir) == [], "uninstall left a dispatcher element behind"
+
+
+def test_marker_loss_leaves_no_registered_nowhere_warning(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    """A gatekeeper whose element lost its marker still counts as registered, in
+    a run that leaves its group alone."""
+    gate = make_artifact(
+        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+    )
+    carrier = _carrier(unique_repo, "v1")
+    write_config(project_dir, skills={"carrier": carrier.fq}, hooks={"gate": gate.fq})
+    runner = grim_at(project_dir)
+    runner.run("config", "set", "options.experimental.hooks", "true")
+    runner.run("lock")
+    runner.run("hook", "allow")
+    runner.run("install")
+    assert len(_dispatchers(project_dir)) == 1, "precondition: the gatekeeper registers"
+
+    strip_unknown_hook_members(project_dir / ".claude" / "settings.local.json")
+    result = runner.run("uninstall", "skill", "carrier", check=False)
+
+    assert result.returncode == 0, result.stderr
+    assert "no client registration" not in result.stderr, result.stderr
+    elements = _dispatchers(project_dir)
+    assert len(elements) == 1, f"expected 1 dispatcher element, found {len(elements)}: {elements}"

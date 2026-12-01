@@ -11,6 +11,7 @@
 //! The registration is byte-stable once written: Codex hashes the raw command
 //! text for its trust record, so a changed byte un-trusts an approved hook.
 
+use std::ffi::OsString;
 use std::path::Path;
 
 use grimoire_hook_core::argv;
@@ -204,12 +205,93 @@ fn powershell_single_quote(value: &str) -> String {
     out.push('\'');
     for c in value.chars() {
         out.push(c);
-        if matches!(c, '\'' | '\u{2018}'..='\u{201B}') {
+        if is_powershell_quote(c) {
             out.push(c);
         }
     }
     out.push('\'');
     out
+}
+
+fn is_powershell_quote(c: char) -> bool {
+    matches!(c, '\'' | '\u{2018}'..='\u{201B}')
+}
+
+/// Whether `inner` is one word under the PowerShell escape: every quote
+/// character appears doubled.
+fn is_one_powershell_word(inner: &str) -> bool {
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if is_powershell_quote(c) && chars.next() != Some(c) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The dispatcher call a registered hook element makes, or `None` when the
+/// element is not one.
+///
+/// Recognises both shapes [`render`] emits: a shell command string with no
+/// `args`, or an exec `command` plus exactly three `args`. The launcher's file
+/// name must be exactly `grim-hook` or `grim-hook.exe`; its directory and the
+/// client name are not compared. The operands go through `argv::parse`.
+pub(crate) fn dispatcher_call(element: &serde_json::Value) -> Option<argv::Invocation> {
+    let command = element.get("command")?.as_str()?;
+    let operands: Vec<OsString> = match element.get("args") {
+        None => {
+            let mut rest = command.trim_end();
+            let mut operands = Vec::with_capacity(3);
+            for _ in 0..3 {
+                let cut = rest.rfind(|c: char| c.is_ascii_whitespace())?;
+                operands.push(OsString::from(&rest[cut + 1..]));
+                rest = rest[..cut].trim_end();
+            }
+            operands.reverse();
+            if !is_launcher(unquote_program(rest.trim_start())?) {
+                return None;
+            }
+            operands
+        }
+        Some(args) => {
+            if !is_launcher(command) {
+                return None;
+            }
+            args.as_array()?
+                .iter()
+                .map(|a| a.as_str().map(OsString::from))
+                .collect::<Option<_>>()?
+        }
+    };
+    argv::parse(&operands).ok()
+}
+
+/// The program text of a shell command, accepted only when it is exactly what
+/// [`render`] emits: a bare word of the charset the renderer leaves unquoted,
+/// a POSIX single-quoted word, or `& ` plus a PowerShell single-quoted word.
+/// Anything wider would claim a user's command as grim's. Inner escapes stay
+/// in place; only the final path component is inspected afterwards.
+fn unquote_program(program: &str) -> Option<&str> {
+    let (call, program) = match program.strip_prefix("& ") {
+        Some(rest) => (true, rest.trim_start()),
+        None => (false, program),
+    };
+    let quoted = program.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\''));
+    match quoted {
+        Some(inner) if call => is_one_powershell_word(inner).then_some(inner),
+        Some(inner) => (!inner.replace("'\\''", "").contains('\'')).then_some(inner),
+        None => (!call
+            && !program.is_empty()
+            && program
+                .chars()
+                .all(|c| is_posix_bare(c) || is_cmd_bare(c) || is_powershell_bare(c)))
+        .then_some(program),
+    }
+}
+
+fn is_launcher(program: &str) -> bool {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    matches!(name, "grim-hook" | "grim-hook.exe")
 }
 
 #[cfg(test)]
@@ -434,5 +516,126 @@ mod tests {
         let (b, _) = shell(SH, "/h/$(id)/g", HostOs::Unix);
         assert!(a.ends_with(&format!(" claude PreToolUse {ROOT}")));
         assert!(b.ends_with(&format!(" claude PreToolUse {ROOT}")));
+    }
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+    fn call(command: &str) -> Option<(String, String, String)> {
+        dispatcher_call(&serde_json::json!({ "command": command })).map(|i| (i.client, i.event, i.root.to_string()))
+    }
+
+    fn expect() -> Option<(String, String, String)> {
+        Some(("claude".into(), "PreToolUse".into(), TOKEN.into()))
+    }
+
+    #[test]
+    fn dispatcher_call_recognises_every_shipped_shell_literal() {
+        for command in [
+            "/home/u/.grimoire/hooks/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "'/home/my dev/.grimoire/hooks/grim-hook' claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "'/home/o'\\''brien/hooks/grim-hook' claude PreToolUse 0123456789abcdef0123456789abcdef",
+            r"C:\Users\dev\.grimoire\hooks\grim-hook.exe claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "C:/Users/dev/.grimoire/hooks/grim-hook.exe claude PreToolUse 0123456789abcdef0123456789abcdef",
+            r"& 'C:\Users\my dev\.grimoire\hooks\grim-hook.exe' claude PreToolUse 0123456789abcdef0123456789abcdef",
+            r"& 'C:\Users\o''brien\hooks\grim-hook.exe' claude PreToolUse 0123456789abcdef0123456789abcdef",
+        ] {
+            assert_eq!(call(command), expect(), "{command}");
+        }
+    }
+
+    #[test]
+    fn dispatcher_call_recognises_the_exec_literal() {
+        let element = serde_json::json!({
+            "command": "/home/u/.grimoire/hooks/grim-hook",
+            "args": ["claude", "PreToolUse", "0123456789abcdef0123456789abcdef"],
+        });
+        let got = dispatcher_call(&element).unwrap();
+        assert_eq!((got.client.as_str(), got.event.as_str()), ("claude", "PreToolUse"));
+        assert_eq!(got.root.to_string(), TOKEN);
+    }
+
+    #[test]
+    fn dispatcher_call_round_trips_every_render() {
+        let paths = [
+            "/home/u/.grimoire/hooks/grim-hook",
+            "/home/my dev/hooks/grim-hook",
+            "/home/o'brien/hooks/grim-hook",
+            r"C:\Users\dev\hooks\grim-hook.exe",
+            r"C:\Users\my dev\hooks\grim-hook.exe",
+            r"C:\Users\o'brien\hooks\grim-hook.exe",
+            "C:\\Users\\a\u{2018}b\\hooks\\grim-hook.exe",
+        ];
+        let forms = [CommandForm::Exec, SH, CMD];
+        let mut checked = 0;
+        for form in forms {
+            for host_os in [HostOs::Unix, HostOs::Windows] {
+                for path in paths {
+                    let Ok(r) = render(form, Path::new(path), "codex", "Stop", TOKEN, host_os) else {
+                        continue;
+                    };
+                    let element = match r.command {
+                        HookCommand::Shell(c) => serde_json::json!({ "command": c }),
+                        HookCommand::Argv(a) => serde_json::json!({ "command": a[0], "args": a[1..] }),
+                    };
+                    let got =
+                        dispatcher_call(&element).unwrap_or_else(|| panic!("{form:?} {host_os:?} {path}: {element}"));
+                    assert_eq!(
+                        (got.client.as_str(), got.event.as_str(), got.root.to_string()),
+                        ("codex", "Stop", TOKEN.to_owned()),
+                        "{form:?} {host_os:?} {path}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 20, "{checked}");
+    }
+
+    #[test]
+    fn dispatcher_call_refuses_everything_else() {
+        for command in [
+            "echo grim-hook",
+            "/x/grim-hook-wrapper claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "/x/not-grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "/x/grim-hook.exe.bak claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "env X=1 /h/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "echo /x/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "/x/grim-hook claude PreToolUse",
+            "/x/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef extra",
+            "/x/grim-hook Claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "/x/grim-hook claude 9Pre 0123456789abcdef0123456789abcdef",
+            "/x/grim-hook claude PreToolUse 0123456789ABCDEF0123456789ABCDEF",
+            "/x/grim-hook claude PreToolUse short",
+            "'/x/grim-hook\" claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "'/usr/bin/printf' '/x/grim-hook' claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "true;#/x/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "'/bin/x' ; 'a/grim-hook' claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "/x/$HOME/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "/x/a&b/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "& /x/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "& '/x/a'b/grim-hook' claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "\"/x/grim-hook\" claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "",
+        ] {
+            assert_eq!(call(command), None, "{command}");
+        }
+        let args = |a: serde_json::Value| serde_json::json!({"command": "/x/grim-hook", "args": a});
+        for element in [
+            serde_json::json!("string"),
+            serde_json::json!(null),
+            serde_json::json!({}),
+            serde_json::json!({"command": 3}),
+            serde_json::json!({"command": ["/x/grim-hook"]}),
+            args(serde_json::json!([])),
+            args(serde_json::json!(["claude", "PreToolUse"])),
+            args(serde_json::json!(["claude", "PreToolUse", TOKEN, "x"])),
+            args(serde_json::json!(["claude", "PreToolUse", 7])),
+            args(serde_json::json!("claude PreToolUse")),
+            args(serde_json::json!(["claude", "Pre Tool", TOKEN])),
+            serde_json::json!({"command": "/x/other", "args": ["claude", "PreToolUse", TOKEN]}),
+            serde_json::json!({"command": "/x/grim-hook-wrapper", "args": ["claude", "PreToolUse", TOKEN]}),
+        ] {
+            assert_eq!(dispatcher_call(&element), None, "{element}");
+        }
     }
 }
