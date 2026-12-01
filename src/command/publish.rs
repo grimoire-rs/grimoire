@@ -30,6 +30,7 @@ use serde::Deserialize;
 use crate::api::publish_report::{PublishEntry, PublishReport, PublishStatus};
 use crate::catalog::forge::ForkPolicy;
 use crate::cli::exit_code::ExitCode;
+use crate::command::release::PlannedTags;
 use crate::context::Context;
 use crate::error::classify_error;
 use crate::glob::expand_description_glob;
@@ -1235,91 +1236,33 @@ pub async fn run(ctx: &Context, args: &PublishArgs) -> anyhow::Result<(PublishRe
         }
     }
 
-    let mut report_entries: Vec<PublishEntry> = Vec::new();
-
     // Uniform overwrite semantics for every value, channel included:
     // skip-existing by default (idempotent CI re-runs), `--force` to move an
     // existing exact tag onto a new digest. A channel like `canary` no longer
     // auto-moves — re-publishing it is a no-op unless `--force`.
     let (force, skip_existing) = resolve_force_skip(args.force);
 
-    for planned in &entries {
-        let release_args = super::release::ReleaseArgs {
-            path: planned.path.clone(),
-            reference: planned.reference.clone(),
-            kind: Some(kind_str(planned.kind).to_string()),
-            dry_run: args.dry_run,
-            force,
-            skip_existing,
-            pin: planned.pin,
-            git: args.git,
-            no_git: args.no_git,
-            metadata: super::build::MetadataArgs::from_defaults(entry_metadata_defaults(
-                &manifest,
-                args,
-                planned.kind,
-                &planned.name,
-            )),
-            // Forward the run-level cascade choice verbatim; release computes
-            // the tag set. A channel tag never cascades regardless.
-            cascade: args.cascade,
-            no_cascade: args.no_cascade,
-            // The already-validated push endpoint: release rewrites its
-            // network calls to it while the reference stays pull-named.
-            push_registry: push_value.clone(),
-            compression: args.compression.or(manifest.compression).unwrap_or_default(),
-        };
-
-        match super::release::run(ctx, &release_args).await {
-            Ok((report, _exit)) => {
-                // Status from the report data, not from the flags we sent
-                // (subsystem-cli-api: report actual results). Release's
-                // skip-existing branch runs before its dry-run branch, so
-                // an already-published entry under --dry-run reports as
-                // Skipped (honest: a real run would skip it too). The two
-                // unpushed shapes are distinguishable: the skip path
-                // reports no tags, the dry-run path reports the planned
-                // tag set (never empty).
-                let status = if report.pushed {
-                    PublishStatus::Pushed
-                } else if report.tags.is_empty() {
-                    PublishStatus::Skipped
-                } else {
-                    PublishStatus::DryRun
-                };
-                let entry = publish_entry_from_release(planned, &report, status);
-                report_entries.push(entry);
-            }
-            Err(err) => {
-                // Fail-fast: print the full error chain to stderr so the
-                // caller can diagnose mid-batch failures even when consuming
-                // the structured report (ADR D4). Same "{err:#}" chain-walk
-                // format as main.rs, plus an "error:" prefix here because
-                // this path returns Ok(partial report) — main.rs never sees
-                // the error, so the prefix marks the line for log scanners.
-                // Best-effort (here and at every stderr site in this batch):
-                // a stderr that closes mid-batch must never abort a half-done
-                // publish — the registry is already mutated — mirroring the
-                // progress.rs sink.
-                let _ = writeln!(io::stderr(), "error: {err:#}");
-                let failed_entry = PublishEntry {
-                    reference: planned.reference.clone(),
-                    kind: planned.kind,
-                    digest: None,
-                    tags: Vec::new(),
-                    status: PublishStatus::Failed,
-                    pushed_to: None,
-                    compression: None,
-                    floats_kept: Vec::new(),
-                    floats_repaired: Vec::new(),
-                    release: String::new(),
-                };
-                report_entries.push(failed_entry);
-                let code = classify_error(&err);
-                let report = PublishReport::new(report_entries);
-                return Ok((report, code));
-            }
+    let batch = EntryBatch {
+        ctx,
+        args,
+        manifest: &manifest,
+        entries: &entries,
+        push_value: push_value.as_deref(),
+        force,
+        skip_existing,
+    };
+    if !args.dry_run && entries.iter().any(|e| e.pin) {
+        // A pinned entry resolves its members on the registry, which an earlier
+        // entry of this run has not written yet; without this dry pass the
+        // members are pushed and the pinned entry then fails, a partial publish.
+        let (rows, failure) = release_entries(&batch, true).await;
+        if let Some(code) = failure {
+            return Ok((PublishReport::new(rows), code));
         }
+    }
+    let (report_entries, failure) = release_entries(&batch, args.dry_run).await;
+    if let Some(code) = failure {
+        return Ok((PublishReport::new(report_entries), code));
     }
 
     // Description companions ride the batch: after every entry's artifact is
@@ -1395,6 +1338,115 @@ pub async fn run(ctx: &Context, args: &PublishArgs) -> anyhow::Result<(PublishRe
             .with_announce(announce_section),
         ExitCode::Success,
     ))
+}
+
+/// What one pass over the planned entries shares.
+struct EntryBatch<'a> {
+    ctx: &'a Context,
+    args: &'a PublishArgs,
+    manifest: &'a PublishManifest,
+    entries: &'a [PlannedEntry],
+    push_value: Option<&'a str>,
+    force: bool,
+    skip_existing: bool,
+}
+
+/// Release every entry in order, stopping at the first failure. Returns the
+/// rows so far and the failure's exit code, `None` when every entry succeeded.
+/// One pass keeps its own plan of the tags it previews; only a dry pass ever
+/// fills it, since a real pass reports `pushed` or `skipped` rows, which record nothing.
+async fn release_entries(batch: &EntryBatch<'_>, dry_run: bool) -> (Vec<PublishEntry>, Option<ExitCode>) {
+    let mut planned = PlannedTags::default();
+    let mut report_entries: Vec<PublishEntry> = Vec::new();
+    for entry in batch.entries {
+        let release_args = super::release::ReleaseArgs {
+            path: entry.path.clone(),
+            reference: entry.reference.clone(),
+            kind: Some(kind_str(entry.kind).to_string()),
+            dry_run,
+            force: batch.force,
+            skip_existing: batch.skip_existing,
+            pin: entry.pin,
+            git: batch.args.git,
+            no_git: batch.args.no_git,
+            metadata: super::build::MetadataArgs::from_defaults(entry_metadata_defaults(
+                batch.manifest,
+                batch.args,
+                entry.kind,
+                &entry.name,
+            )),
+            // Forward the run-level cascade choice verbatim; release computes
+            // the tag set. A channel tag never cascades regardless.
+            cascade: batch.args.cascade,
+            no_cascade: batch.args.no_cascade,
+            // The already-validated push endpoint: release rewrites its
+            // network calls to it while the reference stays pull-named.
+            push_registry: batch.push_value.map(str::to_string),
+            compression: batch
+                .args
+                .compression
+                .or(batch.manifest.compression)
+                .unwrap_or_default(),
+        };
+
+        match super::release::run_with(batch.ctx, &release_args, &planned).await {
+            Ok((report, _exit)) => {
+                // Status from the report data, not from the flags we sent
+                // (subsystem-cli-api: report actual results). Release's
+                // skip-existing branch runs before its dry-run branch, so
+                // an already-published entry under --dry-run reports as
+                // Skipped (honest: a real run would skip it too). The two
+                // unpushed shapes are distinguishable: the skip path
+                // reports no tags, the dry-run path reports the planned
+                // tag set (never empty).
+                let status = if report.pushed {
+                    PublishStatus::Pushed
+                } else if report.tags.is_empty() {
+                    PublishStatus::Skipped
+                } else {
+                    PublishStatus::DryRun
+                };
+                if status == PublishStatus::DryRun
+                    && let (Ok(id), Ok(digest)) = (
+                        crate::oci::Identifier::parse(&entry.reference),
+                        report.manifest_digest.parse::<crate::oci::Digest>(),
+                    )
+                {
+                    // An unparsable reference or digest records nothing; the pin
+                    // then reads the registry, as it did before planning existed.
+                    planned.record(&id.without_tag(), &report.tags, &digest);
+                }
+                report_entries.push(publish_entry_from_release(entry, &report, status));
+            }
+            Err(err) => {
+                // Fail-fast: print the full error chain to stderr so the
+                // caller can diagnose mid-batch failures even when consuming
+                // the structured report (ADR D4). Same "{err:#}" chain-walk
+                // format as main.rs, plus an "error:" prefix here because
+                // this path returns Ok(partial report) — main.rs never sees
+                // the error, so the prefix marks the line for log scanners.
+                // Best-effort (here and at every stderr site in this batch):
+                // a stderr that closes mid-batch must never abort a half-done
+                // publish — the registry is already mutated — mirroring the
+                // progress.rs sink.
+                let _ = writeln!(io::stderr(), "error: {err:#}");
+                report_entries.push(PublishEntry {
+                    reference: entry.reference.clone(),
+                    kind: entry.kind,
+                    digest: None,
+                    tags: Vec::new(),
+                    status: PublishStatus::Failed,
+                    pushed_to: None,
+                    compression: None,
+                    floats_kept: Vec::new(),
+                    floats_repaired: Vec::new(),
+                    release: String::new(),
+                });
+                return (report_entries, Some(classify_error(&err)));
+            }
+        }
+    }
+    (report_entries, None)
 }
 
 /// Push one already-packed description companion, returning the pushed manifest
@@ -6407,5 +6459,151 @@ mod tests {
             msg.contains("boolean") && msg.contains("table"),
             "error must name the expected shape (boolean or table), got: {msg}"
         );
+    }
+
+    /// Sources for a manifest whose pinned bundle `s` holds skill `a`, which the
+    /// same manifest publishes.
+    fn write_pinned_bundle_manifest(dir: &Path) -> std::path::PathBuf {
+        write(
+            &dir.join("skills/a/SKILL.md"),
+            "---\nname: a\ndescription: A skill.\n---\n# a\n",
+        );
+        write(
+            &dir.join("bundles/s.toml"),
+            "description = \"d\"\n\n[skills]\na = \"../skills/a:latest\"\n",
+        );
+        let manifest_path = dir.join("publish.toml");
+        write(
+            &manifest_path,
+            "registry = \"localhost:5000\"\n\n[skills.a]\nversion = \"0.1.0\"\nrepository = \"t/skills/a\"\n\n[bundles.s]\nversion = \"0.1.0\"\nrepository = \"t/bundles/s\"\npin = true\n",
+        );
+        manifest_path
+    }
+
+    /// Whether `reference` resolves on `registry`.
+    async fn resolves_on(registry: &crate::oci::access::memory_registry::MemoryRegistry, reference: &str) -> bool {
+        use crate::oci::access::OciAccess;
+        let id = crate::oci::Identifier::parse(reference).unwrap();
+        registry
+            .resolve_digest(&id, crate::oci::access::Operation::Query)
+            .await
+            .unwrap()
+            .is_some()
+    }
+
+    #[tokio::test]
+    async fn a_dry_run_pins_a_member_the_same_manifest_publishes() {
+        use crate::api::publish_report::PublishStatus;
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let manifest_path = write_pinned_bundle_manifest(dir);
+        let registry = MemoryRegistry::new();
+        let ctx = Context::with_access(dir.to_path_buf(), registry.clone());
+        let args = make_publish_args(manifest_path, vec![], None, true, false);
+
+        let (report, exit) = run(&ctx, &args).await.expect("dry run must not error");
+        assert_eq!(exit, crate::cli::exit_code::ExitCode::Success);
+        assert!(!report.items().is_empty());
+        for item in report.items() {
+            assert_eq!(item.status, PublishStatus::DryRun, "row {}", item.reference);
+        }
+        assert!(!resolves_on(&registry, "localhost:5000/t/skills/a:0.1.0").await);
+    }
+
+    #[tokio::test]
+    async fn a_pinned_publish_refuses_before_any_push() {
+        use crate::api::publish_report::PublishStatus;
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let manifest_path = write_pinned_bundle_manifest(dir);
+        let registry = MemoryRegistry::new();
+        let ctx = Context::with_access(dir.to_path_buf(), registry.clone());
+        let mut args = make_publish_args(manifest_path, vec![], None, false, false);
+        args.no_cascade = true;
+
+        let (report, exit) = run(&ctx, &args).await.expect("a failed row is a report, not an error");
+        assert_eq!(exit, crate::cli::exit_code::ExitCode::NotFound);
+        let bundle = report
+            .items()
+            .iter()
+            .find(|i| i.reference.contains("/t/bundles/s"))
+            .expect("bundle row");
+        assert_eq!(bundle.status, PublishStatus::Failed);
+        assert!(
+            !resolves_on(&registry, "localhost:5000/t/skills/a:0.1.0").await,
+            "nothing may be pushed before the pinned entry is refused"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_pinned_publish_pushes_no_description_companion() {
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let companion = format!("localhost:5000/t/skills/a:{}", crate::oci::description::DESC_TAG);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let manifest_path = write_pinned_bundle_manifest(dir);
+        write(&dir.join("skills/a/README.md"), "# a\n");
+        let registry = MemoryRegistry::new();
+        let ctx = Context::with_access(dir.to_path_buf(), registry.clone());
+        let args = make_publish_args(manifest_path, vec![], None, false, false);
+        let (_, exit) = run(&ctx, &args).await.expect("a normal run reports");
+        assert_eq!(exit, crate::cli::exit_code::ExitCode::Success);
+        assert!(
+            resolves_on(&registry, &companion).await,
+            "fixture must plan a companion"
+        );
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let manifest_path = write_pinned_bundle_manifest(dir);
+        write(&dir.join("skills/a/README.md"), "# a\n");
+        let registry = MemoryRegistry::new();
+        let ctx = Context::with_access(dir.to_path_buf(), registry.clone());
+        let mut args = make_publish_args(manifest_path, vec![], None, false, false);
+        args.no_cascade = true;
+        let (_, exit) = run(&ctx, &args).await.expect("a failed row is a report, not an error");
+        assert_eq!(exit, crate::cli::exit_code::ExitCode::NotFound);
+        assert!(
+            !resolves_on(&registry, &companion).await,
+            "a refused run pushes no companion"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_publish_without_pin_makes_no_planning_pass() {
+        use crate::api::publish_report::PublishStatus;
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        write(
+            &dir.join("skills/a/SKILL.md"),
+            "---\nname: a\ndescription: A skill.\n---\n# a\n",
+        );
+        // A single-segment repository: `../x` escapes the registry root, which
+        // `release::run` refuses before the bundle's own push.
+        write(
+            &dir.join("bundles/s.toml"),
+            "description = \"d\"\n\n[skills]\nx = \"../x:1\"\n",
+        );
+        let manifest_path = dir.join("publish.toml");
+        write(
+            &manifest_path,
+            "registry = \"localhost:5000\"\n\n[skills.a]\nversion = \"0.1.0\"\nrepository = \"t/skills/a\"\n\n[bundles.s]\nversion = \"0.1.0\"\nrepository = \"s\"\n",
+        );
+        let registry = MemoryRegistry::new();
+        let ctx = Context::with_access(dir.to_path_buf(), registry.clone());
+        let args = make_publish_args(manifest_path, vec![], None, false, false);
+
+        let (report, _exit) = run(&ctx, &args).await.expect("a failed row is a report, not an error");
+        assert_eq!(report.items()[0].status, PublishStatus::Pushed);
+        assert!(resolves_on(&registry, "localhost:5000/t/skills/a:0.1.0").await);
+        assert_eq!(report.items().last().unwrap().status, PublishStatus::Failed);
     }
 }
