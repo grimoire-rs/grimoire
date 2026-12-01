@@ -167,3 +167,172 @@ def test_batch_cycle_refused(
     # Nothing was pushed, not even the entry outside the cycle.
     for name in ("a", "b", "free"):
         _assert_absent(f"{unique_repo}/p/{name}")
+
+
+# Entries without their own `version` inherit the top-level one, which `--version` overrides.
+_INHERITED = 'version = "0.1.0"\n\n[skills.a]\npin = true\n\n[skills.b]\n'
+
+
+def _publish_rows(runner, manifest: Path, *flags: str) -> dict[str, dict]:
+    rows = runner.json("publish", "--manifest", str(manifest), *flags)["items"]
+    return dict(zip(_names(rows), rows))
+
+
+def _baked_requirement(unique_repo: str, name: str, version: str) -> str:
+    requires = fetch_manifest(f"{unique_repo}/p/{name}", version)["layers"][1]
+    members = json.loads(fetch_blob(f"{unique_repo}/p/{name}", requires["digest"]))["members"]
+    return members[0]["id"]
+
+
+def test_dry_run_pins_a_new_same_manifest_requirement(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    _skill(project_dir, "a", {"skills.b": "./b"})
+    _skill(project_dir, "b")
+    manifest = _manifest(
+        project_dir,
+        registry,
+        unique_repo,
+        _entry("skills", "a", "pin = true") + _entry("skills", "b"),
+    )
+    result = grim_at(project_dir).run(
+        "publish", "--manifest", str(manifest), "--dry-run", format="json", check=False
+    )
+    assert result.returncode == 0, result.stderr
+    rows = json.loads(result.stdout)["items"]
+    assert [r["status"] for r in rows] == ["dry-run", "dry-run"]
+    for name in ("a", "b"):
+        _assert_absent(f"{unique_repo}/p/{name}")
+
+
+def test_dry_run_pins_a_new_pinned_bundle_member(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    _skill(project_dir, "b")
+    _write(project_dir / "bundles/s.toml", 'description = "d"\n\n[skills]\nb = "./b:latest"\n')
+    manifest = _manifest(
+        project_dir,
+        registry,
+        unique_repo,
+        _entry("skills", "b") + _entry("bundles", "s", "pin = true"),
+    )
+    runner = grim_at(project_dir)
+    result = runner.run(
+        "publish", "--manifest", str(manifest), "--dry-run", format="json", check=False
+    )
+    assert result.returncode == 0, result.stderr
+    dry = json.loads(result.stdout)["items"]
+    assert {r["status"] for r in dry} == {"dry-run"}
+    dry_by_name = dict(zip(_names(dry), dry))
+
+    real = _publish_rows(runner, manifest)
+    assert {r["status"] for r in real.values()} == {"pushed"}
+    assert real["s"]["digest"] == dry_by_name["s"]["digest"]
+
+
+def test_dry_run_digest_matches_the_publish_after_a_member_edit(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    _skill(project_dir, "a", {"skills.b": "./b"})
+    _skill(project_dir, "b")
+    manifest = _manifest(
+        project_dir,
+        registry,
+        unique_repo,
+        _INHERITED,
+    )
+    runner = grim_at(project_dir)
+    runner.json("publish", "--manifest", str(manifest))
+
+    _write(
+        project_dir / "skills/b/SKILL.md",
+        "---\nname: b\ndescription: Demo b.\n---\n# b edited\n",
+    )
+    dry = _publish_rows(runner, manifest, "--dry-run", "--version", "0.2.0")
+    real = _publish_rows(runner, manifest, "--version", "0.2.0")
+    assert dry["a"]["digest"] == real["a"]["digest"]
+    assert _baked_requirement(unique_repo, "a", "0.2.0").endswith(f"@{real['b']['digest']}")
+
+
+def test_pinned_publish_refuses_before_push_without_the_member_tag(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    _skill(project_dir, "a", {"skills.b": "./b"})
+    _skill(project_dir, "b")
+    manifest = _manifest(
+        project_dir,
+        registry,
+        unique_repo,
+        _entry("skills", "a", "pin = true") + _entry("skills", "b"),
+    )
+    result = grim_at(project_dir).run(
+        "publish", "--manifest", str(manifest), "--no-cascade", check=False
+    )
+    assert result.returncode == 79, result.stderr
+    assert "/p/b:latest): tag not found" in result.stderr
+    for name in ("a", "b"):
+        _assert_absent(f"{unique_repo}/p/{name}")
+
+
+def test_dry_run_digest_matches_the_publish_on_a_backport(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    _skill(project_dir, "a", {"skills.b": "./b"})
+    _skill(project_dir, "b")
+    manifest = _manifest(
+        project_dir,
+        registry,
+        unique_repo,
+        _INHERITED,
+    )
+    runner = grim_at(project_dir)
+    runner.json("publish", "--manifest", str(manifest), "--version", "0.2.0", "--only", "b")
+
+    dry = _publish_rows(runner, manifest, "--dry-run")
+    real = _publish_rows(runner, manifest)
+    assert dry["a"]["digest"] == real["a"]["digest"]
+
+
+def test_second_run_of_a_pinned_manifest_skips_every_entry(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    _skill(project_dir, "a", {"skills.b": "./b"})
+    _skill(project_dir, "b")
+    manifest = _manifest(
+        project_dir,
+        registry,
+        unique_repo,
+        _entry("skills", "a", "pin = true") + _entry("skills", "b"),
+    )
+    runner = grim_at(project_dir)
+    runner.json("publish", "--manifest", str(manifest))
+    result = runner.run("publish", "--manifest", str(manifest), format="json", check=False)
+    assert result.returncode == 0, result.stderr
+    assert {r["status"] for r in json.loads(result.stdout)["items"]} == {"skipped"}
+
+
+def test_a_skipped_member_is_pinned_from_the_registry(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    _skill(project_dir, "a", {"skills.b": "./b"})
+    _skill(project_dir, "b")
+    first = _manifest(
+        project_dir,
+        registry,
+        unique_repo,
+        _entry("skills", "a", "pin = true") + _entry("skills", "b"),
+    )
+    runner = grim_at(project_dir)
+    published = _publish_rows(runner, first)
+
+    second = _manifest(
+        project_dir,
+        registry,
+        unique_repo,
+        '[skills.a]\nversion = "0.2.0"\npin = true\n\n' + _entry("skills", "b"),
+    )
+    dry = _publish_rows(runner, second, "--dry-run")
+    real = _publish_rows(runner, second)
+    assert real["b"]["status"] == "skipped"
+    assert dry["a"]["digest"] == real["a"]["digest"]
+    assert _baked_requirement(unique_repo, "a", "0.2.0").endswith(f"@{published['b']['digest']}")

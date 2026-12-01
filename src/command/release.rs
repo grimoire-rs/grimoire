@@ -207,6 +207,29 @@ fn push_registry_error(path: &std::path::Path, msg: String) -> anyhow::Error {
     )))
 }
 
+/// The tags a publish dry pass would write and the digest each would name, so
+/// a later entry of the same run can pin a member that is not on the registry yet.
+#[derive(Debug, Default)]
+pub(crate) struct PlannedTags {
+    digests: std::collections::BTreeMap<(String, String), Digest>,
+}
+
+impl PlannedTags {
+    /// Record `digest` under every tag of `repo`; a later record for a key overwrites.
+    pub(crate) fn record(&mut self, repo: &Identifier, tags: &[String], digest: &Digest) {
+        for tag in tags {
+            self.digests
+                .insert((repo.registry_repository(), tag.clone()), digest.clone());
+        }
+    }
+
+    /// The digest planned for `id`'s repository and tag (`latest` when bare).
+    fn get(&self, id: &Identifier) -> Option<&Digest> {
+        self.digests
+            .get(&(id.registry_repository(), id.tag_or_latest().to_string()))
+    }
+}
+
 /// Run `grim release`.
 ///
 /// # Errors
@@ -216,6 +239,20 @@ fn push_registry_error(path: &std::path::Path, msg: String) -> anyhow::Error {
 /// failure (65/74), an invalid version (65), a refused tag overwrite (65), or a
 /// registry/auth failure (69/80) propagate via the typed error chain.
 pub async fn run(ctx: &Context, args: &ReleaseArgs) -> anyhow::Result<(ReleaseReport, ExitCode)> {
+    run_with(ctx, args, &PlannedTags::default()).await
+}
+
+/// [`run`] with the tags an earlier entry of the same publish planned, so
+/// `--pin` can resolve a member that is not on the registry yet.
+///
+/// # Errors
+///
+/// As [`run`].
+pub(crate) async fn run_with(
+    ctx: &Context,
+    args: &ReleaseArgs,
+    planned: &PlannedTags,
+) -> anyhow::Result<(ReleaseReport, ExitCode)> {
     // Parse the release reference, expanding a short identifier against the
     // effective default registry (config `[options].default_registry` first,
     // then `--registry` / `GRIM_DEFAULT_REGISTRY`).
@@ -261,13 +298,13 @@ pub async fn run(ctx: &Context, args: &ReleaseArgs) -> anyhow::Result<(ReleaseRe
     // `Settings` diverge because their layers are not tars of a directory at all.
     match kind {
         ArtifactKind::Bundle => {
-            return release_bundle(ctx, args, &id, &repo, &version, &tags, &source, push.as_ref()).await;
+            return release_bundle(ctx, args, &id, &repo, &version, &tags, &source, push.as_ref(), planned).await;
         }
         ArtifactKind::Mcp => {
-            return release_mcp(ctx, args, &id, &repo, &version, &tags, &source, push.as_ref()).await;
+            return release_mcp(ctx, args, &id, &repo, &version, &tags, &source, push.as_ref(), planned).await;
         }
         ArtifactKind::Settings => {
-            return release_settings(ctx, args, &id, &repo, &version, &tags, &source, push.as_ref()).await;
+            return release_settings(ctx, args, &id, &repo, &version, &tags, &source, push.as_ref(), planned).await;
         }
         // A mod is a directory tree in one tar layer, like a hook.
         ArtifactKind::Skill | ArtifactKind::Rule | ArtifactKind::Agent | ArtifactKind::Hook | ArtifactKind::Mod => {}
@@ -312,7 +349,7 @@ pub async fn run(ctx: &Context, args: &ReleaseArgs) -> anyhow::Result<(ReleaseRe
     // The lock and `grim build` hash stay on the uncompressed tar; only the pushed blob is encoded.
     let (layer_blob, layer) = layer::encode_layer(&packed.tar, args.compression);
     if args.pin {
-        super::grim(pin_members(&access, &mut requires, &repo, push.as_ref()).await)?;
+        super::grim(pin_members(&access, &mut requires, &repo, push.as_ref(), planned).await)?;
     }
     let requires_layer = requires_layer(&requires)?;
     if args.compression == Compression::Gzip {
@@ -405,6 +442,7 @@ async fn release_bundle(
     tags: &[String],
     source: &str,
     push: Option<&PushTarget>,
+    planned: &PlannedTags,
 ) -> anyhow::Result<(ReleaseReport, ExitCode)> {
     let (name, mut members, metadata) = read_bundle_members(&args.path)?;
     let push_repo = push.map_or_else(|| repo.clone(), |p| p.rewrite(repo));
@@ -442,7 +480,7 @@ async fn release_bundle(
     // Pinning deliberately freezes a relative member to its absolute,
     // digest-pinned form — reproducibility forfeits late binding.
     if args.pin {
-        super::grim(pin_members(&access, &mut members, repo, push).await)?;
+        super::grim(pin_members(&access, &mut members, repo, push, planned).await)?;
     }
 
     let manifest = BundleManifest::new(members);
@@ -518,6 +556,7 @@ async fn release_mcp(
     tags: &[String],
     source: &str,
     push: Option<&PushTarget>,
+    planned: &PlannedTags,
 ) -> anyhow::Result<(ReleaseReport, ExitCode)> {
     let (name, descriptor, mut requires) = read_mcp_source(&args.path)?;
     check_members_resolve(&requires, repo)?;
@@ -540,7 +579,7 @@ async fn release_mcp(
     }
 
     if args.pin {
-        super::grim(pin_members(&access, &mut requires, repo, push).await)?;
+        super::grim(pin_members(&access, &mut requires, repo, push, planned).await)?;
     }
     let requires_layer = requires_layer(&requires)?;
     let layer = descriptor
@@ -616,6 +655,7 @@ async fn release_settings(
     tags: &[String],
     source: &str,
     push: Option<&PushTarget>,
+    planned: &PlannedTags,
 ) -> anyhow::Result<(ReleaseReport, ExitCode)> {
     let (name, document, mut requires) = read_settings_source(&args.path)?;
     // Serialized up front so an oversized document refuses before any registry work.
@@ -638,7 +678,7 @@ async fn release_settings(
     }
 
     if args.pin {
-        super::grim(pin_members(&access, &mut requires, repo, push).await)?;
+        super::grim(pin_members(&access, &mut requires, repo, push, planned).await)?;
     }
     let requires_layer = requires_layer(&requires)?;
     let mut annotations = annotations_for_settings(
@@ -797,6 +837,7 @@ async fn pin_members(
     members: &mut [BundleMember],
     repo: &Identifier,
     push: Option<&PushTarget>,
+    planned: &PlannedTags,
 ) -> Result<(), ResolveError> {
     for member in members.iter_mut() {
         let mid = crate::oci::member_ref::MemberRef::parse(&member.id)
@@ -810,17 +851,28 @@ async fn pin_members(
         if mid.digest().is_some() {
             continue;
         }
+        if let Some(digest) = planned.get(&mid) {
+            member.id = mid.clone_with_digest(digest.clone()).to_string();
+            continue;
+        }
         // Network id: push-rewritten only when the member lives on the pull
         // registry the split maps; foreign registries resolve as named.
         let net_id = match push {
             Some(p) if mid.registry() == repo.registry() => p.rewrite(&mid),
             _ => mid.clone(),
         };
+        // The resolved reference names the member in the error; the raw id may be relative.
+        let named = |kind| {
+            ResolveError::new(
+                ArtifactRef::registry(member.kind, member.name.clone(), mid.clone().or_latest()),
+                kind,
+            )
+        };
         let digest = access
             .resolve_digest(&net_id, Operation::Resolve)
             .await
-            .map_err(|e| member_error(member, ResolveErrorKind::RegistryUnreachable(e)))?
-            .ok_or_else(|| member_error(member, ResolveErrorKind::TagNotFound))?;
+            .map_err(|e| named(ResolveErrorKind::RegistryUnreachable(e)))?
+            .ok_or_else(|| named(ResolveErrorKind::TagNotFound))?;
         member.id = mid.clone_with_digest(digest).to_string();
     }
     Ok(())
@@ -2509,7 +2561,7 @@ mod tests {
             name: "x".to_string(),
             id: "../skills/x:0".to_string(),
         }];
-        pin_members(&access, &mut members, &release_target, None)
+        pin_members(&access, &mut members, &release_target, None, &PlannedTags::default())
             .await
             .expect("relative member must resolve then pin");
         assert_eq!(
@@ -2532,7 +2584,7 @@ mod tests {
             name: "x".to_string(),
             id: "../skills/x:0".to_string(),
         }];
-        let err = pin_members(&access, &mut members, &release_target, None)
+        let err = pin_members(&access, &mut members, &release_target, None, &PlannedTags::default())
             .await
             .expect_err("escaping member must fail");
         assert!(matches!(err.kind, ResolveErrorKind::BundleInvalid(_)), "got {err:?}");
@@ -2596,9 +2648,15 @@ mod tests {
             name: "x".to_string(),
             id: "../skills/x:0".to_string(),
         }];
-        pin_members(&access, &mut members, &release_target, Some(&push))
-            .await
-            .expect("member must resolve via the push endpoint");
+        pin_members(
+            &access,
+            &mut members,
+            &release_target,
+            Some(&push),
+            &PlannedTags::default(),
+        )
+        .await
+        .expect("member must resolve via the push endpoint");
         assert_eq!(
             members[0].id,
             format!("pull.example/acme/skills/x:0@{digest}"),
@@ -2631,10 +2689,122 @@ mod tests {
             name: "y".to_string(),
             id: "other.example/acme/skills/y:1".to_string(),
         }];
-        pin_members(&access, &mut members, &release_target, Some(&push))
-            .await
-            .expect("a foreign-registry member resolves where it lives");
+        pin_members(
+            &access,
+            &mut members,
+            &release_target,
+            Some(&push),
+            &PlannedTags::default(),
+        )
+        .await
+        .expect("a foreign-registry member resolves where it lives");
         assert_eq!(members[0].id, format!("other.example/acme/skills/y:1@{digest}"));
+    }
+
+    fn skill_member(id: &str) -> crate::oci::bundle::BundleMember {
+        crate::oci::bundle::BundleMember {
+            kind: crate::oci::ArtifactKind::Skill,
+            name: "x".to_string(),
+            id: id.to_string(),
+        }
+    }
+
+    fn sha(byte: &str) -> Digest {
+        format!("sha256:{}", byte.repeat(64)).parse().unwrap()
+    }
+
+    #[test]
+    fn planned_tags_key_on_the_registry_and_default_to_latest() {
+        let repo = Identifier::parse("localhost:5000/acme/skills/x").unwrap();
+        let mut planned = PlannedTags::default();
+        planned.record(&repo, &["latest".to_string()], &sha("a"));
+        assert_eq!(planned.get(&repo), Some(&sha("a")));
+        let other_tag = Identifier::parse("localhost:5000/acme/skills/x:1").unwrap();
+        assert_eq!(planned.get(&other_tag), None);
+        let other_registry = Identifier::parse("other.example/acme/skills/x:latest").unwrap();
+        assert_eq!(planned.get(&other_registry), None);
+    }
+
+    #[tokio::test]
+    async fn pin_members_takes_a_planned_tag_before_the_registry() {
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let access: Arc<dyn OciAccess> = Arc::new(MemoryRegistry::new());
+        let release_target = Identifier::parse("localhost:5000/acme/bundles/tools").unwrap();
+        let member_repo = Identifier::parse("localhost:5000/acme/skills/x").unwrap();
+        let planned_digest = sha("a");
+        let mut planned = PlannedTags::default();
+        planned.record(&member_repo, &["latest".to_string()], &planned_digest);
+        let mut members = vec![skill_member("../skills/x:latest")];
+        pin_members(&access, &mut members, &release_target, None, &planned)
+            .await
+            .expect("a planned tag needs no registry");
+        assert!(
+            members[0].id.ends_with(&format!("@{planned_digest}")),
+            "{}",
+            members[0].id
+        );
+    }
+
+    #[tokio::test]
+    async fn pin_members_reads_the_registry_for_a_tag_the_plan_lacks() {
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let access: Arc<dyn OciAccess> = Arc::new(MemoryRegistry::new());
+        let member_repo = Identifier::parse("localhost:5000/acme/skills/x").unwrap();
+        let tar = b"member tar".to_vec();
+        access.push_blob(&member_repo, &tar).await.unwrap();
+        let digest = access.push_manifest(&member_repo, &manifest_of(&tar)).await.unwrap();
+        access.put_tag(&member_repo, "latest", &digest).await.unwrap();
+
+        let release_target = Identifier::parse("localhost:5000/acme/bundles/tools").unwrap();
+        let mut planned = PlannedTags::default();
+        planned.record(&member_repo, &["2.1.0".to_string()], &sha("b"));
+        let mut members = vec![skill_member("../skills/x:latest")];
+        pin_members(&access, &mut members, &release_target, None, &planned)
+            .await
+            .expect("the registry answers a tag the plan lacks");
+        assert!(members[0].id.ends_with(&format!("@{digest}")), "{}", members[0].id);
+    }
+
+    #[tokio::test]
+    async fn pin_members_reads_the_plan_by_the_pull_name() {
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let access: Arc<dyn OciAccess> = Arc::new(MemoryRegistry::new());
+        let release_target = Identifier::parse("pull.example/acme/bundles/tools").unwrap();
+        let push = PushTarget {
+            host: "push.example".to_string(),
+            prefix: Some("mirror".to_string()),
+        };
+        let pull_member = Identifier::parse("pull.example/acme/skills/x").unwrap();
+        let planned_digest = sha("c");
+        let mut planned = PlannedTags::default();
+        planned.record(&pull_member, &["0".to_string()], &planned_digest);
+        let mut members = vec![skill_member("../skills/x:0")];
+        pin_members(&access, &mut members, &release_target, Some(&push), &planned)
+            .await
+            .expect("the plan is keyed by the pull name");
+        assert_eq!(members[0].id, format!("pull.example/acme/skills/x:0@{planned_digest}"));
+    }
+
+    #[tokio::test]
+    async fn a_missing_member_tag_names_the_resolved_reference() {
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let access: Arc<dyn OciAccess> = Arc::new(MemoryRegistry::new());
+        let release_target = Identifier::parse("localhost:5000/acme/bundles/tools").unwrap();
+        let mut members = vec![crate::oci::bundle::BundleMember {
+            kind: crate::oci::ArtifactKind::Skill,
+            name: "foo".to_string(),
+            id: "../skills/foo".to_string(),
+        }];
+        let err = pin_members(&access, &mut members, &release_target, None, &PlannedTags::default())
+            .await
+            .expect_err("an empty registry has no such tag");
+        let msg = err.to_string();
+        assert!(msg.contains("'foo' ("), "{msg}");
+        assert!(msg.contains("/skills/foo:latest): tag not found"), "{msg}");
     }
 
     /// Write a minimal valid skill source at `dir/<name>/SKILL.md`.
