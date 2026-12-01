@@ -41,13 +41,11 @@
 //! # Two surfaces, two ownership models
 //!
 //! - **`HookSurface::SpliceConfig`** (claude, both scopes): grim splices one
-//!   marked handler element into a config the *user* owns, and ownership is the
-//!   `com.grimoire.managed` marker on the **element** (`HOOK_MARKER_KEY` /
-//!   `HOOK_MARKER_VALUE` in [`super::vendor`]). The marker is re-asserted on
-//!   **every** `grim install`, idempotently: it is unverified whether Claude
-//!   preserves an unknown member when the *client itself* rewrites the `hooks`
-//!   block, and until that is settled a client rewrite would silently orphan a
-//!   registration grim can no longer recognise — D-1 by a third route.
+//!   marked handler element into a config the *user* owns. An element is grim's
+//!   when it carries the `com.grimoire.managed` marker, is the dispatcher call or
+//!   runs the retired shim (`owned_element`), since a client may strip the
+//!   marker on a rewrite. Each converge restores the marker and leaves at most
+//!   one owned element per matcher group.
 //! - **`HookSurface::OwnFile`** (codex, copilot, global only): grim writes the
 //!   whole file, and ownership is the **digest of the bytes grim last wrote**,
 //!   recorded under `$GRIM_HOME/hooks/owned_files/` — never the path, since a
@@ -1578,12 +1576,7 @@ fn converge_splice_holding(
 
     // Add first, so a config grim cannot parse fails the command that is trying
     // to arm rather than silently reaping the elements it can no longer see.
-    let owner = [(
-        HOOK_MARKER_KEY,
-        serde_json::Value::String(HOOK_MARKER_VALUE.to_string()),
-    )];
-    let owner_ref: Vec<(&str, &serde_json::Value)> = owner.iter().map(|(k, v)| (*k, v)).collect();
-    let mut wanted: Vec<(String, serde_json::Value)> = Vec::new();
+    let mut wanted: Vec<(String, String, serde_json::Value)> = Vec::new();
     for registration in registrations {
         let Some(handler) = vendor.hook_spliced_handler(registration) else {
             // The builder pairs every client with the form its serializer takes,
@@ -1603,23 +1596,23 @@ fn converge_splice_holding(
                 elements_key: handler.shape.elements_key,
             },
             group_value: &handler.group_value,
-            identity_keys: &[HOOK_MARKER_KEY],
+            owned: owned_element,
         };
         if let Splice::Changed(next) = json_splice::upsert_nested_handler(&text, &path, &handler.element)? {
             text = next;
         }
-        wanted.push((handler.member.clone(), handler.element.clone()));
+        wanted.push((handler.member, handler.group_value, handler.element));
     }
-    let held: Vec<(String, String)> = held
+    let held: Vec<(String, String, serde_json::Value)> = held
         .iter()
         .filter_map(|registration| vendor.hook_spliced_handler(registration))
-        .map(|handler| (handler.member, handler.group_value))
+        .map(|handler| (handler.member, handler.group_value, handler.element))
         .collect();
 
-    // Then reap `owned − desired`, over EVERY event member this client can
-    // spell — not only the members the desired set names. An element left under
-    // an event that dropped out of the manifest is exactly the stranded
-    // registration this pass exists to remove.
+    // Then reap over EVERY event member this client can spell, not only the
+    // members the desired set names: an element under an event that dropped out
+    // of the manifest is a stranded registration. A wanted or held group keeps
+    // one owned element and every other group keeps none.
     for event in CanonicalEvent::ALL {
         let Some(member) = vendor.hook_event_name(event) else {
             continue;
@@ -1630,28 +1623,48 @@ fn converge_splice_holding(
             group_key: shape.group_key,
             elements_key: shape.elements_key,
         };
-        for (group_value, element) in json_splice::owned_nested_handlers(&text, &group, &owner_ref) {
-            let keep = wanted
-                .iter()
-                .any(|(wanted_member, wanted_element)| wanted_member == member && *wanted_element == element)
-                || held
-                    .iter()
-                    .any(|(held_member, held_group)| held_member == member && *held_group == group_value);
-            if keep {
+        let owned = json_splice::owned_nested_handlers(&text, &group, owned_element);
+        let mut seen: Vec<&str> = Vec::new();
+        for (group_value, _) in &owned {
+            if seen.contains(&group_value.as_str()) {
                 continue;
             }
+            seen.push(group_value);
+            let elements: Vec<&serde_json::Value> = owned
+                .iter()
+                .filter(|(value, _)| value == group_value)
+                .map(|(_, element)| element)
+                .collect();
+            // Wanted comes before held; the exact element wins, then the first
+            // that stands for the registration, else the first owned one.
+            let keeper = wanted
+                .iter()
+                .chain(&held)
+                .find(|(m, g, _)| m == member && g == group_value)
+                .map(|(_, _, target)| {
+                    elements
+                        .iter()
+                        .position(|e| *e == target)
+                        .or_else(|| elements.iter().position(|e| stands_for(e, target)))
+                        .unwrap_or(0)
+                });
             let path = NestedHandlerPath {
                 group,
-                group_value: &group_value,
-                identity_keys: &[HOOK_MARKER_KEY],
+                group_value,
+                owned: owned_element,
             };
-            match json_splice::remove_nested_handler(&text, &path, &element) {
-                Ok(Splice::Changed(next)) => text = next,
-                Ok(Splice::Unchanged) => {}
-                // Remove-tolerant: a removal target that is already gone, or a
-                // shape the primitive cannot address, must not fail the command
-                // whose primary action already ran.
-                Err(e) => tracing::debug!(error = %e, "hook registration reap skipped one element"),
+            for (at, element) in elements.into_iter().enumerate() {
+                if keeper == Some(at) {
+                    continue;
+                }
+                match json_splice::remove_nested_handler(&text, &path, element) {
+                    Ok(Splice::Changed(next)) => text = next,
+                    Ok(Splice::Unchanged) => {}
+                    // Remove-tolerant: a removal target that is already gone, or a
+                    // shape the primitive cannot address, must not fail the command
+                    // whose primary action already ran.
+                    Err(e) => tracing::debug!(error = %e, "hook registration reap skipped one element"),
+                }
             }
         }
     }
@@ -1668,57 +1681,17 @@ fn converge_splice_holding(
     Ok(SurfaceWrite::Changed)
 }
 
-/// Whether a grim-owned registration is present on `surface` — the second half
-/// of [`sync_for_state`]'s no-op guard.
+/// Whether a grim-owned registration may be present on `surface`, the no-op
+/// guard of [`sync_for_state`]. An own file answers exactly, by the digest grim
+/// recorded; a spliced config answers with a substring probe
+/// ([`text_may_hold_registration`]).
 ///
-/// **A deliberate over-approximation, and the direction matters.** For an
-/// [`HookSurface::OwnFile`] client the answer is exact: the file's bytes match
-/// the digest grim recorded when it wrote them (security review B1). For [`HookSurface::SpliceConfig`] the precise answer is
-/// [`super::json_splice::owned_nested_handlers`], which **is** implemented and is
-/// called in production a few lines below — but it answers a different question
-/// (see the section at the end of this doc), so ownership is probed here as "the
-/// marker value appears in the file's bytes". That can say `true` where no marked element exists (the string in a
-/// comment, or inside an unrelated value), and it can **never** say `false` when
-/// one does, because a marked element cannot exist without its marker in the
-/// bytes. A false positive costs one convergence pass that finds nothing to
-/// reap; a false negative would strand an armed registration.
-///
-/// # Do NOT replace this with the enumeration — they answer different questions
-///
-/// An earlier revision of this doc said to swap in
-/// [`owned_nested_handlers`](super::json_splice::owned_nested_handlers) once it
-/// landed, "the guard's contract does not change, only its precision". **Both
-/// halves of that were wrong**, and the WP-D author established why:
-///
-/// - `owns_anything` asks *"could anything grim-owned be here?"* — the **skip**
-///   decision, where an over-approximation is the correct shape.
-/// - `owned_nested_handlers` asks *"what exactly do I own, so I can reap what is
-///   no longer wanted?"* — the **reap** decision, taken inside the convergence
-///   body, where exactness is the correct shape.
-///
-/// Swapping would *lower* precision for the skip decision, because the
-/// enumeration has three false-negative classes this probe covers:
-///
-/// 1. **Unparsable text ⇒ owns nothing.** The enumeration returns an empty `Vec`
-///    when the value fails to parse. So a config the **user** broke while grim's
-///    marked element is still inside it would read as `NoHooks` and be skipped
-///    **silently**; the probe never parses, so convergence runs, the add-strict
-///    splice refuses, and the user is warned. This is the contract change: the
-///    same state flips from reported to silent.
-/// 2. **Per-event blindness.** The enumeration reads one member per canonical
-///    event, so an element under an event key *this* binary does not project — a
-///    future grim adds one, or a vendor's projection moves — is invisible to it.
-///    The substring probe is what covers that gap.
-/// 3. **A non-string group key is skipped** by the enumeration (such a group is
-///    unaddressable through a `&str` group value). The probe still sees it.
-///
-/// Cost points the same way: this guard runs per client on every install,
-/// update, uninstall and TUI action, and must stay nearly free. A substring scan
-/// is memchr-class; the enumeration is a full parse plus a JSONC-sanitize
-/// fallback over Claude's monolithic `~/.claude.json`.
-///
-/// If the false-positive rate ever measures, narrow the **substring** further —
-/// never narrow it into a parse.
+/// The probe over-approximates on purpose: a false positive costs one converge
+/// that finds nothing, a false negative strands an armed registration. Never
+/// replace it with [`super::json_splice::owned_nested_handlers`]: that parses,
+/// so a config the user broke, an event this binary does not project or a
+/// non-string group key reads as owning nothing and the registration stays armed
+/// unreported. Narrow the substring if it must, never into a parse.
 fn owns_anything(vendor: &dyn Vendor, grim_home: &Path, surface: Option<&Path>, confine: Option<&Path>) -> bool {
     // `None` ⇒ this client has no hook surface at this scope, so it can own
     // nothing here (codex and copilot at project scope, A1).
@@ -1737,18 +1710,21 @@ fn owns_anything(vendor: &dyn Vendor, grim_home: &Path, surface: Option<&Path>, 
         // hook-free command off the no-op fast path.
         Some(HookSurface::OwnFile) => own_file_owner(vendor, grim_home, surface) == SurfaceOwner::Grim,
         Some(HookSurface::SpliceConfig) => {
-            // Both marker strings, not just the value: a marked element cannot
-            // exist without *both* in the bytes, so requiring both cannot
-            // introduce a false negative — while it does kill the accidental
-            // positive where the value alone appears in a comment or an
-            // unrelated string.
-            crate::store::read_regular_to_string(surface)
-                .is_ok_and(|text| text.contains(HOOK_MARKER_KEY) && text.contains(HOOK_MARKER_VALUE))
+            crate::store::read_regular_to_string(surface).is_ok_and(|text| text_may_hold_registration(&text))
         }
         // `CodegenModule` ships no template in v1 and `None` has no surface at
         // all; neither can hold a grim-owned registration.
         Some(HookSurface::CodegenModule) | None => false,
     }
+}
+
+/// The marker pair, or a `command` whose launcher path is spelled out. A client
+/// that strips the marker leaves the path, but a bare `grim-hook` in a permission
+/// rule must not take a hook-free machine off the early return, which would lock,
+/// create `$GRIM_HOME/hooks/` and mint the root key. JSON doubles a Windows `\`.
+fn text_may_hold_registration(text: &str) -> bool {
+    (text.contains(HOOK_MARKER_KEY) && text.contains(HOOK_MARKER_VALUE))
+        || (text.contains("\"command\"") && (text.contains("/grim-hook") || text.contains("\\grim-hook")))
 }
 
 /// The dispatch table under `grim_home`, with the core's diagnostics (a skipped
@@ -2007,20 +1983,69 @@ fn registered_on(vendor: &dyn Vendor, text: Option<&str>, registration: &crate::
     }
 }
 
+/// Whether the owned `held` element is `own`'s registration: the same element,
+/// the retired shim, or a dispatcher call for the same event and root. A row for
+/// another root or event is owned but is not this registration; the client
+/// operand, launcher directory and timeout do not matter.
+fn stands_for(held: &serde_json::Value, own: &serde_json::Value) -> bool {
+    if held == own
+        || held
+            .get("command")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(command_runs_retired_shim)
+    {
+        return true;
+    }
+    match (hook_command::dispatcher_call(held), hook_command::dispatcher_call(own)) {
+        (Some(held), Some(own)) => held.event == own.event && held.root == own.root,
+        _ => false,
+    }
+}
+
 /// Whether `text` carries an element for `registration`, read the way a named run
-/// holds one: a spliced element by event and matcher and an own-file entry under
-/// any timeout, so one a user retimed still counts.
+/// holds one: a spliced element by event, matcher and [`stands_for`], and an
+/// own-file entry under any timeout, so one a user retimed still counts.
 fn element_on(vendor: &dyn Vendor, text: Option<&str>, registration: &crate::oci::hook::HookRegistration) -> bool {
     if vendor.hook_surface() == Some(HookSurface::SpliceConfig) {
         return text
             .zip(vendor.hook_spliced_handler(registration))
-            .is_some_and(|(text, handler)| !spliced_elements(text, &handler).is_empty());
+            .is_some_and(|(text, handler)| {
+                spliced_elements(text, &handler)
+                    .iter()
+                    .any(|held| stands_for(held, &handler.element))
+            });
     }
     let bare = crate::oci::hook::HookRegistration {
         timeout: None,
         ..registration.clone()
     };
     registered_on(vendor, text, &bare)
+}
+
+/// Whether `element` is a hook element grim owns: it carries the marker, runs
+/// the retired shim, or is the dispatcher call. A client that strips the marker
+/// leaves the other two, so ownership never rests on the marker alone.
+fn owned_element(element: &serde_json::Value) -> bool {
+    let marked = element.get(HOOK_MARKER_KEY).and_then(serde_json::Value::as_str) == Some(HOOK_MARKER_VALUE);
+    marked
+        || element
+            .get("command")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(command_runs_retired_shim)
+        || hook_command::dispatcher_call(element).is_some()
+}
+
+/// [`super::launcher::runs_legacy_shim`], and the shim's path ends there: a
+/// longer file name such as `grim-hook-wrapper` is somebody else's.
+fn command_runs_retired_shim(command: &str) -> bool {
+    const SHIM: &str = "/hooks/bin/grim-hook";
+    super::launcher::runs_legacy_shim(command)
+        && command.match_indices(SHIM).any(|(at, _)| {
+            command[at + SHIM.len()..]
+                .chars()
+                .next()
+                .is_none_or(|next| next == '\'' || next == '"' || next.is_whitespace())
+        })
 }
 
 /// The grim-owned elements of `text` at `handler`'s event and matcher.
@@ -2031,8 +2056,7 @@ fn spliced_elements(text: &str, handler: &SplicedHandler) -> Vec<serde_json::Val
         group_key: handler.shape.group_key,
         elements_key: handler.shape.elements_key,
     };
-    let marker = serde_json::Value::String(HOOK_MARKER_VALUE.to_string());
-    json_splice::owned_nested_handlers(text, &group, &[(HOOK_MARKER_KEY, &marker)])
+    json_splice::owned_nested_handlers(text, &group, owned_element)
         .into_iter()
         .filter(|(value, _)| *value == handler.group_value)
         .map(|(_, element)| element)
@@ -3516,6 +3540,16 @@ mod tests {
     /// `test_c105_hook_free_global_converge_writes_nothing`.
     #[test]
     fn c105_hook_free_converge_with_every_hook_client_detected_writes_nothing() {
+        assert_hook_free_converge_writes_nothing(r#"{"permissions":{}}"#);
+    }
+
+    /// A settings file that only names `grim-hook` in a permission rule is still hook-free.
+    #[test]
+    fn c105_hook_free_converge_over_a_permission_rule_naming_grim_hook_writes_nothing() {
+        assert_hook_free_converge_writes_nothing(r#"{"permissions":{"allow":["Bash(grim-hook:*)"]}}"#);
+    }
+
+    fn assert_hook_free_converge_writes_nothing(settings: &str) {
         fn snapshot(roots: &[&Path]) -> Vec<(PathBuf, std::time::SystemTime, Vec<u8>)> {
             fn walk(dir: &Path, out: &mut Vec<(PathBuf, std::time::SystemTime, Vec<u8>)>) {
                 for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -3544,7 +3578,7 @@ mod tests {
         for marker in [".claude", ".codex", ".copilot", ".qoder"] {
             std::fs::create_dir_all(ws.path().join(marker)).unwrap();
         }
-        std::fs::write(ws.path().join(".claude/settings.local.json"), r#"{"permissions":{}}"#).unwrap();
+        std::fs::write(ws.path().join(".claude/settings.local.json"), settings).unwrap();
         let state = InstallState::empty(&ws.path().join("state.json"));
         let before = snapshot(&[ws.path(), home.path()]);
 
@@ -6086,6 +6120,367 @@ mod tests {
 
         assert_eq!(armed_bindings(run.home.path()), ["outside"]);
         assert_eq!(std::fs::read(run.surface()).unwrap(), surface);
+    }
+
+    fn claude_registration(home: &Path, matcher: &str) -> crate::oci::hook::HookRegistration {
+        let paths = probe_armed_paths(home);
+        let manifest = HookManifest::from_toml_str(&format!(
+            "schema = 1\nname = \"g\"\ndescription = \"d\"\n\n[[hooks]]\nid = \"o\"\nevent = \"PreToolUse\"\n\
+             tier = \"observer\"\nmatcher = \"{matcher}\"\ncommand = \"true\"\n"
+        ))
+        .unwrap();
+        ClaudeVendor
+            .hook_registration(
+                &manifest.hooks[0],
+                CanonicalEvent::PreToolUse,
+                &paths.launcher,
+                &paths.token,
+                HostOs::Unix,
+            )
+            .unwrap()
+    }
+
+    fn pre_tool_use_groups(text: &str) -> Vec<serde_json::Value> {
+        let doc: serde_json::Value = serde_json::from_str(text).unwrap();
+        doc["hooks"]["PreToolUse"].as_array().cloned().unwrap_or_default()
+    }
+
+    /// How many elements of the surface grim owns, across every group.
+    fn grim_elements(text: &str) -> usize {
+        pre_tool_use_groups(text)
+            .iter()
+            .flat_map(|group| group["hooks"].as_array().cloned().unwrap_or_default())
+            .filter(owned_element)
+            .count()
+    }
+
+    fn unmarked(element: &serde_json::Value) -> serde_json::Value {
+        let mut copy = element.clone();
+        copy.as_object_mut().unwrap().remove(HOOK_MARKER_KEY);
+        copy
+    }
+
+    /// A Claude settings file armed once, and the registration that armed it.
+    fn armed_claude_surface() -> (
+        tempfile::TempDir,
+        PathBuf,
+        crate::oci::hook::HookRegistration,
+        serde_json::Value,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let surface = dir.path().join("settings.local.json");
+        let registration = claude_registration(dir.path(), "Bash");
+        converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&registration), None).unwrap();
+        let doc = serde_json::from_str(&std::fs::read_to_string(&surface).unwrap()).unwrap();
+        (dir, surface, registration, doc)
+    }
+
+    /// Rewrites the `Bash` group of the armed surface to `hooks`.
+    fn write_bash_hooks(surface: &Path, mut doc: serde_json::Value, hooks: Vec<serde_json::Value>) {
+        doc["hooks"]["PreToolUse"][0]["hooks"] = hooks.into();
+        std::fs::write(surface, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    }
+
+    /// A client that rewrites the file and drops the marker must not make the
+    /// next converge append a second element, or leave one behind on disarm.
+    #[test]
+    fn a_client_rewrite_that_drops_the_marker_leaves_one_element() {
+        let (_dir, surface, registration, doc) = armed_claude_surface();
+        let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+        write_bash_hooks(&surface, doc, vec![unmarked(&element)]);
+
+        converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&registration), None).unwrap();
+
+        let text = std::fs::read_to_string(&surface).unwrap();
+        let groups = pre_tool_use_groups(&text);
+        assert_eq!(groups[0]["hooks"], serde_json::json!([element]), "{text}");
+
+        converge_splice(&ClaudeVendor, &surface, &[], None).unwrap();
+        let text = std::fs::read_to_string(&surface).unwrap();
+        assert_eq!(grim_elements(&text), 0, "{text}");
+    }
+
+    /// Copies an older grim left behind collapse to the one that is wanted.
+    #[test]
+    fn copies_already_in_a_group_collapse_to_one() {
+        let (_dir, surface, registration, doc) = armed_claude_surface();
+        let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+        let mut hooks = vec![unmarked(&element); 5];
+        hooks.push(element.clone());
+        write_bash_hooks(&surface, doc, hooks);
+
+        converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&registration), None).unwrap();
+
+        let text = std::fs::read_to_string(&surface).unwrap();
+        assert_eq!(grim_elements(&text), 1, "{text}");
+        assert!(matches!(
+            converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&registration), None).unwrap(),
+            SurfaceWrite::Unchanged
+        ));
+    }
+
+    /// Disarming removes every copy and leaves the user's own hooks as they read.
+    #[test]
+    fn a_user_hook_beside_the_copies_survives_disarm() {
+        let (_dir, surface, _registration, doc) = armed_claude_surface();
+        let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+        let user: Vec<serde_json::Value> = [
+            "echo mine",
+            "echo grim-hook",
+            "/opt/x/grim-hook-wrapper a b c",
+            "env X=1 /h/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "/opt/x/hooks/bin/grim-hook-wrapper a b c",
+        ]
+        .iter()
+        .map(|command| serde_json::json!({"type": "command", "command": command}))
+        .collect();
+        let mut hooks = vec![unmarked(&element); 5];
+        hooks.push(element);
+        hooks.extend(user.iter().cloned());
+        write_bash_hooks(&surface, doc, hooks);
+
+        converge_splice(&ClaudeVendor, &surface, &[], None).unwrap();
+
+        let text = std::fs::read_to_string(&surface).unwrap();
+        assert_eq!(
+            pre_tool_use_groups(&text)[0]["hooks"],
+            serde_json::Value::Array(user),
+            "{text}"
+        );
+    }
+
+    /// A group a named run holds keeps one element and loses the copies.
+    #[test]
+    fn a_held_group_keeps_one_element() {
+        let (dir, surface, registration, doc) = armed_claude_surface();
+        let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+        write_bash_hooks(&surface, doc, vec![unmarked(&element); 4]);
+
+        converge_splice_holding(&ClaudeVendor, &surface, &[], std::slice::from_ref(&registration), None).unwrap();
+
+        let text = std::fs::read_to_string(&surface).unwrap();
+        assert_eq!(grim_elements(&text), 1, "{text}");
+        assert!(owns_anything(&ClaudeVendor, dir.path(), Some(&surface), None));
+    }
+
+    /// A held group keeps the held registration's exact element, not merely the first.
+    #[test]
+    fn a_held_group_keeps_the_exact_element_over_an_earlier_owned_one() {
+        let (_dir, surface, registration, doc) = armed_claude_surface();
+        let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+        let mut other = element.clone();
+        other["timeout"] = 99.into();
+        write_bash_hooks(&surface, doc, vec![other, element.clone()]);
+
+        converge_splice_holding(&ClaudeVendor, &surface, &[], std::slice::from_ref(&registration), None).unwrap();
+
+        let text = std::fs::read_to_string(&surface).unwrap();
+        assert_eq!(
+            pre_tool_use_groups(&text)[0]["hooks"],
+            serde_json::json!([element]),
+            "{text}"
+        );
+        assert!(matches!(
+            converge_splice_holding(&ClaudeVendor, &surface, &[], std::slice::from_ref(&registration), None).unwrap(),
+            SurfaceWrite::Unchanged
+        ));
+    }
+
+    /// `element` with its call aimed at another root, or at another event.
+    fn aimed_elsewhere(element: &serde_json::Value, other_root: bool) -> serde_json::Value {
+        let mut copy = element.clone();
+        let command = copy["command"].as_str().unwrap().to_owned();
+        let command = if other_root {
+            let (head, _) = command.rsplit_once(' ').unwrap();
+            format!("{head} {}", "0".repeat(32))
+        } else {
+            command.replace(" PreToolUse ", " Stop ")
+        };
+        assert_ne!(copy["command"], command.as_str());
+        copy["command"] = command.into();
+        copy
+    }
+
+    /// Another root's or event's dispatcher row is owned, but is not this registration.
+    #[test]
+    fn a_dispatcher_row_for_another_root_or_event_is_not_this_registration() {
+        for other_root in [true, false] {
+            let (_dir, surface, registration, doc) = armed_claude_surface();
+            let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+            write_bash_hooks(&surface, doc, vec![aimed_elsewhere(&element, other_root)]);
+            let text = std::fs::read_to_string(&surface).unwrap();
+
+            assert!(!element_on(&ClaudeVendor, Some(&text), &registration), "{text}");
+        }
+    }
+
+    /// The registration's own element counts without its marker, and under a retimed timeout.
+    #[test]
+    fn the_registrations_own_element_counts_without_its_marker_or_timeout() {
+        let (_dir, surface, registration, doc) = armed_claude_surface();
+        let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+        let mut retimed = unmarked(&element);
+        retimed["timeout"] = 99.into();
+        for held in [element.clone(), unmarked(&element), retimed] {
+            write_bash_hooks(&surface, doc.clone(), vec![held]);
+            let text = std::fs::read_to_string(&surface).unwrap();
+            assert!(element_on(&ClaudeVendor, Some(&text), &registration), "{text}");
+        }
+    }
+
+    /// A held group keeps the element that stands for the registration, not an
+    /// earlier row aimed at another root.
+    #[test]
+    fn a_held_group_keeps_the_element_that_stands_for_it_over_a_wrong_root_row() {
+        let (_dir, surface, registration, doc) = armed_claude_surface();
+        let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+        let mut retimed = element.clone();
+        retimed["timeout"] = 99.into();
+        for right in [element.clone(), retimed] {
+            write_bash_hooks(
+                &surface,
+                doc.clone(),
+                vec![aimed_elsewhere(&element, true), right.clone()],
+            );
+
+            converge_splice_holding(&ClaudeVendor, &surface, &[], std::slice::from_ref(&registration), None).unwrap();
+
+            let text = std::fs::read_to_string(&surface).unwrap();
+            assert_eq!(
+                pre_tool_use_groups(&text)[0]["hooks"],
+                serde_json::json!([right]),
+                "{text}"
+            );
+        }
+    }
+
+    /// A registration whose matcher changed leaves no owned element in the old group.
+    #[test]
+    fn a_changed_matcher_leaves_nothing_in_the_old_group() {
+        let (dir, surface, _registration, _doc) = armed_claude_surface();
+        let write = claude_registration(dir.path(), "Write");
+
+        converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&write), None).unwrap();
+
+        let text = std::fs::read_to_string(&surface).unwrap();
+        for group in pre_tool_use_groups(&text) {
+            let owned = group["hooks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| owned_element(e))
+                .count();
+            assert_eq!(owned, usize::from(group["matcher"] == "Write"), "{text}");
+        }
+        assert_eq!(grim_elements(&text), 1, "{text}");
+        assert!(matches!(
+            converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&write), None).unwrap(),
+            SurfaceWrite::Unchanged
+        ));
+    }
+
+    /// Two identical marked elements in a wanted group collapse to one.
+    #[test]
+    fn identical_marked_elements_in_a_wanted_group_collapse() {
+        let (_dir, surface, registration, doc) = armed_claude_surface();
+        let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+        write_bash_hooks(&surface, doc, vec![element.clone(), element]);
+
+        converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&registration), None).unwrap();
+
+        let text = std::fs::read_to_string(&surface).unwrap();
+        assert_eq!(grim_elements(&text), 1, "{text}");
+        assert!(matches!(
+            converge_splice(&ClaudeVendor, &surface, std::slice::from_ref(&registration), None).unwrap(),
+            SurfaceWrite::Unchanged
+        ));
+    }
+
+    const OWNED_CALL: &str = "/h/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn owned_element_accepts_the_marker_the_dispatcher_call_and_the_retired_shim() {
+        assert!(owned_element(&serde_json::json!({
+            "command": "x", HOOK_MARKER_KEY: HOOK_MARKER_VALUE
+        })));
+        assert!(owned_element(
+            &serde_json::json!({"type": "command", "command": OWNED_CALL})
+        ));
+        assert!(owned_element(&serde_json::json!({
+            "command": "/h/grim-hook",
+            "args": ["claude", "PreToolUse", "0123456789abcdef0123456789abcdef"],
+        })));
+        let retired = "L='/home/u/.grimoire/hooks/bin/grim-hook'\n[ -f \"$L\" ] && [ -x \"$L\" ] || exit 0\n\"$L\" run --client claude";
+        assert!(owned_element(&serde_json::json!({"command": retired})));
+    }
+
+    #[test]
+    fn owned_element_refuses_what_is_not_grims() {
+        for command in [
+            "echo grim-hook",
+            "/opt/x/grim-hook-wrapper a b c",
+            "env X=1 /h/grim-hook claude PreToolUse 0123456789abcdef0123456789abcdef",
+            "/opt/x/hooks/bin/grim-hook-wrapper a b c",
+        ] {
+            assert!(!owned_element(&serde_json::json!({"command": command})), "{command}");
+        }
+        assert!(!owned_element(&serde_json::json!({"type": "command"})));
+    }
+
+    /// An element a client re-wrote without the marker is still grim's.
+    #[test]
+    fn owns_anything_sees_a_marker_less_dispatcher_element() {
+        let (dir, surface, _registration, mut doc) = armed_claude_surface();
+        let element = doc["hooks"]["PreToolUse"][0]["hooks"][0].clone();
+        doc["hooks"]["PreToolUse"][0]["hooks"][0] = unmarked(&element);
+        std::fs::write(&surface, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+
+        assert!(owns_anything(&ClaudeVendor, dir.path(), Some(&surface), None));
+    }
+
+    /// The probe stays true for every element grim writes, marker removed.
+    #[test]
+    fn the_surface_probe_holds_for_every_rendered_form_without_the_marker() {
+        use hook_command::{CommandForm, WindowsShell};
+        let token = "0123456789abcdef0123456789abcdef";
+        let paths = [
+            "/home/u/.grimoire/hooks/grim-hook",
+            "/home/my dev/hooks/grim-hook",
+            "/home/o'brien/hooks/grim-hook",
+            r"C:\Users\dev\hooks\grim-hook.exe",
+            r"C:\Users\my dev\hooks\grim-hook.exe",
+            r"C:\Users\o'brien\hooks\grim-hook.exe",
+            "C:\\Users\\a\u{2018}b\\hooks\\grim-hook.exe",
+        ];
+        let forms = [
+            CommandForm::Exec,
+            CommandForm::Shell(WindowsShell::PowerShell),
+            CommandForm::Shell(WindowsShell::Cmd),
+        ];
+        let mut checked = 0;
+        for form in forms {
+            for host_os in [HostOs::Unix, HostOs::Windows] {
+                for path in paths {
+                    let Ok(rendered) = hook_command::render(form, Path::new(path), "claude", "Stop", token, host_os)
+                    else {
+                        continue;
+                    };
+                    let element = match rendered.command {
+                        crate::oci::hook::HookCommand::Shell(command) => serde_json::json!({"command": command}),
+                        crate::oci::hook::HookCommand::Argv(argv) => {
+                            serde_json::json!({"command": argv[0], "args": argv[1..]})
+                        }
+                    };
+                    let text = serde_json::json!({"hooks": {"Stop": [{"hooks": [element]}]}}).to_string();
+                    assert!(text_may_hold_registration(&text), "{form:?} {host_os:?} {path}: {text}");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 20, "{checked}");
+        assert!(!text_may_hold_registration(
+            r#"{"permissions":{"allow":["Bash(grim-hook:*)"]}}"#
+        ));
     }
 
     /// A surface grim cannot edit withdraws the rows of the hooks this run writes

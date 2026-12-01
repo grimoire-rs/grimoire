@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from src.helpers import make_artifact, write_config
+from src.helpers import make_artifact, strip_unknown_hook_members, write_config
 from src.runner import GrimRunner
 
 pytestmark = pytest.mark.skipif(
@@ -182,6 +182,7 @@ def test_global_arming_across_clients(grim, registry: str, unique_repo: str) -> 
     (token,) = json.loads((launcher.parent / "dispatch.json").read_text(encoding="utf-8"))["roots"]
     assert element["type"] == "command", element
     assert shlex.split(element["command"]) == [str(launcher), "qoder", "PreToolUse", token], element
+    assert "args" not in element, f"qoder has no exec form and must stay a shell string: {element}"
     assert element["timeout"] == 5, "qoder's timeout is seconds, like claude's"
     assert len(_marked(json.loads(surfaces["claude"].read_text(encoding="utf-8")))) == 1
     for client in ("codex", "copilot"):
@@ -322,3 +323,46 @@ def test_user_hooks_and_the_mcp_entry_survive_arm_rearm_and_uninstall(
     assert _marked(json.loads(settings.read_text(encoding="utf-8"))) == [], "uninstall left grim's element behind"
     assert_user_bytes_kept("uninstall")
     assert settings.read_text(encoding="utf-8") == baseline_text, "uninstall must restore the user's exact bytes"
+
+
+# ---------------------------------------------------------------------------
+# A client that drops grim's marker must not make grim register twice
+# ---------------------------------------------------------------------------
+
+
+def _dispatchers(settings: dict) -> list[dict]:
+    """Every element whose command runs the launcher, marked or not."""
+    return [
+        element
+        for groups in settings.get("hooks", {}).values()
+        for group in groups
+        for element in group.get("hooks", [])
+        if "grim-hook" in element.get("command", "")
+    ]
+
+
+def test_marker_loss_keeps_one_registration(grim, registry: str, unique_repo: str) -> None:
+    """Qoder's `settings.json` rewritten without grim's marker holds one element
+    after the next install, marked again, and the uninstall leaves none behind."""
+    home = Path(grim.home)
+    hook = _publish_hook(unique_repo)
+    _declare_globally(grim, {"shell-guard": hook.fq})
+    _detect(home, ["qoder"])
+    grim.run("lock", "--global")
+    grim.json("install", "--global", "--client", "qoder", "--trust-hooks")
+    settings = _surfaces(home)["qoder"]
+
+    def read() -> dict:
+        return json.loads(settings.read_text(encoding="utf-8"))
+
+    assert len(_dispatchers(read())) == 1, "precondition: one registration"
+    strip_unknown_hook_members(settings)
+    assert _marked(read()) == [], "precondition: the marker is gone"
+    grim.json("install", "--global", "--client", "qoder", "--trust-hooks")
+
+    elements = _dispatchers(read())
+    assert len(elements) == 1, f"expected 1 dispatcher element, found {len(elements)}: {elements}"
+    assert elements[0].get(MARKER_KEY) == MARKER_VALUE, elements
+
+    grim.json("uninstall", "--global", "hook", "shell-guard")
+    assert _dispatchers(read()) == [], "uninstall left a dispatcher element behind"

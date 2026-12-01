@@ -93,113 +93,21 @@ pub enum KindSupport {
     Declined,
 }
 
-/// The member key marking an array element in a client-owned config as
-/// **grim's**, paired with [`HOOK_MARKER_VALUE`].
+/// The member key that hints a handler element in a client-owned config is
+/// grim's, paired with [`HOOK_MARKER_VALUE`].
 ///
-/// One marker does two jobs for the nested splice: it is the `identity_keys`
-/// member for the upsert, and it is the whole of the `owner` predicate for
-/// enumerate-and-reap. Namespaced `com.grimoire.*` to match the OCI annotation
-/// convention grim already owns (`com.grimoire.kind`, `com.grimoire.summary`);
-/// a dotted JSON key is ordinary data (the shipped `amp.mcpServers` literal is
-/// the in-repo precedent) and reads unmistakably as somebody's namespace rather
-/// than a field the client should try to interpret.
+/// Ownership is the marker or the launcher command (`hook_registrar::owned_element`),
+/// since a client may strip an unknown member when it rewrites the file.
+/// A [`HookSurface::OwnFile`] client takes no marker: grim owns the whole file,
+/// and a top-level unknown key makes Codex drop every hook in it.
 ///
-/// # It goes on the HANDLER ELEMENT — the object the primitive tests
-///
-/// For claude the addressed element is a handler inside
-/// `hooks.<Event>[].hooks[]`, so grim's handler object is
-/// `{type, command, timeout?, com.grimoire.managed}`. **Corrected 2026-08-17
-/// (WP-F post-stub review, F-1); an earlier draft of this doc put the marker on
-/// the enclosing matcher *group* and that cannot be driven by the merged
-/// primitive in either direction:**
-///
-/// - `upsert_nested_handler` raises `InvalidData` when *"`handler` itself lacks
-///   one of `path.identity_keys`"*, and `handler` is the **element** — a
-///   group-level marker makes every identity key unsatisfiable on the object
-///   being tested, so every call refuses.
-/// - `owned_nested_handlers` matches `owner` against **elements**. A group-level
-///   marker is invisible to it, so the reap driver would own nothing — re-opening
-///   the unreapable-registration hole (D-1) the constant marker exists to close,
-///   one level up.
-/// - There is no `upsert_nested_group` / `remove_nested_group` /
-///   `owned_nested_groups`; `NestedGroupPath` was split out *only* so
-///   `owned_nested_handlers` can address every group under one member. Adding a
-///   group-level write would mean editing merged WP-D code.
-///
-/// The group-level placement was argued from "grim never interleaves a member
-/// into the object Claude validates hardest" — **asserted, not evidenced**: both
-/// levels are unverified on claude, while codex (the only client with executed
-/// evidence) tolerates an unknown *handler* field and fails catastrophically only
-/// at the *top* level. Escalate to the group only if the claude probe shows the
-/// handler object rejects an unknown member.
-///
-/// grim still owns a whole group when it *creates* one — that is unaffected.
-///
-/// # Identity and ownership agree by construction
-///
-/// - **`identity_keys` = `[HOOK_MARKER_KEY]`, alone.** Not
-///   `[HOOK_MARKER_KEY, "matcher"]`: `NestedHandlerPath` already carries
-///   `group_value` — the value at `group_key`, i.e. the matcher — as a *separate*
-///   field that selects the group **before** identity is consulted, so identity
-///   is only ever resolved *within one already-selected group*, where Decision H
-///   leaves at most one grim-owned element. WP-D states exactly this.
-/// - **`owner` = `[(HOOK_MARKER_KEY, HOOK_MARKER_VALUE)]`**, the same one member.
-///   One marker, two roles, no asymmetry to maintain — which is what WP-D says
-///   the pair is *for*.
-/// - **`["type", "command"]` is disqualified as an identity key** and is struck
-///   from the plan: the command string embeds the launcher path and
-///   `--root <abs workspace>`, so a workspace or `$GRIM_HOME` move changes the
-///   value, identity stops matching the element on disk, and the next install
-///   inserts a second element beside a husk no later run can name.
-///
-/// # Only splice surfaces need it
-///
-/// [`HookSurface::SpliceConfig`] only — claude in v1, and the five splice-shaped
-/// phase-3 clients (cursor, gemini, droid, antigravity, junie). An
-/// [`HookSurface::OwnFile`] client needs **no marker at all**: grim owns the
-/// whole file, so ownership is the *path* and reaping is regenerating or
-/// removing that file. That is why codex's and copilot's stricter parsers never
-/// have to tolerate an unknown key — grim puts none in their files. (Codex would
-/// in fact tolerate one inside a handler object, verified by execution; it
-/// `deny_unknown_fields` at the **top level** and drops every hook in the file,
-/// so a top-level marker there would be a catastrophic choice. Recorded because
-/// the tempting symmetry — "stamp it everywhere" — is the wrong instinct.)
-///
-/// # Both strings are frozen forever (Principle 9)
-///
-/// They are written into a file grim does not own. Changing either one makes
-/// every already-written registration invisible to a single-value `owner`
-/// predicate — it stays armed, in a user-owned config, with nothing looking for
-/// it.
-///
-/// A migration is *possible*: `owned_nested_handlers` takes an `owner`
-/// **slice**, so a dual-value predicate spanning old and new spellings is the
-/// same additive reap this repo already does elsewhere (the legacy
-/// `open-code-*` tags, `reap_relocated_roots`, the reaped legacy
-/// `catalog.json`). So the argument for freezing is **not** "no migration
-/// exists" — it is that freezing avoids taking on that dual-predicate reaper
-/// obligation, permanently, for a string that buys nothing by changing.
+/// Both strings are frozen (Principle 9): they sit in a file grim does not own,
+/// and changing one leaves every element already written without its hint.
 pub const HOOK_MARKER_KEY: &str = "com.grimoire.managed";
 
-/// The marker's value: a **grim constant**, and that is the whole point.
-///
-/// # Why not the artifact name
-///
-/// Because the `owner` predicate has to match a registration whose artifact has
-/// **already left install state** — an uninstalled artifact's name is precisely
-/// the thing the registrar no longer has. A name-valued marker would satisfy
-/// "stable and not path-derived" and still leave the registration armed forever
-/// in a user-owned file (invariants I1/I5). The same argument disqualifies the
-/// scope, the workspace path and `$GRIM_HOME`, each of which additionally makes
-/// ownership *environment-derived*.
-///
-/// A string rather than `true`, so the predicate stays meaningful if grim ever
-/// manages a second kind of element in the same config, and **unversioned**, so
-/// it can never need to change: version or artifact identity, if ever required,
-/// goes in a *different* member that is neither an identity key nor an `owner`
-/// field. Under Decision L nothing in a registration is recorded and one
-/// dispatcher serves every hook, so artifact identity has no business in there
-/// at all — the dispatch table maps `(event, matcher)` to payloads.
+/// The marker's value: a grim constant, never the artifact name. The element must
+/// stay recognisable after its artifact has left install state, and a name,
+/// scope or path would also make ownership depend on the environment.
 pub const HOOK_MARKER_VALUE: &str = "hook-dispatcher";
 
 /// The structural key names of a [`HookSurface::SpliceConfig`] client's hook
@@ -1170,8 +1078,7 @@ pub trait Vendor {
     /// registration, and the group address that locates it.
     ///
     /// `None` for every other surface. The element carries
-    /// [`HOOK_MARKER_KEY`]/[`HOOK_MARKER_VALUE`], which is both the upsert's
-    /// identity key and the whole of the enumerate-and-reap `owner` predicate.
+    /// [`HOOK_MARKER_KEY`]/[`HOOK_MARKER_VALUE`] as an ownership hint.
     fn hook_spliced_handler(&self, _registration: &HookRegistration) -> Option<SplicedHandler> {
         None
     }
