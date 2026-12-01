@@ -3,7 +3,7 @@
 
 //! The command a client runs to reach the native launcher (C-N13).
 //!
-//! Exec form where the client has one, shell form where it does not. The three
+//! Exec form where the client takes one safely, shell form elsewhere. The three
 //! operands (`<client> <event> <root>`) are never quoted: their grammar
 //! excludes every shell metacharacter. Only the launcher path, which comes from
 //! `$GRIM_HOME`, can need quoting, and each shell has its own rule for it.
@@ -48,7 +48,7 @@ pub enum WindowsShell {
 /// How a client takes its command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandForm {
-    /// `exec` plus `args`, no shell (Copilot).
+    /// `command` plus `args`, no shell (Copilot, Claude at global scope on Unix).
     Exec,
     /// One command string handed to a shell.
     Shell(WindowsShell),
@@ -548,6 +548,20 @@ mod tests {
         let element = serde_json::json!({
             "command": "/home/u/.grimoire/hooks/grim-hook",
             "args": ["claude", "PreToolUse", "0123456789abcdef0123456789abcdef"],
+        });
+        let got = dispatcher_call(&element).unwrap();
+        assert_eq!((got.client.as_str(), got.event.as_str()), ("claude", "PreToolUse"));
+        assert_eq!(got.root.to_string(), TOKEN);
+    }
+
+    #[test]
+    fn dispatcher_call_recognises_the_claude_exec_element() {
+        let element = serde_json::json!({
+            "type": "command",
+            "command": "/home/u/.grimoire/hooks/grim-hook",
+            "args": ["claude", "PreToolUse", "0123456789abcdef0123456789abcdef"],
+            "timeout": 5,
+            "com.grimoire.managed": "hook-dispatcher",
         });
         let got = dispatcher_call(&element).unwrap();
         assert_eq!((got.client.as_str(), got.event.as_str()), ("claude", "PreToolUse"));

@@ -958,9 +958,10 @@ pub enum HookSurface {
 /// converts it, see [`HookRegistration`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookCommand {
-    /// Exec-form argv (Copilot): the launcher path, then its three operands.
+    /// Exec-form argv (Copilot, Claude at global scope on Unix): the launcher
+    /// path, then its three operands.
     Argv(Vec<String>),
-    /// A single shell string (Claude, Qoder, Codex).
+    /// A single shell string (Claude elsewhere, Qoder, Codex).
     Shell(String),
 }
 

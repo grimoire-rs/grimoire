@@ -919,10 +919,10 @@ pub trait Vendor {
         KindSupport::Native
     }
 
-    /// How this client takes its hook command: exec form (Copilot) or a shell
-    /// string. The default is the shell form Claude and Qoder use, with
-    /// PowerShell as their Windows shell.
-    fn hook_command_form(&self) -> CommandForm {
+    /// How this client takes its hook command at `scope` on `host_os`: exec form
+    /// or a shell string. The default is the shell form with PowerShell as the
+    /// Windows shell; a client opts into exec form per pair.
+    fn hook_command_form(&self, _scope: ConfigScope, _host_os: HostOs) -> CommandForm {
         CommandForm::Shell(WindowsShell::PowerShell)
     }
 
@@ -960,6 +960,7 @@ pub trait Vendor {
         launcher: &Path,
         root: &RootToken,
         host_os: HostOs,
+        scope: ConfigScope,
     ) -> Result<HookRegistration, HookDecline> {
         // The fail-safe gate first. `CodegenModule` resolves to a decline **plus
         // one warning at the caller** and never to a panic (I3) — a `match` arm
@@ -1008,7 +1009,7 @@ pub trait Vendor {
             MatcherForm::NotTranslatable => return Err(HookDecline::MatcherNotLossless),
         };
         let rendered = hook_command::render(
-            self.hook_command_form(),
+            self.hook_command_form(scope, host_os),
             launcher,
             self.name(),
             event_name,
@@ -2597,7 +2598,12 @@ mod tests {
 
     const ROOT: &str = "0123456789abcdef0123456789abcdef";
 
-    fn registered(client: &str, launcher: &str, host_os: HostOs) -> Result<HookRegistration, HookDecline> {
+    fn registered(
+        client: &str,
+        launcher: &str,
+        host_os: HostOs,
+        scope: ConfigScope,
+    ) -> Result<HookRegistration, HookDecline> {
         let target = crate::install::client_target::ClientTarget::ALL
             .into_iter()
             .find(|c| c.vendor().name() == client)
@@ -2608,6 +2614,7 @@ mod tests {
             Path::new(launcher),
             &token(ROOT),
             host_os,
+            scope,
         )
     }
 
@@ -2708,16 +2715,35 @@ mod tests {
             ),
         ];
         for (client, launcher, host_os, command, shell) in cases {
-            let got = registered(client, launcher, host_os).unwrap_or_else(|d| panic!("{client} {launcher}: {d}"));
-            assert_eq!(got.command, command, "{client} {launcher} {host_os:?}");
-            assert_eq!(got.shell, shell, "{client} {launcher} {host_os:?}");
+            for scope in [ConfigScope::Project, ConfigScope::Global] {
+                // Claude's global rows on Unix take the exec form; see the table below.
+                if client == "claude" && host_os == unix && scope == ConfigScope::Global {
+                    continue;
+                }
+                let got =
+                    registered(client, launcher, host_os, scope).unwrap_or_else(|d| panic!("{client} {launcher}: {d}"));
+                assert_eq!(got.command, command, "{client} {launcher} {host_os:?} {scope:?}");
+                assert_eq!(got.shell, shell, "{client} {launcher} {host_os:?} {scope:?}");
+            }
+        }
+        // Claude at global scope on Unix is the one pair that takes the exec form.
+        for (launcher, exact) in [(bare, bare), (quoted, quoted)] {
+            let got = registered("claude", launcher, unix, ConfigScope::Global).unwrap();
+            assert_eq!(
+                got.command,
+                HookCommand::Argv(vec![exact.into(), "claude".into(), "PreToolUse".into(), ROOT.into()]),
+                "{launcher}"
+            );
+            assert_eq!(got.shell, None, "{launcher}");
         }
         // Codex's `cmd /C` has no escape for a quote or a space, so a launcher
         // under such a path is refused instead of registered ambiguously.
-        assert_eq!(
-            registered("codex", win_quoted, win),
-            Err(HookDecline::LauncherPathUnquotable)
-        );
+        for scope in [ConfigScope::Project, ConfigScope::Global] {
+            assert_eq!(
+                registered("codex", win_quoted, win, scope),
+                Err(HookDecline::LauncherPathUnquotable)
+            );
+        }
     }
 
     /// Nothing from the manifest entry reaches the command: a hostile id,
@@ -2728,7 +2754,10 @@ mod tests {
         let mut hostile = observer_entry(Some("Bash"));
         hostile.id = "$(touch /tmp/pwned)".to_owned();
         hostile.handler = crate::oci::hook::HookHandler::Command("'; rm -rf / #".to_owned());
-        for client in ["claude", "codex", "copilot"] {
+        for (client, scope) in ["claude", "codex", "copilot"]
+            .into_iter()
+            .flat_map(|c| [(c, ConfigScope::Project), (c, ConfigScope::Global)])
+        {
             let vendor = crate::install::client_target::ClientTarget::ALL
                 .into_iter()
                 .find(|c| c.vendor().name() == client)
@@ -2742,11 +2771,12 @@ mod tests {
                         Path::new("/home/u/.grimoire/hooks/grim-hook"),
                         &token(ROOT),
                         HostOs::Unix,
+                        scope,
                     )
                     .expect("registers")
                     .command
             };
-            assert_eq!(build(&plain), build(&hostile), "{client}");
+            assert_eq!(build(&plain), build(&hostile), "{client} {scope:?}");
         }
     }
 
@@ -2769,7 +2799,10 @@ mod tests {
             policy: None,
             vendor: std::collections::BTreeMap::new(),
         };
-        for client in ClientTarget::ALL {
+        for (client, scope) in ClientTarget::ALL
+            .into_iter()
+            .flat_map(|c| [(c, ConfigScope::Project), (c, ConfigScope::Global)])
+        {
             let vendor = client.vendor();
             if vendor.hook_surface().is_some() {
                 continue;
@@ -2781,6 +2814,7 @@ mod tests {
                     Path::new("/home/u/.grimoire/hooks/grim-hook"),
                     &token("0123456789abcdef0123456789abcdef"),
                     HostOs::Unix,
+                    scope,
                 ),
                 Err(HookDecline::NoSurface),
                 "{client} has no hook surface and must decline"

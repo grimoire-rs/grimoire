@@ -61,6 +61,7 @@ from src.helpers import (
     strip_unknown_hook_members,
     write_config,
 )
+from src.hook_launcher import run_launcher
 from src.registry import retag, tag_digest
 
 # POSIX-only, matching the launcher's own v1 scope: the shim is a `sh` script
@@ -319,6 +320,8 @@ def test_s002_trust_hooks_flag_arms_and_the_row_names_the_arming_client(
     command = element["command"]
     assert shlex.split(command) == [str(launcher), "claude", "PreToolUse", token], command
     assert "GRIM_HOME" not in command, "an env-derived executed path is CWE-426 (I1)"
+    # Copilot reads this file and drops `args`, so the project file stays a shell string.
+    assert "args" not in element, element
 
 
 # ---------------------------------------------------------------------------
@@ -1359,3 +1362,79 @@ def test_marker_loss_leaves_no_registered_nowhere_warning(
     assert "no client registration" not in result.stderr, result.stderr
     elements = _dispatchers(project_dir)
     assert len(elements) == 1, f"expected 1 dispatcher element, found {len(elements)}: {elements}"
+
+
+def _global_claude_dispatchers(grim) -> list[dict]:
+    path = Path(grim.home) / ".claude" / "settings.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    return [e for g in doc["hooks"]["PreToolUse"] for e in g["hooks"] if "grim-hook" in e.get("command", "")]
+
+
+def _arm_global_claude(grim, hook_fq: str, name: str) -> None:
+    home = Path(grim.grim_home)
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "grimoire.toml").write_text(
+        f'[hooks]\n{name} = "{hook_fq}"\n\n[options.experimental]\nhooks = true\n', encoding="utf-8", newline="\n"
+    )
+    (Path(grim.home) / ".claude").mkdir(parents=True, exist_ok=True)
+    grim.run("lock", "--global")
+    grim.run("install", "--global", "--trust-hooks")
+
+
+def test_a_global_claude_hook_registers_in_exec_form_and_the_launcher_runs_it(
+    grim, registry: str, unique_repo: str
+) -> None:
+    """Claude at global scope on Unix writes `command` + three `args` and no `shell`;
+    a client rewrite that drops the marker still leaves one element; the launcher
+    started with exactly that argv, no shell, dispatches the hook."""
+    gate = make_artifact(
+        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+    )
+    home = Path(grim.grim_home)
+    _arm_global_claude(grim, gate.fq, "gate")
+
+    launcher = home / "hooks" / "grim-hook"
+    (token,) = json.loads((home / "hooks" / "dispatch.json").read_text(encoding="utf-8"))["roots"]
+    [element] = _global_claude_dispatchers(grim)
+    assert element["command"] == str(launcher), element
+    assert element["args"] == ["claude", "PreToolUse", token], element
+    assert "shell" not in element, element
+    assert element[MARKER_KEY] == MARKER_VALUE, element
+    fired = run_launcher(element["command"], *element["args"], stdin=BASH_CALL)
+    assert "deny" in fired.stdout, f"the gatekeeper behind the registration did not run\n{fired}"
+
+    strip_unknown_hook_members(Path(grim.home) / ".claude" / "settings.json")
+    assert [MARKER_KEY in e for e in _global_claude_dispatchers(grim)] == [False], "precondition: the marker is gone"
+    grim.run("install", "--global", "--trust-hooks")
+    [element] = _global_claude_dispatchers(grim)
+    assert element[MARKER_KEY] == MARKER_VALUE, element
+    assert len(element["args"]) == 3, element
+
+
+@pytest.mark.parametrize("keep_marker", [True, False], ids=["marked", "marker-dropped"])
+def test_a_global_shell_form_registration_is_replaced_by_the_exec_form(
+    grim, registry: str, unique_repo: str, keep_marker: bool
+) -> None:
+    """The element an earlier grim wrote at global scope (one command string, no
+    `args`) is replaced, not joined, by the exec form on the next install."""
+    hook = _publish_hook(unique_repo)
+    _arm_global_claude(grim, hook.fq, "shell-guard")
+    launcher = Path(grim.grim_home) / "hooks" / "grim-hook"
+    settings = Path(grim.home) / ".claude" / "settings.json"
+    doc = json.loads(settings.read_text(encoding="utf-8"))
+    for group in doc["hooks"]["PreToolUse"]:
+        for element in group["hooks"]:
+            if "grim-hook" in element.get("command", ""):
+                element["command"] = " ".join([element["command"], *element.pop("args")])
+                if not keep_marker:
+                    element.pop(MARKER_KEY)
+    settings.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+    [shell_form] = _global_claude_dispatchers(grim)
+    assert "args" not in shell_form, f"precondition: shell form\n{shell_form}"
+
+    grim.run("install", "--global", "--trust-hooks")
+
+    [element] = _global_claude_dispatchers(grim)
+    assert element["command"] == str(launcher), element
+    assert len(element["args"]) == 3, element
+    assert element[MARKER_KEY] == MARKER_VALUE, element

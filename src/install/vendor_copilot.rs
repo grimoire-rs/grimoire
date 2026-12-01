@@ -25,7 +25,7 @@ use crate::oci::hook::{HookCommand, HookRegistration, HookSurface};
 use crate::skill::agent_frontmatter::ParsedAgent;
 use crate::skill::rule_frontmatter::ParsedRule;
 
-use super::hook_command::CommandForm;
+use super::hook_command::{CommandForm, HostOs};
 use super::render::{self, RenderError, RenderedDoc};
 use super::vendor::MergeClass::{Map, Scalar, Set};
 use super::vendor::SettingsScopes::GlobalOnly;
@@ -301,7 +301,7 @@ impl Vendor for CopilotVendor {
     /// Exec form: Copilot CLI 1.0.91 drops `args` on a Claude-format row, so the
     /// shell form cannot carry the operands. The native launcher exits 0 itself
     /// when it has nothing to do, so no shell guard is needed.
-    fn hook_command_form(&self) -> CommandForm {
+    fn hook_command_form(&self, _scope: ConfigScope, _host_os: HostOs) -> CommandForm {
         CommandForm::Exec
     }
 

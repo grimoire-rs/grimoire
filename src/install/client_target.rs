@@ -813,15 +813,18 @@ fn hook_cell_probe_arms(
     matcher: Option<&str>,
     root: &RootToken,
 ) -> bool {
-    vendor
-        .hook_registration(
-            &hook_cell_probe_entry(tier, matcher),
-            event,
-            Path::new(HOOK_CELL_PROBE_LAUNCHER),
-            root,
-            HostOs::Unix,
-        )
-        .is_ok()
+    [ConfigScope::Global, ConfigScope::Project].into_iter().any(|scope| {
+        vendor
+            .hook_registration(
+                &hook_cell_probe_entry(tier, matcher),
+                event,
+                Path::new(HOOK_CELL_PROBE_LAUNCHER),
+                root,
+                HostOs::Unix,
+                scope,
+            )
+            .is_ok()
+    })
 }
 
 /// The throwaway [`HookEntry`] one [`hook_cell_probe_arms`] probe registers.
