@@ -243,6 +243,13 @@ A named `grim update`, `grim uninstall` or TUI delete also rewrites an old
 registration whose hook is still armed. It keeps the old script for the
 workspaces it did not touch.
 
+## Duplicate `grim-hook` entries in Claude's settings.json {#duplicate-entries}
+
+Grim 0.17.0 and earlier could add a second `grim-hook` entry each time Claude
+Code rewrote `settings.json`, for example after `claude plugin enable`. The
+next `grim install`, `grim update` or `grim uninstall` reduces them to one.
+There is nothing to do by hand.
+
 ## Warning: the launcher exits 74, 1 or 64 {#launcher-failure}
 
 The client reports an error on a tool call, in a `grim-hook:` line that the
