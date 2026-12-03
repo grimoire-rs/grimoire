@@ -264,11 +264,11 @@ pub async fn run(ctx: &Context, args: &AddArgs) -> anyhow::Result<(AddReport, Ex
     // the acted-on entry reaches (itself, or a bundle's members, plus their
     // dependencies) is projected out and installed, so the rest of a shared
     // lock stays for `grim install`.
-    let settings_changes = if args.install.enabled() {
+    let (settings_changes, abandoned_entries) = if args.install.enabled() {
         install_added(ctx, &scope, &added, new_lock, previous.as_ref(), &access, args, &global).await?
     } else {
         consent_without_install(ctx, &scope, &added, &access, args).await;
-        Vec::new()
+        Default::default()
     };
     let note = kept_pin_note(
         &added.target,
@@ -322,6 +322,7 @@ pub async fn run(ctx: &Context, args: &AddArgs) -> anyhow::Result<(AddReport, Ex
             .with_moved(moved_pins(&target))
             .with_dropped(dropped_pins(&target))
             .with_settings_changes(settings_changes)
+            .with_abandoned_entries(abandoned_entries)
             .naming(scope.invocation.clone()),
         ExitCode::Success,
     ))
@@ -702,11 +703,11 @@ async fn add_path_source(
     let new_lock = &target.lock;
     let added = Added::new(&scope.set, previous.as_ref(), new_lock, kind, &name);
 
-    let settings_changes = if args.install.enabled() {
+    let (settings_changes, abandoned_entries) = if args.install.enabled() {
         install_added(ctx, scope, &added, new_lock, previous.as_ref(), &access, args, &global).await?
     } else {
         consent_without_install(ctx, scope, &added, &access, args).await;
-        Vec::new()
+        Default::default()
     };
 
     let pinned = new_lock
@@ -730,6 +731,7 @@ async fn add_path_source(
             .with_moved(moved_pins(&target))
             .with_dropped(dropped_pins(&target))
             .with_settings_changes(settings_changes)
+            .with_abandoned_entries(abandoned_entries)
             .naming(scope.invocation.clone()),
         ExitCode::Success,
     ))
@@ -1342,11 +1344,14 @@ async fn install_added(
     // two more bare booleans at the end of a long argument list.
     args: &AddArgs,
     global: &GlobalClients,
-) -> anyhow::Result<Vec<crate::api::settings_report::SettingsChange>> {
+) -> anyhow::Result<(
+    Vec<crate::api::settings_report::SettingsChange>,
+    Vec<crate::install::uninstall::AbandonedEntry>,
+)> {
     let single = match &added.projection {
         Some(single) => single,
         // A bundle that resolved to zero members: nothing to install.
-        None if added.target.0 == ArtifactKind::Bundle => return Ok(Vec::new()),
+        None if added.target.0 == ArtifactKind::Bundle => return Ok(Default::default()),
         None => anyhow::bail!("resolved lock is missing '{}'", added.target.1),
     };
 
@@ -1406,9 +1411,9 @@ async fn install_added(
     )?;
 
     let refused_dependencies = refused_dependencies_context(&run.items, &added.force, &scope.invocation);
-    // Only the change list survives: the add report names what was declared.
+    // Only the change and left-behind lists survive: the add report names what was declared.
     super::install::finish(run, &Default::default())
-        .map(|(report, _)| report.into_settings_changes())
+        .map(|(report, _)| report.into_left_behind())
         .map_err(|e| match refused_dependencies {
             Some(context) => e.context(context),
             None => e,

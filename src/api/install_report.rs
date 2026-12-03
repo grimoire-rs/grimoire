@@ -8,12 +8,16 @@
 //! unchanged. The Target cell is `—` when nothing was written (every selected
 //! client declined the kind); the Armed cell is `—` for every kind but `hook`.
 //!
-//! JSON format: `{"items": [...], "settings_changes": [...]}` where each item
+//! JSON format: `{"items": [...], "settings_changes": [...], "abandoned_entries": [...]}` where each item
 //! is a `{kind, name, target, status, armed}` object (uniform `items` envelope,
 //! per subsystem-cli-api.md). `target` is `null` when no client wrote a file
 //! (every selected client declined the kind). `settings_changes` is always
 //! present, `[]` when no settings value moved, and sits at the top level
-//! because an orphan removal has no row.
+//! because an orphan removal has no row. `abandoned_entries` is always present
+//! and serialized last, `[]` when nothing was left behind: the shared-config
+//! entries (an adopted MCP entry, a settings value) the pass stopped recording
+//! but left in the user's file, each `{path, pointer, element}` as in the
+//! `update` report. Plain output names each on stderr.
 //!
 //! ## Why the row names what a hook armed (S-002)
 //!
@@ -43,6 +47,7 @@ use serde::{Serialize, Serializer};
 
 use crate::api::settings_report::SettingsChange;
 use crate::cli::printer::{Printable, print_table};
+use crate::install::uninstall::AbandonedEntry;
 use crate::oci::ArtifactKind;
 
 use super::artifact_status::InstallStatus;
@@ -85,6 +90,21 @@ fn serialize_kind<S: Serializer>(kind: &ArtifactKind, s: S) -> Result<S::Ok, S::
 pub struct InstallReport {
     items: Vec<InstallEntry>,
     settings_changes: Vec<SettingsChange>,
+    abandoned_entries: Vec<AbandonedEntry>,
+}
+
+/// The plain line for one entry left in place; shared by `install` and `add`.
+pub(crate) fn abandoned_line(entry: &AbandonedEntry) -> String {
+    let element = entry
+        .element
+        .as_deref()
+        .map(|text| format!(" ({text})"))
+        .unwrap_or_default();
+    format!(
+        "{} {}{element}: left in place, grim no longer tracks it",
+        entry.path.display(),
+        entry.pointer
+    )
 }
 
 impl InstallReport {
@@ -93,7 +113,19 @@ impl InstallReport {
         Self {
             items,
             settings_changes: Vec::new(),
+            abandoned_entries: Vec::new(),
         }
+    }
+
+    /// Name the entries the run left in the user's config files.
+    pub fn with_abandoned_entries(mut self, abandoned_entries: Vec<AbandonedEntry>) -> Self {
+        self.abandoned_entries = abandoned_entries;
+        self
+    }
+
+    /// One stderr line per entry left in place.
+    fn notes(&self) -> Vec<String> {
+        self.abandoned_entries.iter().map(abandoned_line).collect()
     }
 
     /// Name what the run changed in harness settings files.
@@ -102,9 +134,9 @@ impl InstallReport {
         self
     }
 
-    /// The change list, for a caller that discards the rest of the report.
-    pub fn into_settings_changes(self) -> Vec<SettingsChange> {
-        self.settings_changes
+    /// The change and left-behind lists, for a caller that discards the rest of the report.
+    pub fn into_left_behind(self) -> (Vec<SettingsChange>, Vec<AbandonedEntry>) {
+        (self.settings_changes, self.abandoned_entries)
     }
 }
 
@@ -154,7 +186,12 @@ impl Printable for InstallReport {
             .collect();
         const HEADERS: [&str; 4] = ["Kind", "Name", "Target", "Status"];
         const HOOK_HEADERS: [&str; 5] = ["Kind", "Name", "Target", "Status", "Armed"];
-        print_table(w, if has_hook { &HOOK_HEADERS } else { &HEADERS }, &rows)
+        print_table(w, if has_hook { &HOOK_HEADERS } else { &HEADERS }, &rows)?;
+        // Notes, not the result: a closed stderr must not fail an install that happened.
+        for note in self.notes() {
+            let _ = writeln!(io::stderr(), "{note}");
+        }
+        Ok(())
     }
 
     fn print_json(&self, w: &mut impl Write) -> io::Result<()> {
@@ -269,7 +306,7 @@ mod tests {
     #[test]
     fn settings_changes_is_always_present_after_items() {
         let empty = serde_json::to_string(&InstallReport::new(Vec::new())).unwrap();
-        assert_eq!(empty, r#"{"items":[],"settings_changes":[]}"#);
+        assert_eq!(empty, r#"{"items":[],"settings_changes":[],"abandoned_entries":[]}"#);
 
         let change = crate::api::settings_report::SettingsChange {
             package: "team".to_string(),
@@ -282,6 +319,33 @@ mod tests {
         let listed = InstallReport::new(Vec::new()).with_settings_changes(vec![change]);
         let v = serde_json::to_value(&listed).unwrap();
         assert_eq!(v["settings_changes"][0]["package"], "team");
-        assert_eq!(listed.into_settings_changes().len(), 1);
+        assert_eq!(listed.into_left_behind().0.len(), 1);
+    }
+
+    fn left() -> AbandonedEntry {
+        AbandonedEntry {
+            path: PathBuf::from("/h/.claude.json"),
+            pointer: "/mcpServers/srv".to_string(),
+            element: None,
+        }
+    }
+
+    #[test]
+    fn abandoned_entries_json_is_last_and_carries_the_entry() {
+        let v = serde_json::to_value(InstallReport::new(Vec::new()).with_abandoned_entries(vec![left()])).unwrap();
+        assert_eq!(
+            v["abandoned_entries"],
+            serde_json::json!([{"path": "/h/.claude.json", "pointer": "/mcpServers/srv", "element": null}])
+        );
+    }
+
+    #[test]
+    fn abandoned_entries_text_is_one_line_per_entry() {
+        let r = InstallReport::new(Vec::new()).with_abandoned_entries(vec![left()]);
+        assert_eq!(
+            r.notes(),
+            ["/h/.claude.json /mcpServers/srv: left in place, grim no longer tracks it"]
+        );
+        assert!(InstallReport::new(Vec::new()).notes().is_empty());
     }
 }

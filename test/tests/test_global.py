@@ -2217,7 +2217,7 @@ def test_global_moved_root_update_reports_a_hand_edited_stranded_file(
 
 
 @pytest.mark.parametrize("case", _MOVED_MCP)
-def test_global_moved_root_install_report_names_no_abandoned_entry(
+def test_global_moved_root_install_report_names_the_abandoned_entry(
     case: str,
     grim_binary: Path,
     grim_home: Path,
@@ -2225,9 +2225,9 @@ def test_global_moved_root_install_report_names_no_abandoned_entry(
     unique_repo: str,
     tmp_path: Path,
 ) -> None:
-    """``install`` and ``add`` carry no ``abandoned_entries`` key: the stranded
-    entry is left in the old config, as for ``update``, but the install row
-    keeps its shape and values."""
+    """``install`` names the stranded entry in the top-level
+    ``abandoned_entries``: it is left in the old config, as for ``update``, and
+    the install row keeps its shape and values."""
     client, _, relocate, old_mcp, _ = _MOVED_ROOTS[case]
     runner = GrimRunner(grim_binary, grim_home)
     _write_moved_mcp(runner, grim_home, "mv-inst", registry, unique_repo, tmp_path)
@@ -2243,7 +2243,9 @@ def test_global_moved_root_install_report_names_no_abandoned_entry(
     report = runner.json("install", "--global", "--force", "--client", client)
 
     assert old_config.read_bytes() == before, "the old-root file must be untouched"
-    assert "abandoned_entries" not in report, report
+    [entry] = report["abandoned_entries"]
+    assert Path(entry["path"]).resolve() == old_config.resolve(), entry
+    assert "mv-inst" in entry["pointer"], entry
     [row] = [r for r in report["items"] if r["name"] == "mv-inst"]
     # The row the 0.15.1 release prints for the same steps.
     assert set(row) == {"kind", "name", "target", "status", "armed"}, row

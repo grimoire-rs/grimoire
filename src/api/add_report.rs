@@ -7,13 +7,15 @@
 //! and one stderr line for each list of pins below that is not empty.
 //!
 //! JSON format: one object `{kind, name, pinned, status, pulled_in, moved,
-//! dropped, settings_changes}`, since `add` touches one declared entry. Each
+//! dropped, settings_changes, abandoned_entries}`, since `add` touches one declared entry. Each
 //! list of pins is always present in the `{kind, name, pinned}` shape, `[]` when
 //! empty: `pulled_in` the dependencies the entry brought in, `moved` the pins
 //! this add moved (the target among them when the previous lock pinned it
 //! elsewhere), and `dropped` the pins it took out of the lock, each at the pin it
 //! held. `settings_changes` is always present and serialized last, `[]` when no
-//! settings value moved.
+//! settings value moved. `abandoned_entries` is always present and serialized
+//! last, `[]` when nothing was left behind: the install half's shared-config
+//! entries grim stopped recording but left in place, as in the install report.
 
 use std::io::{self, Write};
 
@@ -22,6 +24,7 @@ use serde::Serialize;
 use crate::api::settings_report::SettingsChange;
 use crate::cli::printer::{Printable, print_table};
 use crate::config::scope::Invocation;
+use crate::install::uninstall::AbandonedEntry;
 use crate::oci::ArtifactKind;
 use crate::oci::text::registry_text;
 
@@ -63,6 +66,7 @@ pub struct AddReport {
     pub moved: Vec<PinnedNode>,
     pub dropped: Vec<PinnedNode>,
     pub settings_changes: Vec<SettingsChange>,
+    pub abandoned_entries: Vec<AbandonedEntry>,
     /// Plain text only: the `grim` a printed command names. Skipped in JSON,
     /// whose shape is frozen.
     #[serde(skip)]
@@ -85,6 +89,7 @@ impl AddReport {
             moved: Vec::new(),
             dropped: Vec::new(),
             settings_changes: Vec::new(),
+            abandoned_entries: Vec::new(),
             grim: Invocation::WALKED,
         }
     }
@@ -119,6 +124,12 @@ impl AddReport {
         self
     }
 
+    /// Name the entries the install half left in the user's config files.
+    pub fn with_abandoned_entries(mut self, abandoned_entries: Vec<AbandonedEntry>) -> Self {
+        self.abandoned_entries = abandoned_entries;
+        self
+    }
+
     /// The stderr lines of a plain run, one per list the table has no column for.
     fn notes(&self) -> Vec<String> {
         let mut notes = Vec::new();
@@ -131,6 +142,7 @@ impl AddReport {
         }
         notes.extend(moved_note(&self.moved));
         notes.extend(dropped_note(&self.grim, &self.dropped));
+        notes.extend(self.abandoned_entries.iter().map(super::install_report::abandoned_line));
         notes
     }
 }
@@ -395,6 +407,7 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "abandoned_entries",
                 "dropped",
                 "kind",
                 "moved",
@@ -429,7 +442,7 @@ mod tests {
         let r = AddReport::new(ArtifactKind::Settings, "team".to_string(), "r@sha256:e".to_string());
         let empty = serde_json::to_string(&r).unwrap();
         assert!(
-            empty.ends_with(r#","pulled_in":[],"moved":[],"dropped":[],"settings_changes":[]}"#),
+            empty.ends_with(r#","pulled_in":[],"moved":[],"dropped":[],"settings_changes":[],"abandoned_entries":[]}"#),
             "{empty}"
         );
 
@@ -443,6 +456,22 @@ mod tests {
         };
         let v = serde_json::to_value(r.with_settings_changes(vec![change])).unwrap();
         assert_eq!(v["settings_changes"][0]["action"], "added");
+    }
+
+    #[test]
+    fn abandoned_entries_reach_json_and_text() {
+        let entry = AbandonedEntry {
+            path: std::path::PathBuf::from("/h/.claude.json"),
+            pointer: "/mcpServers/srv".to_string(),
+            element: None,
+        };
+        let r = report().with_abandoned_entries(vec![entry]);
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(v["abandoned_entries"][0]["pointer"], "/mcpServers/srv");
+        assert_eq!(
+            r.notes(),
+            ["/h/.claude.json /mcpServers/srv: left in place, grim no longer tracks it"]
+        );
     }
 
     #[test]

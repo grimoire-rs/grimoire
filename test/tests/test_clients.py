@@ -1031,7 +1031,7 @@ def test_the_clients_line_adds_nothing_to_install_stdout(
 
     result = runner.run("--progress", "json", "install", format="json")
 
-    assert set(json.loads(result.stdout)) == {"items", "settings_changes"}, result.stdout
+    assert set(json.loads(result.stdout)) == {"items", "settings_changes", "abandoned_entries"}, result.stdout
     assert _clients_lines(result.stderr) == [], result.stderr
     for line in (ln for ln in result.stderr.splitlines() if ln.startswith("{")):
         json.loads(line)
