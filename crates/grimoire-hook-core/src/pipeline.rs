@@ -769,8 +769,9 @@ fn changed_fields(original: Option<&[u8]>, rewrite: Option<&serde_json::Value>) 
 /// - a surviving rewrite **describes itself** through `context` (S-016, mutator
 ///   control 5): no vendor does this, and a silent rewrite is indistinguishable
 ///   from the model having asked for the new command;
-/// - an **observer adds information only**: its `context` and `user_message` join
-///   the answer in run order, but never a verdict, reason, rewrite or stop.
+/// - an **observer adds information only**: its `context` joins the answer in run
+///   order and its `user_message` fills in when no gatekeeper or mutator has one, but never a
+///   verdict, reason, rewrite or stop.
 fn assemble(outcomes: &[HookOutcome], input: Option<&[u8]>, rewrote: &[String]) -> CanonicalResponse {
     let decision = aggregate(outcomes);
     // Gatekeepers only, matching `aggregate`: the reason the client shows must
@@ -796,6 +797,13 @@ fn assemble(outcomes: &[HookOutcome], input: Option<&[u8]>, rewrote: &[String]) 
     }
     context.extend(outcomes.iter().filter_map(|outcome| outcome.response.context.clone()));
 
+    let stoppers = || {
+        outcomes
+            .iter()
+            .filter(|outcome| outcome.tier != HookTier::Observer && outcome.response.stop)
+    };
+    let non_empty = |text: &Option<String>| text.clone().filter(|text| !text.is_empty());
+
     CanonicalResponse {
         decision,
         // A deny always carries text: Codex rejects an empty reason.
@@ -808,12 +816,18 @@ fn assemble(outcomes: &[HookOutcome], input: Option<&[u8]>, rewrote: &[String]) 
                 .or_else(|| (decision == Decision::Deny).then(|| format!("denied by grim hook {}", outcome.hook)))
         }),
         context: (!context.is_empty()).then(|| context.join("\n")),
-        user_message: outcomes
-            .iter()
-            .find_map(|outcome| outcome.response.user_message.clone()),
-        stop: outcomes
-            .iter()
-            .any(|outcome| outcome.tier != HookTier::Observer && outcome.response.stop),
+        user_message: [HookTier::Gatekeeper, HookTier::Mutator, HookTier::Observer]
+            .into_iter()
+            .find_map(|tier| {
+                outcomes
+                    .iter()
+                    .filter(|outcome| outcome.tier == tier)
+                    .find_map(|outcome| non_empty(&outcome.response.user_message))
+            }),
+        stop: stoppers().next().is_some(),
+        stop_reason: stoppers()
+            .find_map(|outcome| non_empty(&outcome.response.stop_reason))
+            .or_else(|| stoppers().find_map(|outcome| non_empty(&outcome.response.reason))),
         updated_input,
     }
 }
@@ -2260,6 +2274,63 @@ mod tests {
         assert_eq!(response.decision, Decision::None);
         assert!(!response.stop);
         assert_eq!(response.updated_input, None);
+    }
+
+    #[test]
+    fn the_user_message_is_the_first_non_empty_of_gatekeepers_mutators_then_observers() {
+        let said = |tier, hook: &str, message: &str| {
+            let mut o = outcome(tier, Decision::None);
+            o.hook = hook.to_string();
+            o.response.user_message = Some(message.to_string());
+            o
+        };
+        let response = assemble(
+            &[
+                said(HookTier::Observer, "log/o", "from the observer"),
+                said(HookTier::Gatekeeper, "guard/empty", ""),
+                said(HookTier::Gatekeeper, "guard/g", "from the gatekeeper"),
+            ],
+            None,
+            &[],
+        );
+        assert_eq!(response.user_message.as_deref(), Some("from the gatekeeper"));
+        let only_observer = assemble(&[said(HookTier::Observer, "log/o", "seen")], None, &[]);
+        assert_eq!(only_observer.user_message.as_deref(), Some("seen"));
+        let mutator_first = assemble(
+            &[
+                said(HookTier::Observer, "log/o", "seen"),
+                said(HookTier::Mutator, "fix/m", "from the mutator"),
+            ],
+            None,
+            &[],
+        );
+        assert_eq!(mutator_first.user_message.as_deref(), Some("from the mutator"));
+    }
+
+    #[test]
+    fn the_stop_reason_is_the_first_stopping_hooks_own_then_its_reason() {
+        let stopper = |tier, stop_reason: Option<&str>, reason: Option<&str>| {
+            let mut o = outcome(tier, Decision::None);
+            o.response.stop = true;
+            o.response.stop_reason = stop_reason.map(str::to_string);
+            o.response.reason = reason.map(str::to_string);
+            o
+        };
+        let own = assemble(
+            &[
+                stopper(HookTier::Observer, Some("observer"), None),
+                stopper(HookTier::Gatekeeper, Some(""), Some("fallback")),
+                stopper(HookTier::Gatekeeper, Some("own"), None),
+            ],
+            None,
+            &[],
+        );
+        assert!(own.stop);
+        assert_eq!(own.stop_reason.as_deref(), Some("own"));
+        let fallback = assemble(&[stopper(HookTier::Gatekeeper, None, Some("fallback"))], None, &[]);
+        assert_eq!(fallback.stop_reason.as_deref(), Some("fallback"));
+        let none = assemble(&[outcome(HookTier::Gatekeeper, Decision::None)], None, &[]);
+        assert_eq!(none.stop_reason, None);
     }
 
     /// Decision O part 1: mutators are a separate phase, in declaration order.

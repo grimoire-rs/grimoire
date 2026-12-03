@@ -274,8 +274,41 @@ members are ignored.
 | `reason` | string | shown with the verdict |
 | `context` | string | text added to the agent's context |
 | `updated_input` | object | a replacement tool input, `mutator` at `PreToolUse` only |
-| `user_message` | string | no client carries it, so grim drops it with a warning |
-| `stop` | boolean | no client carries it, so grim drops it with a warning |
+| `user_message` | string | a message for the user, not the model; where each client shows it is in the table below |
+| `stop` | boolean | `true` asks the client to end the run |
+| `stop_reason` | string | the text shown with a stop; grim uses `reason` when this is empty |
+
+`user_message` and `stop` reach a client only where it has a field for them.
+Grim drops one that has no field with a warning.
+
+| Client | `user_message` (`systemMessage`) | `stop` (`continue: false` and `stopReason`) |
+|---|---|---|
+| [Claude Code][claude] | every event | every event |
+| [Codex][codex] | every event | every event except `PreToolUse` |
+| [Qoder][qoder] | every event | every event except `SessionStart` |
+| [Copilot][copilot] | none | none |
+
+When several hooks answer, the `user_message` is the first non-empty one, from
+a gatekeeper, then a mutator, then an observer. A `stop` from any mutator or
+gatekeeper counts. Its `stop_reason` is the first non-empty one of a hook that
+stopped, else that hook's `reason`. An observer's `stop` is ignored with a
+warning. A `PreToolUse` `stop` on Codex is dropped with a launcher warning, and
+the call runs.
+
+A client can accept a field and a non-interactive run can still hide it. On
+2026-12-03, Claude Code 2.1.335 showed a `PreToolUse` `user_message` in
+`stream-json` output as `PreToolUse:Bash says: <message>`. A `Stop` `stop: true`
+ended its `-p` run with `stop_hook_prevented`, and the `stop_reason` text did
+not appear there.
+
+`codex exec` 0.173.0 wrote the `PreToolUse` `systemMessage`
+but did not print it, in text or `--json` output. It reported the hook as
+completed. A `Stop` `stop: true` on Codex 0.173.0 ended the run, reported as
+`Stop Stopped`.
+
+Qoder and Copilot were not run: Qoder had no login, and Copilot
+is not installed on the test host. The Qoder column follows its CLI and SDK
+documentation.
 
 `{}` and `{"decision": "allow"}` are not the same answer. `{}` has no opinion,
 and the client's own approval flow runs as usual. An explicit `allow` approves
@@ -410,7 +443,8 @@ the test host.
 
 [Codex][codex] takes no `context` at `Stop`. It fails a `Stop` hook whose answer
 has any `hookSpecificOutput` member, and its context field lives under that
-member. Grim writes none there and drops the `context` with a warning.
+member. Grim writes none there and drops the `context` with a warning. A
+`stop: true` answer still stops the run.
 
 ## Global-only clients {#global-only}
 

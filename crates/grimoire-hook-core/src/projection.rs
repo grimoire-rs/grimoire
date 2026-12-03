@@ -136,6 +136,13 @@ pub struct ProjectionRow {
     /// rewrites the tool input, and a rewrite writes the row's `allow` token.
     /// Codex honours an `allow` only alongside `updatedInput`.
     pub allow_requires_mutation: bool,
+    /// Where a message aimed at the user goes; `None` ⇒ dropped with a warning.
+    pub user_message: Option<&'static str>,
+    /// Path that receives JSON `false` to stop the run; `None` ⇒ dropped with
+    /// a warning.
+    pub stop: Option<&'static str>,
+    /// Where the reason for a stop goes; `None` ⇒ dropped with a warning.
+    pub stop_reason: Option<&'static str>,
 }
 
 impl ProjectionRow {
@@ -152,6 +159,9 @@ impl ProjectionRow {
         verdict_tokens: &[],
         event_echo: None,
         allow_requires_mutation: false,
+        user_message: None,
+        stop: None,
+        stop_reason: None,
     };
 }
 
@@ -191,6 +201,9 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             ask: Some("ask"),
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
         ..BASE
     },
     ProjectionRow {
@@ -206,6 +219,9 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             ask: None,
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
         ..BASE
     },
     ProjectionRow {
@@ -214,6 +230,9 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         context: Some("hookSpecificOutput.additionalContext"),
         forbidden: &["decision", "updatedInput"],
         event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
         ..BASE
     },
     ProjectionRow {
@@ -232,6 +251,10 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             ask: None,
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        context: Some("hookSpecificOutput.additionalContext"),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
         ..BASE
     },
     ProjectionRow {
@@ -259,6 +282,7 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         ],
         event_echo: Some(EVENT_ECHO_FIELD),
         allow_requires_mutation: true,
+        user_message: Some("systemMessage"),
         ..BASE
     },
     ProjectionRow {
@@ -276,6 +300,9 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             ask: None,
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
         ..BASE
     },
     ProjectionRow {
@@ -284,6 +311,9 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         context: Some("hookSpecificOutput.additionalContext"),
         forbidden: &["decision", "updatedInput"],
         event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
         ..BASE
     },
     ProjectionRow {
@@ -301,6 +331,9 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             deny: Some("block"),
             ask: None,
         }],
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
         ..BASE
     },
     ProjectionRow {
@@ -376,6 +409,9 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             ask: Some("ask"),
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
         ..BASE
     },
     ProjectionRow {
@@ -384,6 +420,9 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         context: Some("hookSpecificOutput.additionalContext"),
         forbidden: &["updatedInput"],
         event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
         ..BASE
     },
     ProjectionRow {
@@ -392,6 +431,7 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         context: Some("hookSpecificOutput.additionalContext"),
         forbidden: &["decision", "updatedInput"],
         event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
         ..BASE
     },
     ProjectionRow {
@@ -399,6 +439,9 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         event: CanonicalEvent::Stop,
         forbidden: &["updatedInput"],
         event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
         ..BASE
     },
 ];

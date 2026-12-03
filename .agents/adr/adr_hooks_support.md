@@ -1307,7 +1307,7 @@ passthrough for one declared vendor.
 ```json
 { "decision": "allow" | "deny" | "ask" | "none",
   "reason": "…", "context": "…", "user_message": "…",
-  "stop": false,
+  "stop": false, "stop_reason": "…",
   "updated_input": { "…": "mutator tier only, PreToolUse only" } }
 ```
 
@@ -1345,6 +1345,28 @@ summarizer pass had wrongly doubted the PostToolUse/Stop top-level shape
 | copilot · PostToolUse | ⊘ | `additionalContext` | ⊘ (`modifiedResult` is a result rewrite — native-only) | `updatedInput` |
 | copilot · SessionStart | ⊘ | flat `additionalContext` — **live-probed 2026-09-28**; the nested `hookSpecificOutput.additionalContext` form is ignored. Only `observer` fires at `SessionStart`, and since #422 an observer's context is written in this flat form, so the row has a delivery path. Not re-run live after #422: Copilot is not installed on the test host (owner step) | ⊘ | `decision` |
 | copilot · Stop | `decision: "block"\|"allow"` + `reason` (**runaway guard: 8 consecutive blocks and the CLI forces the turn to end**) | ⊘ | ⊘ | `updatedInput` |
+
+**C-004 amendment (2026-12-03, #425): user-message and stop columns.** Each
+row gains a `user_message` path, a `stop` path and a `stop_reason` path, empty
+where the client has no field. Claude and Qoder carry `systemMessage` at all
+four events; Claude carries `continue` and `stopReason` at all four, Qoder at
+`PreToolUse`, `PostToolUse` and `Stop`. Codex carries `systemMessage` at all
+four, and `continue` and `stopReason` at `SessionStart`, `PostToolUse` and
+`Stop` (its `PreToolUse` rejects them, so a stop there is dropped with a
+warning). Copilot carries none. Claude `Stop` also carries `context` at
+`hookSpecificOutput.additionalContext`, with the `hookEventName` echo. A stop
+writes `continue: false` and the reason at `stopReason`. Composition: the
+`user_message` is the first non-empty one from gatekeepers, then mutators, then
+observers (the base already delivered a mutator's message, and dropping it has
+no mechanical reason); `stop` is any mutator or gatekeeper stop; the
+`stop_reason` is the first non-empty one of a stopping hook, else its `reason`.
+A set member with no column keeps its warning, and `hook_tier_support` is
+unchanged, since a new column degrades no tier. Live, 2026-12-03: Claude 2.1.335
+shows a `PreToolUse` `user_message` (`PreToolUse:Bash says: …`) and a `Stop`
+`stop:true` ends the run (`stop_hook_prevented`), with no `stop_reason` text in
+`-p`. Codex 0.173.0 wrote the `PreToolUse` `systemMessage` but `codex exec` does
+not print it, dropped a `PreToolUse` stop with the launcher warning, and ended
+the run on a `Stop` stop (`Stop Stopped`). Qoder and Copilot not run.
 
 Two registration-level rules follow from the table. Grim registers **PascalCase**
 event names on Copilot, because Copilot's stdin payload shape *differs by the
@@ -1855,6 +1877,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#425) | **C-004 amendment: user-message and stop columns.** `systemMessage` carries a user message on Claude, Codex and Qoder at all four events; `continue` and `stopReason` carry a stop on Claude (all four), Codex (not `PreToolUse`) and Qoder (not `SessionStart`); Copilot carries none. Composition: the user message is the first non-empty from gatekeepers, mutators, observers. Claude 2.1.335 and Codex 0.173.0 live-run 2026-12-03; Qoder and Copilot not run. |
 | 2026-12-03 | Hook parity loop (#422) | **D4 amendment: an observer may add context and a user message**, never a verdict, rewrite or stop; contexts join with `\n` in run order. Risk row 12 and the Copilot `SessionStart` row follow (the flat `additionalContext` now has a delivery path). Claude 2.1.335 and Codex 0.173.0 live-verified 2026-12-03; Qoder (no login) and Copilot (not installed) not run. |
 | 2026-12-03 | Hook parity loop (#426) | **C-002 amendment: seven optional envelope members** (`tool_result`, `tool_call_id`, `transcript_path`, `permission_mode`, `last_assistant_message`, `stop_hook_active`, `session_source`) after `raw`, `null` when the client sent nothing, `schema` stays 1. Claude 2.1.335 `PostToolUse` fill live-verified 2026-12-03; other clients' cells documented, not verified. |
 | 2026-12-03 | Hook parity loop (#419) | **D7a note: read-only access to Codex's hook trust record.** `grim status` and `grim hook list` read `[hooks.state."<key>"] trusted_hash` from the user `config.toml` and report an approved Codex hook as armed instead of `client-trust-pending`. Grim still never writes the record. Record format source-read at Codex 0.172.0 and 0.173.0 and confirmed against a running 0.172.0 (`research_hook_parity_loop_r419.md`); no live `/hooks` approval was run (an owner step). |

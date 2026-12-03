@@ -79,6 +79,19 @@ saw it used, starts to have it used after the next `grim install`. Check what
 your observers print. The first-party `tool-call-logger` prints `{}` and does
 not change. Downgrading to 0.17.0 brings the old behaviour back.
 
+### A hook's message and stop request reach the client {#hooks-message-stop}
+
+A hook can return `user_message` and `stop`. Grim 0.17.0 dropped both with a
+warning. Later versions write `user_message` as `systemMessage`. A `stop` from a
+gatekeeper or a mutator ends the client's run, and `stop_reason` is its text.
+The client must have a field for the answer, as the [response
+members](./hooks.md#handler-response) list.
+
+A hook that already returned these members takes effect after the next
+`grim install`, which rewrites the launcher. Check that none of them stops a run
+you did not mean to stop. An observer's `stop` stays ignored, with a warning.
+Downgrading to 0.17.0 brings the drop back.
+
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 
 After 0.17.0, a `grim publish` run with at least one `pin = true` entry plans

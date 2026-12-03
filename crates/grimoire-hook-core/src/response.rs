@@ -87,6 +87,8 @@ pub struct CanonicalResponse {
     pub user_message: Option<String>,
     /// Whether the agent's turn should stop.
     pub stop: bool,
+    /// Why the turn stops; read when `stop` is set.
+    pub stop_reason: Option<String>,
     /// The rewritten tool input — `mutator` tier only, `PreToolUse` only.
     ///
     /// **S-016:** where the client's response shape supports it, a rewrite
@@ -136,7 +138,12 @@ impl TryFrom<serde_json::Value> for CanonicalResponse {
             Some(Value::String(s)) => Ok(Some(s)),
             Some(_) => Err(BadMember(key)),
         };
-        let (reason, context, user_message) = (text("reason")?, text("context")?, text("user_message")?);
+        let (reason, context, user_message, stop_reason) = (
+            text("reason")?,
+            text("context")?,
+            text("user_message")?,
+            text("stop_reason")?,
+        );
         let decision = match members.remove("decision") {
             None => Decision::None,
             Some(Value::String(s)) => match s.as_str() {
@@ -158,6 +165,7 @@ impl TryFrom<serde_json::Value> for CanonicalResponse {
                 Some(Value::Bool(b)) => b,
                 Some(_) => return Err(BadMember("stop")),
             },
+            stop_reason,
             updated_input: members.remove("updated_input").filter(|v| !v.is_null()),
         })
     }
@@ -195,6 +203,23 @@ mod tests {
         ] {
             assert!(read(json).is_err(), "{json}");
         }
+    }
+
+    #[test]
+    fn response_reads_every_member_and_ignores_unknown() {
+        let response = read(
+            r#"{"decision":"ask","reason":"r","context":"c","user_message":"u","stop":true,
+                "stop_reason":"why","updated_input":{"a":1},"added_later":1}"#,
+        )
+        .unwrap();
+        assert_eq!(response.decision, Decision::Ask);
+        assert_eq!(response.reason.as_deref(), Some("r"));
+        assert_eq!(response.context.as_deref(), Some("c"));
+        assert_eq!(response.user_message.as_deref(), Some("u"));
+        assert!(response.stop);
+        assert_eq!(response.stop_reason.as_deref(), Some("why"));
+        assert_eq!(response.updated_input, Some(serde_json::json!({"a":1})));
+        assert!(read(r#"{"stop_reason":3}"#).is_err());
     }
 
     #[test]
