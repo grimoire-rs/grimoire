@@ -309,10 +309,15 @@ def test_global_cline_refuses_a_member_cline_changed_while_grim_waited(
     # grim is waiting once it stages a lock attempt beside the held lock.
     staging = settings.name + ".lock.tmp."
     deadline = time.monotonic() + 8
-    while time.monotonic() < deadline and not any(
-        p.name.startswith(staging) for p in settings.parent.iterdir()
-    ):
-        pass
+    staged = False
+    while time.monotonic() < deadline:
+        if any(p.name.startswith(staging) for p in settings.parent.iterdir()):
+            staged = True
+            break
+        # Staging lives well under a millisecond of each 25 ms attempt, so
+        # the poll has to be dense to see one within the deadline.
+        time.sleep(0.001)
+    assert staged, f"timed out after 8 s: grim never staged a lock attempt ({staging}*)"
     cline_member = {"type": "stdio", "command": "cline-wrote-this"}
     settings.write_text(json.dumps({"mcpServers": {"grim-mcp": cline_member}}, indent=2), encoding="utf-8", newline="\n")
     # Release in one rename: grim's rename takes the lock as soon as it is
