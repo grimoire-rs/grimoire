@@ -8,6 +8,7 @@ Run:
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -337,6 +338,156 @@ class TestPreCommitVerification:
         """build_deny_reason handles empty tool list gracefully."""
         reason = pre_commit_verification.build_deny_reason([], "/tmp/.state")
         assert "none detected" in reason
+
+
+class TestCommitGateExemptions:
+    """Issue 296: an `.agents/`-only commit and a `--no-verify` commit on a
+    `hex/` branch skip the verify stamp; every doubt keeps the gate on."""
+
+    @staticmethod
+    def _git(repo: Path, *args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(repo), *args], check=True, capture_output=True, encoding="utf-8"
+        )
+
+    @pytest.fixture
+    def repo(self, tmp_path: Path) -> Path:
+        r = tmp_path / "repo"
+        (r / "src").mkdir(parents=True)
+        (r / ".agents").mkdir()
+        (r / "src" / "a.txt").write_text("a\n")
+        (r / ".agents" / "n.md").write_text("n\n")
+        self._git(r, "init", "-q", "-b", "main")
+        self._git(r, "config", "user.email", "t@example.com")
+        self._git(r, "config", "user.name", "t")
+        self._git(r, "add", ".")
+        self._git(r, "commit", "-q", "--no-verify", "-m", "chore: init")
+        return r
+
+    def _run(self, module, repo: Path, command: str, monkeypatch, capsys) -> tuple[bool, str]:
+        """Run a hook main(); return (denied, stderr)."""
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+        monkeypatch.setattr(sys, "stdin", StringIO(payload))
+        monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(repo))
+        with pytest.raises(SystemExit):
+            module.main()
+        cap = capsys.readouterr()
+        return "deny" in cap.out, cap.err
+
+    def _gate(self, repo, command, monkeypatch, capsys):
+        return self._run(pre_commit_verification, repo, command, monkeypatch, capsys)
+
+    def _stage_agents(self, repo: Path) -> None:
+        (repo / ".agents" / "n.md").write_text("changed\n")
+        self._git(repo, "add", ".agents/n.md")
+
+    def test_agents_only_staged_set_passes(self, repo, monkeypatch, capsys) -> None:
+        self._stage_agents(repo)
+        denied, err = self._gate(repo, 'git commit -s -m "chore: notes"', monkeypatch, capsys)
+        assert not denied
+        assert ".agents" in err
+
+    def test_mixed_staged_set_is_blocked(self, repo, monkeypatch, capsys) -> None:
+        (repo / ".agents" / "n.md").write_text("changed\n")
+        (repo / "src" / "a.txt").write_text("changed\n")
+        self._git(repo, "add", ".")
+        denied, _ = self._gate(repo, 'git commit -m "chore: x"', monkeypatch, capsys)
+        assert denied
+
+    def test_all_flag_with_tracked_change_outside_agents_is_blocked(
+        self, repo, monkeypatch, capsys
+    ) -> None:
+        self._stage_agents(repo)
+        (repo / "src" / "a.txt").write_text("dirty\n")
+        denied, _ = self._gate(repo, 'git commit -a -m "chore: x"', monkeypatch, capsys)
+        assert denied
+
+    def test_pathspec_outside_agents_is_blocked(self, repo, monkeypatch, capsys) -> None:
+        self._stage_agents(repo)
+        (repo / "src" / "a.txt").write_text("dirty\n")
+        denied, _ = self._gate(
+            repo, 'git commit -m "chore: x" src/a.txt', monkeypatch, capsys
+        )
+        assert denied
+
+    def test_amend_only_include_are_blocked(self, repo, monkeypatch, capsys) -> None:
+        self._stage_agents(repo)
+        for flags in ("--amend", "--only", "--include", "-i"):
+            denied, _ = self._gate(
+                repo, f'git commit {flags} -m "chore: x"', monkeypatch, capsys
+            )
+            assert denied, flags
+
+    def test_chained_staging_is_blocked(self, repo, monkeypatch, capsys) -> None:
+        self._stage_agents(repo)
+        (repo / "src" / "a.txt").write_text("dirty\n")
+        denied, _ = self._gate(
+            repo, 'git add src/a.txt && git commit -m "chore: x"', monkeypatch, capsys
+        )
+        assert denied
+
+    def test_empty_staged_set_is_blocked(self, repo, monkeypatch, capsys) -> None:
+        denied, _ = self._gate(repo, 'git commit -m "chore: x"', monkeypatch, capsys)
+        assert denied
+
+    def test_rename_out_of_agents_is_blocked(self, repo, monkeypatch, capsys) -> None:
+        self._git(repo, "mv", ".agents/n.md", "src/n.md")
+        denied, _ = self._gate(repo, 'git commit -m "chore: x"', monkeypatch, capsys)
+        assert denied
+
+    def test_git_error_is_blocked(self, tmp_path, monkeypatch, capsys) -> None:
+        not_repo = tmp_path / "plain"
+        not_repo.mkdir()
+        denied, _ = self._gate(not_repo, 'git commit -m "chore: x"', monkeypatch, capsys)
+        assert denied
+
+    def test_no_verify_on_hex_branch_passes(self, repo, monkeypatch, capsys) -> None:
+        self._git(repo, "switch", "-q", "-c", "hex/x")
+        for cmd in ('git commit --no-verify -m "feat: x"', 'git commit -n -m "feat: x"'):
+            denied, err = self._gate(repo, cmd, monkeypatch, capsys)
+            assert not denied, cmd
+            assert "--no-verify" in err
+
+    def test_no_verify_on_other_branch_is_blocked(self, repo, monkeypatch, capsys) -> None:
+        self._git(repo, "switch", "-q", "-c", "feat/x")
+        denied, _ = self._gate(
+            repo, 'git commit --no-verify -m "feat: x"', monkeypatch, capsys
+        )
+        assert denied
+
+    def test_no_verify_on_detached_head_is_blocked(self, repo, monkeypatch, capsys) -> None:
+        self._git(repo, "switch", "-q", "--detach")
+        denied, _ = self._gate(
+            repo, 'git commit --no-verify -m "feat: x"', monkeypatch, capsys
+        )
+        assert denied
+
+    def test_hex_branch_without_no_verify_is_blocked(self, repo, monkeypatch, capsys) -> None:
+        self._git(repo, "switch", "-q", "-c", "hex/x")
+        denied, _ = self._gate(repo, 'git commit -m "feat: x"', monkeypatch, capsys)
+        assert denied
+
+    def test_branch_switch_in_same_command_is_blocked(self, repo, monkeypatch, capsys) -> None:
+        self._git(repo, "switch", "-q", "-c", "hex/x")
+        denied, _ = self._gate(
+            repo,
+            'git switch main && git commit --no-verify -m "feat: x"',
+            monkeypatch,
+            capsys,
+        )
+        assert denied
+
+    def test_conventional_commit_check_still_fires_under_each_exemption(
+        self, repo, monkeypatch, capsys
+    ) -> None:
+        self._stage_agents(repo)
+        bad = 'git commit -m "not conventional"'
+        assert not self._gate(repo, bad, monkeypatch, capsys)[0]  # stamp gate exempt
+        assert self._run(conventional_commit_validator, repo, bad, monkeypatch, capsys)[0]
+        self._git(repo, "switch", "-q", "-c", "hex/x")
+        bad = 'git commit --no-verify -m "not conventional"'
+        assert not self._gate(repo, bad, monkeypatch, capsys)[0]
+        assert self._run(conventional_commit_validator, repo, bad, monkeypatch, capsys)[0]
 
 
 class TestResolveCommitProjectDir:
