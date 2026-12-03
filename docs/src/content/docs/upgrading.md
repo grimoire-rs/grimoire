@@ -141,6 +141,19 @@ degraded. Codex has no field for a rewritten tool result, so a `PostToolUse`
 mutator is declined there. Hooks that rewrite only a tool's input are not
 affected.
 
+### A mutator on a shell command registers {#hooks-shell-mutator}
+
+A `mutator` hook whose matcher selects `Bash`, or matches every tool, used to
+decline on every client. After 0.17.0 it registers on Claude Code, Codex and
+Copilot, and its `updated_input` rewrites the shell command the client runs.
+Qoder still declines it. A hook that declined all along starts to arm on the
+next `grim install`.
+
+A newly armed mutator with a longer `timeout` lengthens the registered element
+it shares with other hooks on the same matcher. On Codex that element is a new
+command, so Codex asks you to approve it again. A 0.17.0 grim still declines
+such a hook, so after a downgrade it reads `not-registered`.
+
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 
 After 0.17.0, a `grim publish` run with at least one `pin = true` entry plans

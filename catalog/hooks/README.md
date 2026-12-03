@@ -20,12 +20,11 @@ That example's own check is a substring match that trivial rewording
 evades. Neither is in the `grim-essentials` bundle: an example should be
 installed on purpose.
 
-**No `mutator` example ships here, deliberately.** Mutator is the
-highest-risk tier — a rewrite the model never asked for — and the example a
-reader would most want (rewriting a shell command) is exactly the one grim
-refuses per client, because a tool whose input is a shell-command string is
-`Declined` for mutators. A first-party example is the thing readers copy;
-this one would teach the pattern grim declines to honour.
+**No `mutator` example ships here.** A mutator rewrites a tool call or its
+result, and a rewrite of a shell command works on Claude Code, Codex and
+Copilot. Qoder has no input rewrite field, so a mutator is declined there. The
+`tier` and `updated_input` rules are in the hook spec of the `grim-authoring`
+skill.
 
 ## What these show about the format
 

@@ -759,6 +759,8 @@ never affects the exit code.
 - The Claude Code `hookSpecificOutput.updatedToolOutput` is an object, not a string, for a string `updated_result` over a `tool_response` that is an object with a string `stdout`. That object is the client's own, with `stdout` replaced.
 - A hook `matcher` that is a glob (`*` or `?` other than the whole-string `*`) registers after 0.17.0, as an anchored regular expression in the client's matcher field. Before, grim declined it on every client. Exact names, `A|B` alternations and match-all register as before. See [Glob matchers](./hooks.md#handler-matchers).
 - After 0.17.0, `grim build` refuses a hook `matcher` with an empty `|` branch, such as `a||b`, with exit code 65. Before, it built.
+- A `mutator` hook registers on shell-command tools such as `Bash`, and on a match-all matcher, on Claude Code, Codex and Copilot. Before, grim declined it there. Qoder still declines a `mutator`. No Hook cell in the [clients matrix](./clients.md) moved because of it. See [Rewrite a shell command](./hooks.md#handler-shell-rewrite).
+- A newly armed `mutator` with a longer `timeout` lengthens the `timeout` of a registered element it shares with another hook on the same matcher. On Codex that element is a new command, so Codex asks for approval again.
 
 ## The compatibility promise {#promise}
 

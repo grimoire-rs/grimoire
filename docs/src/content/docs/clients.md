@@ -257,9 +257,11 @@ A `mutator` at `PostToolUse` rewrites the tool result through `modifiedResult`.
 That form follows Copilot's documentation and was not run, because Copilot is
 not installed on the test host (2026-12-03).
 
-Two things decline. A `gatekeeper` hook at `PostToolUse` declines, because
-there is no verdict channel there. So does a `mutator` hook aimed at a
-shell-command tool (ADR decision K).
+A `gatekeeper` hook at `PostToolUse` declines, because there is no verdict
+channel there. A `mutator` on Copilot's shell tool registers. Copilot's
+transcript then shows the original command while the rewritten one runs, as
+observed on Copilot CLI 1.0.88 on 2026-08-17. That form was not run again on
+2026-12-03, because Copilot is not installed on the test host.
 
 GitHub's **cloud agent** hook mechanism is a different, deliberate
 exclusion. It reads `.github/hooks/*.json` from the pushed branch it was

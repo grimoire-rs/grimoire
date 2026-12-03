@@ -487,8 +487,9 @@ only, and every other client reports `not-armed` with cause
 `platform-unsupported`.
 
 Copilot's hooks cover `PreToolUse`, `PostToolUse` and `SessionStart` only.
-A `gatekeeper` at `PostToolUse` is declined there (no verdict channel), and
-so is a `mutator` aimed at Copilot's shell tool. An input rewrite uses
+A `gatekeeper` at `PostToolUse` is declined there (no verdict channel). A
+`mutator` on its shell tool registers, and Copilot's transcript still shows the
+original command while the rewritten one runs. An input rewrite uses
 `hookSpecificOutput.updatedInput`, and a `PostToolUse` result rewrite uses
 `modifiedResult`. GitHub's Copilot **cloud agent** is
 deliberately excluded: it reads `.github/hooks/*.json` from the pushed

@@ -107,8 +107,7 @@ pub enum HookTier {
     /// that admits a verdict ([`CanonicalEvent::admits_verdict`]).
     Gatekeeper,
     /// May rewrite the tool input at `PreToolUse` or the tool result at
-    /// `PostToolUse`. `Declined` per client for tools whose input is a
-    /// shell-command string.
+    /// `PostToolUse`.
     Mutator,
 }
 

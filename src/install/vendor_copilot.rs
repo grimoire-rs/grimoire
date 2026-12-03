@@ -280,10 +280,7 @@ impl Vendor for CopilotVendor {
     ///    `mutation` column of this client's `PreToolUse` row in
     ///    [`RESPONSE_PROJECTION`](crate::oci::hook::RESPONSE_PROJECTION) — read it
     ///    there, never restated here: C-021 keeps one instance of that table, and
-    ///    a name copied into prose goes stale silently. **Also refused per tool,
-    ///    not per event:** ADR decision K declines `mutator` for a matcher that
-    ///    could select `Bash`, enforced in `Vendor::hook_registration`.
-    ///    **Accepted, disclosed residual:** with the
+    ///    a name copied into prose goes stale silently. **Accepted, disclosed residual:** with the
     ///    mutation applied, Copilot's own transcript still displays the
     ///    *original* command while executing the rewritten one — a real observed
     ///    vendor behaviour, and precisely what mutator control 5 (S-016) exists

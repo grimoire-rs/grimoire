@@ -627,7 +627,7 @@ impl ClientTarget {
 /// A matrix cell is a **documentation** question, so it must not depend on a
 /// resolved `$GRIM_HOME` — this stands in for one. It is safe because the whole
 /// refusal order of [`Vendor::hook_registration`] (surface → surface shape →
-/// event → tier → decision K → matcher) is launcher-blind: the launcher reaches
+/// event → tier → matcher) is launcher-blind: the launcher reaches
 /// the command *string* and nothing else, in the `Ok` arm every refusal returns
 /// before. The test below pins that by computing the cell with two different
 /// launcher paths and asserting the answers are equal; if a future refusal ever
@@ -639,27 +639,10 @@ const HOOK_CELL_PROBE_LAUNCHER: &str = "/grim-home/hooks/grim-hook";
 /// The matcher forms [`hook_matrix_cell`] probes each `(event, tier)` pair
 /// with — a closed set, and a pair counts as armed when **any** entry arms it.
 ///
-/// Two entries, because the set exists to separate a **matcher-specific**
-/// refusal from a **client-wide** one, and one entry alone cannot:
-///
-/// - `Some("Read")` — one exact, translatable, non-shell-command tool name.
-///   Deliberately absent from [`SHELL_COMMAND_TOOLS`](super::vendor) for every
-///   client and `MatcherForm::ExactOrAlternation`, the identity translation into
-///   all three v1 dialects, so it exercises the arming path.
-/// - `None` — match-all, the most common authored form. Decision K's predicate
-///   is conservative, so a match-all `mutator` *could* select a shell-command
-///   tool and is refused
-///   ([`HookDecline::MutatorOnShellCommandTool`](super::vendor::HookDecline::MutatorOnShellCommandTool)).
-///
-/// **Any-arms, not all-arms, and that is the whole point of two entries.**
-/// Decision K refuses a `(tool, matcher)`, never a client — so a client whose
-/// `mutator` arms for `Read` and declines for `*` *has* the tier, and the
-/// refusal the author actually hits is reported per hook through the `Declined`
-/// path (S-013), which is where a per-matcher fact belongs. Requiring every
-/// probe to arm would let Decision K alone drag claude and codex to `◐` and
-/// make the column say "partial hook support" about a per-matcher security
-/// refusal. A decline that holds for **both** probes is matcher-independent —
-/// a projection-table gap — and that is what degrades the cell.
+/// `Some("Read")` is one exact, translatable tool name and `None` is
+/// match-all. Any-arms keeps a per-matcher refusal from degrading the cell:
+/// only a decline that holds for both probes is matcher-independent, a
+/// projection-table gap.
 #[cfg(test)]
 const HOOK_CELL_PROBE_MATCHERS: [Option<&str>; 2] = [Some("Read"), None];
 
@@ -675,13 +658,9 @@ const HOOK_CELL_PROBE_MATCHERS: [Option<&str>; 2] = [Some("Read"), None];
 ///
 /// This is the whole reason the helper is not a one-line delegation.
 /// [`Vendor::hook_tier_support`] is tool- and matcher-blind, so
-/// `hook_tier_support(Mutator, PreToolUse)` answers `Native` on claude, codex
-/// and copilot **while the registration for a shell-command matcher declines**
-/// (ADR decision K, per `(tool, matcher)`). Both answers are correct at their
-/// own granularity, and a cell filled from the capability question alone would
-/// show a mutator as available where nothing is registered — the S-013
-/// silent-guardrail report this contract exists to prevent. Arming is
-/// [`Vendor::hook_registration`]'s answer, and it already consults
+/// `hook_tier_support` is the capability question at one event, and a cell
+/// filled from it alone would miss a per-matcher or per-surface refusal.
+/// Arming is [`Vendor::hook_registration`]'s answer, and it already consults
 /// `hook_tier_support` inside its own refusal order
 /// ([`TierUnsupported`](super::vendor::HookDecline::TierUnsupported)), so every
 /// projection-table gap still reaches the cell — through one authority instead
@@ -2164,39 +2143,42 @@ mod tests {
         }
     }
 
+    /// A mutator registers on `Bash` and match-all on the three clients that
+    /// host one, and declines on Qoder, whose row has no mutation channel.
     #[test]
-    fn hook_matrix_cell_is_not_hook_tier_support() {
-        // S-013's silent guardrail, as an executable statement: for a mutator at
-        // `PreToolUse` with a match-all matcher, the capability question answers
-        // `Native` on claude and copilot while the REGISTRATION declines
-        // (decision K — a match-all mutator could select a shell-command tool).
-        // A cell filled from tier support alone would publish a mutator as
-        // available where nothing is registered.
+    fn a_mutator_registers_on_a_shell_tool_where_the_client_hosts_one() {
         let (root, _tmp) = probe_root();
-        for client in [ClientTarget::Claude, ClientTarget::Copilot] {
-            let vendor = client.vendor();
-            assert_eq!(
-                vendor.hook_tier_support(HookTier::Mutator, CanonicalEvent::PreToolUse),
-                KindSupport::Native,
-                "the capability question, {client:?}"
-            );
+        for client in [ClientTarget::Claude, ClientTarget::Codex, ClientTarget::Copilot] {
+            for matcher in [Some("Bash"), None] {
+                assert!(
+                    hook_cell_probe_arms(
+                        client.vendor(),
+                        CanonicalEvent::PreToolUse,
+                        HookTier::Mutator,
+                        matcher,
+                        &root
+                    ),
+                    "{client:?} {matcher:?}"
+                );
+            }
+        }
+        for matcher in [Some("Bash"), None] {
             assert!(
-                !hook_cell_probe_arms(vendor, CanonicalEvent::PreToolUse, HookTier::Mutator, None, &root),
-                "but the match-all registration declines, {client:?}"
-            );
-            // And the any-arms quantifier is what keeps that per-matcher refusal
-            // from moving the cell: the same tier arms for an exact, non-shell
-            // tool name.
-            assert!(
-                hook_cell_probe_arms(
-                    vendor,
+                !hook_cell_probe_arms(
+                    ClientTarget::Qoder.vendor(),
                     CanonicalEvent::PreToolUse,
                     HookTier::Mutator,
-                    Some("Read"),
+                    matcher,
                     &root
                 ),
-                "an exact non-shell matcher arms the same tier, {client:?}"
+                "qoder {matcher:?}"
             );
         }
+        assert_eq!(
+            ClientTarget::Qoder
+                .vendor()
+                .hook_tier_support(HookTier::Mutator, CanonicalEvent::PreToolUse),
+            KindSupport::Declined
+        );
     }
 }
