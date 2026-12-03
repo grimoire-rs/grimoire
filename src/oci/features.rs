@@ -15,9 +15,11 @@ use super::text::{escape_controls, registry_text};
 /// Manifest annotation listing the features a reader must understand.
 pub const REQUIRES_FEATURES_ANNOTATION: &str = "com.grimoire.requires-features";
 /// Features this grim understands. Membership is a two-way door; the key is not.
-pub const KNOWN_FEATURES: &[&str] = &["dependencies", "mods"];
+pub const KNOWN_FEATURES: &[&str] = &["dependencies", "mods", MOD_CLAUDE_MANIFEST_FEATURE];
 /// Feature token a manifest carries when a bundle member or `requires` edge names a mod.
 pub const MODS_FEATURE: &str = "mods";
+/// Feature token a mod carries when its `mod.toml` sets `[claude] manifest`.
+pub const MOD_CLAUDE_MANIFEST_FEATURE: &str = "mod-claude-manifest";
 /// Longest accepted annotation value.
 pub const MAX_FEATURES_ANNOTATION_BYTES: usize = 1024;
 /// Most feature names an annotation may list.
@@ -188,8 +190,26 @@ pub fn stamp_mods_feature(
     edges: &[super::bundle::BundleMember],
 ) {
     if edges.iter().any(|m| m.kind == super::ArtifactKind::Mod) {
-        annotations.insert(REQUIRES_FEATURES_ANNOTATION.to_string(), MODS_FEATURE.to_string());
+        add_feature(annotations, MODS_FEATURE);
     }
+}
+
+/// Merge `feature` into the annotation's comma list, sorted and de-duplicated.
+pub fn add_feature(annotations: &mut std::collections::BTreeMap<String, String>, feature: &str) {
+    let mut names: Vec<String> = annotations
+        .get(REQUIRES_FEATURES_ANNOTATION)
+        .map(|v| {
+            v.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    names.push(feature.to_string());
+    names.sort();
+    names.dedup();
+    annotations.insert(REQUIRES_FEATURES_ANNOTATION.to_string(), names.join(","));
 }
 
 /// `[a-z0-9]+(-[a-z0-9]+)*`.
@@ -240,6 +260,25 @@ mod tests {
             Some("mods")
         );
         assert!(check(Some("mods")).is_ok());
+    }
+
+    #[test]
+    fn the_mods_token_merges_into_an_existing_list() {
+        use crate::oci::{ArtifactKind, bundle::BundleMember};
+        let edge = BundleMember {
+            kind: ArtifactKind::Mod,
+            name: "x".to_string(),
+            id: "ghcr.io/a/x:1".to_string(),
+        };
+        let mut a = std::collections::BTreeMap::from([(
+            REQUIRES_FEATURES_ANNOTATION.to_string(),
+            MOD_CLAUDE_MANIFEST_FEATURE.to_string(),
+        )]);
+        stamp_mods_feature(&mut a, std::slice::from_ref(&edge));
+        stamp_mods_feature(&mut a, std::slice::from_ref(&edge));
+        assert_eq!(a[REQUIRES_FEATURES_ANNOTATION], "mod-claude-manifest,mods");
+        assert!(check(Some("mod-claude-manifest,mods")).is_ok());
+        assert!(check(Some(MOD_CLAUDE_MANIFEST_FEATURE)).is_ok());
     }
 
     #[test]

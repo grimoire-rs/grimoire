@@ -342,6 +342,35 @@ def test_a_plain_skill_with_the_mods_feature_annotation(
         assert _snapshot(project_dir) == before
 
 
+def test_a_manifest_carrying_the_mod_claude_manifest_feature(
+    old, project_dir: Path, unique_repo: str, version
+) -> None:
+    push_manifest(
+        f"{unique_repo}/mcm",
+        "1",
+        [(reg.LAYER_MEDIA_TYPE, tar_of(SKILL))],
+        {"com.grimoire.kind": "skill", FEATURES_KEY: "mod-claude-manifest"},
+    )
+    write_config(project_dir)
+    before = _snapshot(project_dir)
+
+    result = old.run(
+        "add", f"{REGISTRY_HOST}/{unique_repo}/mcm:1", "--name", "x", check=False
+    )
+
+    if version == V15:
+        assert result.returncode == 0, result.stderr
+        assert (project_dir / ".claude" / "skills" / "x" / "SKILL.md").is_file()
+    else:
+        assert result.returncode == 65, result.stderr
+        assert (
+            "requires features this grim does not support (mod-claude-manifest)"
+            in result.stderr
+        )
+        assert "update grim" in result.stderr
+        assert _snapshot(project_dir) == before
+
+
 def test_a_bundle_manifest_carrying_the_mods_feature_itself(
     old, project_dir: Path, unique_repo: str, skill, version
 ) -> None:

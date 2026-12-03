@@ -1,5 +1,26 @@
 {
   "$defs": {
+    "ClaudeTable": {
+      "additionalProperties": false,
+      "description": "The `[claude]` table: a harness table plus the manifest sidecar.",
+      "properties": {
+        "entry": {
+          "description": "The entry file, relative to the harness directory.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "manifest": {
+          "description": "A JSON file at the top of `claude/` whose top-level keys grim copies into the generated plugin manifest.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "HarnessTable": {
       "additionalProperties": false,
       "description": "One harness table. `entry` is optional in the author's file and always\npresent in the packed one.",
@@ -23,7 +44,7 @@
     "claude": {
       "anyOf": [
         {
-          "$ref": "#/$defs/HarnessTable"
+          "$ref": "#/$defs/ClaudeTable"
         },
         {
           "type": "null"

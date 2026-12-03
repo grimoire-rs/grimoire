@@ -855,6 +855,10 @@ pub(crate) struct RenderedPlugin {
     pub omitted: Vec<ExportOmission>,
     /// A staged mod ships `src/types/index.d.ts`, so `plugin.json` names it.
     pub mod_types: bool,
+    /// The staged mod's `[claude] manifest` keys, added to `plugin.json`.
+    pub mod_manifest: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The staged mod's binding, for the README note on a replaced key.
+    pub mod_name: Option<String>,
     /// Two or more mods were admitted and all were left out.
     pub many_mods: bool,
 }
@@ -1057,12 +1061,21 @@ async fn stage_all_inner(
                     (&plugin.name, version, &description),
                     logo_rel.as_deref(),
                     &plugin.profile,
-                    r.mod_types,
+                    (r.mod_types, r.mod_manifest.as_ref()),
                 )
             };
             // C-003: the tree is hashed with every manifest at the base
             // version; the final version is then written into each.
-            manifest(&plugin.version_base)?;
+            let dropped = manifest(&plugin.version_base)?;
+            let mut notes: Vec<String> = r
+                .many_mods
+                .then_some(family::MANY_MODS_NOTE.to_string())
+                .into_iter()
+                .collect();
+            if let Some(mod_name) = &r.mod_name {
+                notes.extend(dropped.iter().map(|k| family::sidecar_dropped_note(mod_name, k)));
+            }
+            let note = (!notes.is_empty()).then(|| notes.join("\n\n"));
             let readme = contained(&root, Path::new("README.md"))?;
             let readme_bytes = family::plugin_readme_noted(
                 &plugin.name,
@@ -1071,7 +1084,7 @@ async fn stage_all_inner(
                 &omitted,
                 logo_rel.as_deref(),
                 readme_text.as_deref(),
-                r.many_mods.then_some(family::MANY_MODS_NOTE),
+                note.as_deref(),
             );
             std::fs::write(&readme, readme_bytes).map_err(|e| io_error(&readme, e))?;
             if let Some(changelog) = &changelog_text {
@@ -1504,6 +1517,8 @@ pub(crate) fn render_members(
     let mut omitted = Vec::new();
     let mut mcp_entries = Vec::new();
     let mut mod_types = false;
+    let mut mod_manifest = None;
+    let mut mod_name = None;
     // A Claude plugin loads one hooks module, so two admitted mods ship none.
     let many_mods = members
         .iter()
@@ -1565,6 +1580,8 @@ pub(crate) fn render_members(
                     }
                 }
                 mod_types = validated.claude_types;
+                mod_manifest = validated.claude_manifest.clone();
+                mod_name = Some(name.to_string());
             }
             _ => {
                 return Err(
@@ -1602,6 +1619,8 @@ pub(crate) fn render_members(
         members: emitted,
         omitted,
         mod_types,
+        mod_manifest,
+        mod_name,
         many_mods,
     }))
 }
@@ -1771,27 +1790,32 @@ pub(crate) fn write_manifest(
     logo: Option<&str>,
     profile: &PluginProfile,
 ) -> Result<(), ExportError> {
-    write_manifest_typed(root, pair, text, logo, profile, false)
+    write_manifest_typed(root, pair, text, logo, profile, (false, None)).map(drop)
 }
 
-/// [`write_manifest`] with the Claude `types` key set when `types`.
+/// [`write_manifest`] with the Claude `types` key set when `types` and a
+/// staged mod's manifest keys added. Returns the mod keys the export's own
+/// value replaced. Cursor's second manifest never carries mod keys.
 pub(crate) fn write_manifest_typed(
     root: &Path,
     (client, family): (ClientTarget, Family),
     (name, version, description): (&str, &str, &str),
     logo: Option<&str>,
     profile: &PluginProfile,
-    types: bool,
-) -> Result<(), ExportError> {
+    (types, mod_manifest): (bool, Option<&serde_json::Map<String, serde_json::Value>>),
+) -> Result<Vec<String>, ExportError> {
     let mut profile = family::manifest_profile(client, profile);
     // Only Claude's plugin.json defines the directory-listing links.
     if client != ClientTarget::Claude {
         profile.documentation = None;
         profile.support = None;
     }
-    let bytes = match family {
-        Family::Claude => family::claude_plugin_json_typed(name, version, description, &profile, types),
-        Family::AgentPlugins => family::agent_plugins_plugin_json(name, version, description, logo, &profile),
+    let (bytes, dropped) = match family {
+        Family::Claude => family::claude_plugin_json_with(name, version, description, &profile, types, mod_manifest),
+        Family::AgentPlugins => (
+            family::agent_plugins_plugin_json(name, version, description, logo, &profile),
+            Vec::new(),
+        ),
     };
     write_staged(root, family::manifest_rel(client), &bytes)?;
     if client == ClientTarget::Cursor {
@@ -1801,7 +1825,7 @@ pub(crate) fn write_manifest_typed(
             &family::claude_plugin_json_typed(name, version, description, &profile, types),
         )?;
     }
-    Ok(())
+    Ok(dropped)
 }
 
 /// Cursor's own plugin manifest path (C-006).

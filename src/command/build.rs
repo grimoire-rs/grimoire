@@ -299,6 +299,7 @@ fn pack_mod(
     let mut clients = Vec::new();
     let tar = super::grim(crate::skill::skill_package::pack_mod_dir(path, |rels| {
         let (entries, served) = resolve_mod_layout(&manifest, rels)?;
+        check_claude_sidecar(path, &manifest)?;
         clients = served;
         manifest.to_packed_toml(&entries).map_err(|e| e.to_string())
     }))?;
@@ -309,6 +310,28 @@ fn pack_mod(
         tar,
         annotations,
     })
+}
+
+/// Parse the Claude manifest sidecar `mod.toml` names, with the rules install applies.
+fn check_claude_sidecar(path: &Path, manifest: &crate::oci::mod_manifest::ModManifest) -> Result<(), String> {
+    use std::io::Read as _;
+    let Some(name) = manifest.claude.as_ref().and_then(|c| c.manifest.as_deref()) else {
+        return Ok(());
+    };
+    let file = path.join("claude").join(name);
+    let mut bytes = Vec::new();
+    std::fs::File::open(&file)
+        .and_then(|f| {
+            f.take(crate::oci::mod_manifest::MAX_MOD_LAYER_BYTES + 1)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|e| format!("cannot read claude/{name}: {e}"))?;
+    if bytes.len() as u64 > crate::oci::mod_manifest::MAX_MOD_LAYER_BYTES {
+        return Err(format!("claude/{name} is larger than the mod layer cap"));
+    }
+    crate::oci::mod_manifest::parse_claude_manifest(&bytes)
+        .map(drop)
+        .map_err(|why| format!("claude/{name} {why}"))
 }
 
 /// Check a mod's file list (`/`-joined paths below the root, `mod.toml`
@@ -330,6 +353,18 @@ fn resolve_mod_layout(
     use crate::oci::mod_manifest::{
         KNOWN_HARNESSES, case_insensitive_collision, code_extension, code_stem, is_opencode_entry, segment_refusal,
     };
+    let sidecar = manifest
+        .claude
+        .as_ref()
+        .and_then(|c| c.manifest.as_deref())
+        .map(|name| format!("claude/{name}"));
+    if let Some(rel) = &sidecar
+        && !rels.contains(rel)
+    {
+        return Err(format!(
+            "mod.toml names the Claude manifest '{rel}' but the file is missing"
+        ));
+    }
     let mut served: Vec<String> = Vec::new();
     for rel in rels {
         let top = rel.split('/').next().unwrap_or_default();
@@ -348,7 +383,7 @@ fn resolve_mod_layout(
             }
         }
         let file = rel.rsplit('/').next().unwrap_or_default();
-        if code_extension(file).is_none() {
+        if code_extension(file).is_none() && sidecar.as_ref() != Some(rel) {
             return Err(format!(
                 "'{rel}' is not a code file; a harness directory holds files ending in .js .mjs .cjs .jsx .ts .mts .cts .tsx only"
             ));
@@ -365,7 +400,11 @@ fn resolve_mod_layout(
         return Err(format!("paths '{a}' and '{b}' differ only in case"));
     }
 
-    let tables = [("claude", &manifest.claude), ("opencode", &manifest.opencode)];
+    // Per harness: whether mod.toml has the table, and its authored entry.
+    let tables = [
+        ("claude", manifest.claude.as_ref().map(|t| t.entry.as_deref())),
+        ("opencode", manifest.opencode.as_ref().map(|t| t.entry.as_deref())),
+    ];
     for (harness, table) in tables {
         if table.is_some() && !served.iter().any(|s| s == harness) {
             return Err(format!(
@@ -379,8 +418,8 @@ fn resolve_mod_layout(
             continue;
         }
         let prefix = format!("{harness}/");
-        let entry = match table.as_ref().and_then(|t| t.entry.clone()) {
-            Some(entry) => entry,
+        let entry = match table.flatten() {
+            Some(entry) => entry.to_string(),
             None => {
                 let mut candidates = rels
                     .iter()
@@ -405,6 +444,12 @@ fn resolve_mod_layout(
         };
         if !rels.iter().any(|r| *r == format!("{prefix}{entry}")) {
             return Err(format!("the {harness} entry '{entry}' is not a file under {harness}/"));
+        }
+        // Install keeps the sidecar out of the file map, so it can never be the entry there.
+        if sidecar.as_deref() == Some(format!("{prefix}{entry}").as_str()) {
+            return Err(format!(
+                "the {harness} entry '{entry}' is the manifest file; an entry is a code file"
+            ));
         }
         if harness == "opencode" {
             let file = entry.rsplit('/').next().unwrap_or_default();
@@ -1633,6 +1678,93 @@ mod tests {
                 .unwrap_err()
                 .contains("not a file")
         );
+    }
+
+    #[test]
+    fn layout_exempts_only_the_named_sidecar_from_the_code_rule() {
+        let tail = "[claude]\nmanifest = \"plugin.json\"\n";
+        assert!(layout(tail, &["claude/band.ts", "claude/plugin.json"]).is_ok());
+        assert!(
+            layout("", &["claude/band.ts", "claude/plugin.json"])
+                .unwrap_err()
+                .contains("not a code file")
+        );
+        assert!(
+            layout(tail, &["claude/band.ts", "claude/other.json"])
+                .unwrap_err()
+                .contains("is missing")
+        );
+        assert!(
+            layout(tail, &["claude/band.ts", "claude/plugin.json", "claude/other.json"])
+                .unwrap_err()
+                .contains("not a code file")
+        );
+        assert!(
+            layout(
+                tail,
+                &["claude/band.ts", "claude/plugin.json", "claude/lib/plugin.json"]
+            )
+            .unwrap_err()
+            .contains("not a code file")
+        );
+        assert!(
+            layout(
+                "[claude]\nentry = \"plugin.json\"\nmanifest = \"plugin.json\"\n",
+                &["claude/band.ts", "claude/plugin.json"]
+            )
+            .unwrap_err()
+            .contains("is the manifest file")
+        );
+    }
+
+    fn sidecar_dir(root: &Path, toml_tail: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let dir = mod_dir(root, files);
+        write(&dir.join("mod.toml"), &format!("{MOD_TOML}{toml_tail}"));
+        dir
+    }
+
+    const SIDECAR_TOML: &str = "[claude]\nmanifest = \"plugin.json\"\n";
+
+    #[test]
+    fn a_named_sidecar_packs_byte_for_byte_and_stamps_the_token() {
+        let tmp = tempfile::tempdir().unwrap();
+        let body = "{\"userConfig\": {}}\n";
+        let dir = sidecar_dir(
+            tmp.path(),
+            SIDECAR_TOML,
+            &[("claude/band.ts", "a"), ("claude/plugin.json", body)],
+        );
+        let packed = pack(&dir).unwrap();
+        let entries = tar_entries(&packed.tar);
+        let sidecar = entries.iter().find(|(p, _)| p == "band/claude/plugin.json").unwrap();
+        assert_eq!(sidecar.1, body);
+        let toml = entries.iter().find(|(p, _)| p == "band/mod.toml").unwrap();
+        assert!(toml.1.contains("manifest = \"plugin.json\""), "{}", toml.1);
+        assert_eq!(
+            packed.annotations["com.grimoire.requires-features"],
+            "mod-claude-manifest"
+        );
+    }
+
+    #[test]
+    fn a_sidecar_the_toml_does_not_name_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = sidecar_dir(tmp.path(), "", &[("claude/band.ts", "a"), ("claude/plugin.json", "{}")]);
+        assert!(pack(&dir).is_err());
+    }
+
+    #[test]
+    fn a_named_sidecar_that_is_missing_or_bad_is_refused() {
+        for files in [
+            vec![("claude/band.ts", "a")],
+            vec![("claude/band.ts", "a"), ("claude/plugin.json", "{\"hooks\": {}}")],
+            vec![("claude/band.ts", "a"), ("claude/plugin.json", "[]")],
+            vec![("claude/band.ts", "a"), ("claude/plugin.json", "{")],
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = sidecar_dir(tmp.path(), SIDECAR_TOML, &files);
+            assert!(pack(&dir).is_err(), "{files:?}");
+        }
     }
 
     #[test]

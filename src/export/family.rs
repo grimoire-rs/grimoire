@@ -77,6 +77,9 @@ struct ClaudeManifest<'a> {
     /// Set when a staged mod ships a type file; always the last key.
     #[serde(skip_serializing_if = "Option::is_none")]
     types: Option<&'static str>,
+    /// A staged mod's own manifest keys, sorted, after every export field.
+    #[serde(flatten)]
+    mod_keys: std::collections::BTreeMap<&'a str, &'a serde_json::Value>,
 }
 
 /// Agent Plugins `plugin.json`: exactly these keys, in this order;
@@ -337,7 +340,22 @@ pub fn claude_plugin_json_typed(
     profile: &PluginProfile,
     types: bool,
 ) -> Vec<u8> {
-    pretty_json_line(&ClaudeManifest {
+    claude_plugin_json_with(name, version, description, profile, types, None).0
+}
+
+/// [`claude_plugin_json_typed`] plus a staged mod's own manifest keys. The
+/// export's identity and fields win: `name`, `types` and any key the export
+/// writes are dropped from `sidecar`, and the second value names the dropped
+/// keys other than `name` and `types`, sorted.
+pub fn claude_plugin_json_with(
+    name: &str,
+    version: &str,
+    description: &str,
+    profile: &PluginProfile,
+    types: bool,
+    sidecar: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> (Vec<u8>, Vec<String>) {
+    let mut manifest = ClaudeManifest {
         name,
         version,
         description,
@@ -349,7 +367,29 @@ pub fn claude_plugin_json_typed(
         documentation_url: profile.documentation.as_deref(),
         support_url: profile.support.as_deref(),
         types: types.then_some(MOD_TYPES_PATH),
-    })
+        mod_keys: Default::default(),
+    };
+    let mut dropped = Vec::new();
+    if let Some(sidecar) = sidecar {
+        let written = serde_json::to_value(&manifest).unwrap_or_default();
+        for (key, value) in sidecar {
+            if key == "name" || key == "types" {
+                continue;
+            }
+            if written.get(key).is_some() {
+                dropped.push(key.clone());
+            } else {
+                manifest.mod_keys.insert(key, value);
+            }
+        }
+        dropped.sort();
+    }
+    (pretty_json_line(&manifest), dropped)
+}
+
+/// The README sentence for a mod manifest key the export's own value replaced.
+pub fn sidecar_dropped_note(mod_name: &str, key: &str) -> String {
+    format!("The mod {mod_name} sets \"{key}\" in its Claude manifest; this plugin's own value is used instead.")
 }
 
 /// Where a staged mod's type file lands, relative to the plugin root.
@@ -648,6 +688,39 @@ mod tests {
             "{text}"
         );
         assert!(!String::from_utf8(plain).unwrap().contains("types"));
+    }
+
+    #[test]
+    fn claude_manifest_sidecar_keys_follow_export_fields_sorted() {
+        let sidecar = serde_json::json!({
+            "userConfig": {"a": 1}, "name": "x", "types": "y", "description": "mod", "agents": "./a"
+        });
+        let sidecar = sidecar.as_object().unwrap();
+        let profile = PluginProfile::default();
+        let (bytes, dropped) = claude_plugin_json_with("team", "1.0.0", "D", &profile, true, Some(sidecar));
+        let text = String::from_utf8(bytes).unwrap();
+        let pos = |k: &str| text.find(&format!("\"{k}\"")).unwrap();
+        assert!(
+            pos("types") < pos("agents") && pos("agents") < pos("userConfig"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\"name\": \"team\"") && text.contains("\"description\": \"D\""),
+            "{text}"
+        );
+        assert!(text.contains("\"types\": \"./src/types/index.d.ts\""), "{text}");
+        assert_eq!(dropped, vec!["description".to_string()]);
+    }
+
+    #[test]
+    fn claude_manifest_without_sidecar_is_unchanged() {
+        let profile = PluginProfile::default();
+        let plain = claude_plugin_json("team", "1.0.0", "D", &profile);
+        let (none, d) = claude_plugin_json_with("team", "1.0.0", "D", &profile, false, None);
+        let empty = serde_json::Map::new();
+        let (empty, _) = claude_plugin_json_with("team", "1.0.0", "D", &profile, false, Some(&empty));
+        assert_eq!((plain.clone(), Vec::<String>::new()), (none, d));
+        assert_eq!(plain, empty);
     }
 
     // ── C-002 version ──

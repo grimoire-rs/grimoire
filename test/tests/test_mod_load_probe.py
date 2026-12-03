@@ -29,6 +29,10 @@ Probe items (the numbers appear in the test names):
 7. the extensionless re-export of a ``.js`` entry, OpenCode, both scopes
 8. to 10. need an interactive session or another client: each skips with its reason
 
+Beside the numbered items, ``-k user_config`` runs an observation of a sidecar
+``userConfig``: the options the module sees and whether an unset required
+option blocks the load (junit properties only).
+
 The resolved client versions go into the junit properties of every probe item.
 
 The child environment is built from nothing: an allowlist of keys, every root
@@ -282,6 +286,92 @@ def _run_bounded(
         except ProcessLookupError:
             pass
     return exited and proc.returncode is not None and proc.returncode >= 0, output
+
+
+USER_CONFIG = {
+    "userConfig": {
+        "greeting": {
+            "type": "string",
+            "title": "Greeting",
+            "description": "Said at session start",
+            "default": "hi",
+        },
+        "token": {
+            "type": "string",
+            "title": "Token",
+            "description": "Required, no default",
+            "required": True,
+        },
+    }
+}
+
+
+def _options_mod(repo: str, marker: Path, user_config: dict):
+    """A mod whose sidecar declares `user_config` and whose hook records the `options` it got."""
+    name = repo.rsplit("/", 1)[-1]
+    manifest = (
+        "schema      = 1\n"
+        f'name        = "{name}"\n'
+        'description = "options probe"\n'
+        "\n"
+        "[claude]\n"
+        'entry = "index.js"\n'
+        'manifest = "plugin.json"\n'
+    )
+    entry = (
+        "export function register(on, options) {\n"
+        '  on("session.start", async ($, e, next) => {\n'
+        f"    await $.fs.write({json.dumps(str(marker))}, JSON.stringify(options));\n"
+        "    return next(e);\n"
+        "  });\n"
+        "}\n"
+    )
+    files = {
+        "opencode/index.ts": None,
+        "claude/index.js": entry,
+        "claude/plugin.json": json.dumps(user_config),
+    }
+    return make_mod(repo, "1", files, mod_toml=manifest, clients="claude")
+
+
+@pytest.mark.parametrize("required", [False, True], ids=["defaults", "required"])
+def test_user_config_options_reach_the_module(
+    claude_bin: Path,
+    grim_at,
+    rig: Rig,
+    unique_repo: str,
+    record_property,
+    required: bool,
+) -> None:
+    # Two variants, so an unloaded plugin can be pinned on the unset required option.
+    options = dict(USER_CONFIG["userConfig"])
+    if not required:
+        del options["token"]
+    user_config = {"userConfig": options}
+    marker = rig.marker("user-config")
+    mod = _options_mod(f"{unique_repo}/probe", marker, user_config)
+    project = rig.project("proj")
+    rig.trust(project)
+    _install_project(grim_at, rig, project, mod, clients="claude")
+    manifest = json.loads(
+        (project / ".claude/mods/probe/.claude-plugin/plugin.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert manifest["userConfig"] == options
+    env = _child_env(claude_bin, rig.home, rig.roots)
+    _record(record_property, claude_bin, env, "claude")
+    session = _claude_session(claude_bin, env, project, marker)
+    record_property("claude_user_config_plugin_loaded", str(session.loaded))
+    record_property(
+        "claude_user_config_options_seen",
+        marker.read_text(encoding="utf-8") if session.loaded else "",
+    )
+    if required:
+        record_property(
+            "claude_user_config_required_unset_blocked_load", str(not session.loaded)
+        )
+    record_property("claude_user_config_debug", _debug_lines(session, "probe"))
 
 
 def _poll(marker: Path) -> None:
