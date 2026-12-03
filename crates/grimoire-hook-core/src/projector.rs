@@ -214,14 +214,6 @@ pub fn project(
         event,
     };
 
-    let mut document = serde_json::Value::Object(serde_json::Map::new());
-
-    // The verdict, at **every** target that can spell it — never a subset, since
-    // codex's `PreToolUse` carries it in two fields and honours neither half
-    // alone. The token comes from the row, because one canonical `deny` is
-    // `block` in codex's coarse `decision` and `deny` in its
-    // `permissionDecision`.
-    //
     // On a row whose `allow` is honoured only with a rewrite, a rewrite alone
     // is the allow, and an `allow` with no rewrite is dropped.
     let decision = if row.allow_requires_mutation && response.updated_input.is_some() {
@@ -232,7 +224,59 @@ pub fn project(
     } else {
         response.decision
     };
-    if decision != Decision::None {
+    // The invoking client's vendor object is the base; every path grim owns is
+    // removed from it first and then written over, so a raw write can neither
+    // set a verdict nor survive a composed one.
+    let mut document = serde_json::Value::Object(response.vendor.get(client).cloned().unwrap_or_default());
+    let singles = [
+        row.mutation,
+        row.context,
+        row.event_echo,
+        row.user_message,
+        row.stop,
+        row.stop_reason,
+    ];
+    // With no composed decision the client's own verdict (and its reason) is the
+    // author's answer and passes; a composed decision replaces it. A token the
+    // row has no canonical spelling for outranks a composed `allow`.
+    let client_specific = decision == Decision::Allow
+        && row.verdict.iter().zip(row.verdict_tokens).any(|(path, tokens)| {
+            read_at(&document, path)
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|said| ![tokens.allow, tokens.deny, tokens.ask].contains(&Some(said)))
+        });
+    let vendor_verdict = decision == Decision::None || client_specific;
+    let lists: [&[&str]; 3] = [
+        if vendor_verdict { &[] } else { row.verdict },
+        if vendor_verdict { &[] } else { row.reason },
+        row.forbidden,
+    ];
+    for path in singles
+        .iter()
+        .flatten()
+        .chain(lists.iter().flat_map(|list| list.iter()))
+    {
+        if remove_at(&mut document, path) {
+            diagnostics.push(Diagnostic::warn(format!(
+                "{client}/{event}: vendor field `{path}` is written by grim and was dropped"
+            )));
+        }
+    }
+    if let Some(object) = response.vendor.get(client) {
+        let mut paths = String::new();
+        leaf_paths(object, "", &mut paths);
+        if !paths.is_empty() {
+            diagnostics.push(Diagnostic::debug(format!("vendor fields merged: {client}: {paths}")));
+        }
+    }
+
+    // The verdict, at **every** target that can spell it — never a subset, since
+    // codex's `PreToolUse` carries it in two fields and honours neither half
+    // alone. The token comes from the row, because one canonical `deny` is
+    // `block` in codex's coarse `decision` and `deny` in its
+    // `permissionDecision`.
+    //
+    if decision != Decision::None && !client_specific {
         let mut written = 0_usize;
         for (target, tokens) in row.verdict.iter().zip(row.verdict_tokens) {
             let token = match decision {
@@ -437,7 +481,7 @@ pub fn project(
 /// overwritten rather than merged into: two targets on one row never nest
 /// through each other, so the only way to reach that is a row edit, and losing
 /// grim's own earlier write is more visible than silently discarding the new one.
-fn write_at(document: &mut serde_json::Value, path: &str, value: serde_json::Value) {
+pub(crate) fn write_at(document: &mut serde_json::Value, path: &str, value: serde_json::Value) {
     let mut cursor = document;
     let mut segments = path.split('.').peekable();
     while let Some(segment) = segments.next() {
@@ -459,8 +503,72 @@ fn write_at(document: &mut serde_json::Value, path: &str, value: serde_json::Val
     }
 }
 
+/// Remove the invoking client's verdict and reason paths from a vendor map; whether any was there.
+pub(crate) fn strip_vendor_verdict(
+    client: &str,
+    event: Option<CanonicalEvent>,
+    vendor: &mut std::collections::BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
+) -> bool {
+    let (Some(row), Some(object)) = (
+        event.and_then(|event| projection_for(client, event)),
+        vendor.get_mut(client),
+    ) else {
+        return false;
+    };
+    let mut document = serde_json::Value::Object(std::mem::take(object));
+    let found = row
+        .verdict
+        .iter()
+        .chain(row.reason)
+        .fold(false, |found, path| remove_at(&mut document, path) | found);
+    if let serde_json::Value::Object(map) = document {
+        *object = map;
+    }
+    found
+}
+
+/// Remove the value at a dotted path, and the parents that removal left empty; whether there was one.
+fn remove_at(document: &mut serde_json::Value, path: &str) -> bool {
+    let (head, rest) = path.split_once('.').unwrap_or((path, ""));
+    let Some(object) = document.as_object_mut() else {
+        return false;
+    };
+    if rest.is_empty() {
+        return object.remove(head).is_some();
+    }
+    let Some(child) = object.get_mut(head) else {
+        return false;
+    };
+    let removed = remove_at(child, rest);
+    // The verdict's parent left empty would read as an opinion.
+    if removed && child.as_object().is_some_and(|nested| nested.is_empty()) {
+        object.remove(head);
+    }
+    removed
+}
+
+/// Append the dotted path of every non-object value under `object` to `out`, comma-separated,
+/// in key order (the map is sorted).
+fn leaf_paths(object: &serde_json::Map<String, serde_json::Value>, prefix: &str, out: &mut String) {
+    for (key, value) in object {
+        let mut path = prefix.to_owned();
+        if !path.is_empty() {
+            path.push('.');
+        }
+        path.push_str(key);
+        if let serde_json::Value::Object(nested) = value {
+            leaf_paths(nested, &path, out);
+        } else {
+            if !out.is_empty() {
+                out.push_str(", ");
+            }
+            out.push_str(&path);
+        }
+    }
+}
+
 /// Follow a dotted vendor field path into a document.
-fn read_at<'v>(document: &'v serde_json::Value, path: &str) -> Option<&'v serde_json::Value> {
+pub(crate) fn read_at<'v>(document: &'v serde_json::Value, path: &str) -> Option<&'v serde_json::Value> {
     let mut cursor = document;
     for segment in path.split('.') {
         cursor = cursor.get(segment)?;
@@ -806,6 +914,7 @@ mod tests {
             user_message: None,
             stop: false,
             stop_reason: None,
+            vendor: Default::default(),
             updated_input: row.mutation.map(|_| serde_json::json!({"command": "echo safe"})),
         }
     }
@@ -1226,5 +1335,163 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn with_vendor(json: &str) -> CanonicalResponse {
+        CanonicalResponse {
+            vendor: serde_json::from_str(json).unwrap(),
+            ..CanonicalResponse::no_opinion()
+        }
+    }
+
+    fn project_with_diagnostics(
+        client: &str,
+        event: CanonicalEvent,
+        native: &str,
+        response: &CanonicalResponse,
+    ) -> (serde_json::Value, Vec<Diagnostic>) {
+        let mut diagnostics = Vec::new();
+        let document = super::project(client, event, native, response, &mut diagnostics).unwrap();
+        (document, diagnostics)
+    }
+
+    /// Only the invoking client's object reaches its answer, next to the echo.
+    #[test]
+    fn a_vendor_field_reaches_only_the_invoking_client() {
+        let response = with_vendor(r#"{"claude":{"hookSpecificOutput":{"sessionTitle":"t"}},"codex":{"x":1}}"#);
+        let (claude, _) = project_with_diagnostics("claude", CanonicalEvent::SessionStart, "SessionStart", &response);
+        assert_eq!(claude["hookSpecificOutput"]["sessionTitle"], "t");
+        assert_eq!(claude["hookSpecificOutput"]["hookEventName"], "SessionStart");
+        let (codex, _) = project_with_diagnostics("codex", CanonicalEvent::SessionStart, "SessionStart", &response);
+        assert_eq!(codex.get("x"), Some(&serde_json::json!(1)));
+        assert!(!codex.to_string().contains("sessionTitle"));
+    }
+
+    /// A raw verdict never beats the composed one, and with none it is dropped.
+    #[test]
+    fn a_raw_verdict_path_is_dropped_and_the_composed_answer_wins() {
+        let raw = r#"{"claude":{"hookSpecificOutput":{"permissionDecision":"allow","keep":true}}}"#;
+        let mut denied = with_vendor(raw);
+        denied.decision = Decision::Deny;
+        denied.reason = Some("no".to_owned());
+        let (document, diagnostics) =
+            project_with_diagnostics("claude", CanonicalEvent::PreToolUse, "PreToolUse", &denied);
+        assert_eq!(document["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert_eq!(document["hookSpecificOutput"]["keep"], true);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.message.contains("hookSpecificOutput.permissionDecision"))
+        );
+    }
+
+    const DEFER: &str = r#"{"claude":{"hookSpecificOutput":{"permissionDecision":"defer"}}}"#;
+
+    fn warnings(diagnostics: &[Diagnostic]) -> usize {
+        diagnostics
+            .iter()
+            .filter(|d| d.level == crate::diag::Level::Warn)
+            .count()
+    }
+
+    /// With no composed decision the client's own verdict token is written as given.
+    #[test]
+    fn vendor_verdict_is_kept_when_no_decision_is_composed() {
+        let (document, diagnostics) =
+            project_with_diagnostics("claude", CanonicalEvent::PreToolUse, "PreToolUse", &with_vendor(DEFER));
+        assert_eq!(document["hookSpecificOutput"]["permissionDecision"], "defer");
+        assert_eq!(document["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert_eq!(warnings(&diagnostics), 0, "{diagnostics:?}");
+    }
+
+    /// A composed canonical decision wins and the vendor token is dropped with a warning.
+    #[test]
+    fn canonical_deny_beats_a_vendor_verdict() {
+        let mut denied = with_vendor(DEFER);
+        denied.decision = Decision::Deny;
+        denied.reason = Some("no".to_owned());
+        let (document, diagnostics) =
+            project_with_diagnostics("claude", CanonicalEvent::PreToolUse, "PreToolUse", &denied);
+        assert_eq!(document["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert_eq!(warnings(&diagnostics), 1, "{diagnostics:?}");
+    }
+
+    /// The vendor reason travels with a kept vendor verdict.
+    #[test]
+    fn vendor_reason_travels_with_a_vendor_verdict() {
+        let raw =
+            r#"{"claude":{"hookSpecificOutput":{"permissionDecision":"defer","permissionDecisionReason":"later"}}}"#;
+        let (document, diagnostics) =
+            project_with_diagnostics("claude", CanonicalEvent::PreToolUse, "PreToolUse", &with_vendor(raw));
+        assert_eq!(document["hookSpecificOutput"]["permissionDecisionReason"], "later");
+        assert_eq!(warnings(&diagnostics), 0, "{diagnostics:?}");
+    }
+
+    /// Stripping the verdict empties only the parents it emptied; an empty object the hook wrote stays.
+    #[test]
+    fn stripping_a_verdict_keeps_unrelated_empty_siblings() {
+        let mut vendor = with_vendor(
+            r#"{"claude":{"hookSpecificOutput":{"permissionDecision":"deny"},"note":{},"hookSpecificOutput2":{}}}"#,
+        )
+        .vendor;
+        assert!(strip_vendor_verdict(
+            "claude",
+            Some(CanonicalEvent::PreToolUse),
+            &mut vendor
+        ));
+        let kept = serde_json::Value::Object(vendor["claude"].clone());
+        assert_eq!(kept, serde_json::json!({"note": {}, "hookSpecificOutput2": {}}));
+    }
+
+    /// A raw value at a path the row forbids is dropped, and the answer is still written.
+    #[test]
+    fn a_raw_forbidden_path_is_dropped_with_a_warning() {
+        let response = with_vendor(r#"{"codex":{"updatedInput":{"a":1},"decision":"block","ok":1}}"#);
+        let (document, diagnostics) =
+            project_with_diagnostics("codex", CanonicalEvent::SessionStart, "SessionStart", &response);
+        assert_eq!(document.get("updatedInput"), None);
+        assert_eq!(document.get("decision"), None);
+        assert_eq!(document["ok"], 1);
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|d| d.level == crate::diag::Level::Warn)
+                .count(),
+            2
+        );
+    }
+
+    /// Codex fails a Stop hook on any `hookSpecificOutput`, so a raw one from a
+    /// vendor object is dropped and the composed block survives.
+    #[test]
+    fn a_raw_hook_specific_output_at_codex_stop_is_dropped_and_the_block_survives() {
+        let mut response = with_vendor(r#"{"codex":{"hookSpecificOutput":{"x":1},"ok":1}}"#);
+        response.decision = Decision::Deny;
+        response.reason = Some("no".to_owned());
+        let (document, diagnostics) = project_with_diagnostics("codex", CanonicalEvent::Stop, "Stop", &response);
+        assert_eq!(document["decision"], "block");
+        assert_eq!(document.get("hookSpecificOutput"), None, "{document}");
+        assert_eq!(document["ok"], 1);
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|d| d.level == crate::diag::Level::Warn)
+                .count(),
+            1
+        );
+    }
+
+    /// One debug line names the sorted key paths and never a value.
+    #[test]
+    fn the_merged_vendor_paths_are_audited_without_values() {
+        let response = with_vendor(r#"{"claude":{"b":"SECRET","a":{"c":[1,2]}}}"#);
+        let (_, diagnostics) =
+            project_with_diagnostics("claude", CanonicalEvent::SessionStart, "SessionStart", &response);
+        let lines: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.level == crate::diag::Level::Debug)
+            .collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].message, "vendor fields merged: claude: a.c, b");
     }
 }

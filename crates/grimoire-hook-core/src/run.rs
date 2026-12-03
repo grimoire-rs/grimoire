@@ -35,7 +35,6 @@ use crate::event::{CanonicalEvent, HookTier};
 use crate::glob;
 use crate::pipeline::{self, Invocation, WithheldCause};
 use crate::projector;
-use crate::response::CanonicalResponse;
 use crate::table::{DispatchEntry, TableError, select};
 
 /// The audit trail's file name, **beside the dispatch table**.
@@ -261,7 +260,7 @@ fn run_matched(
     // Empty stdout is the fail-safe shape on all three v1 clients, so a
     // no-opinion answer says nothing at all rather than emitting a document whose
     // only member is the event echo.
-    if composition.response == CanonicalResponse::no_opinion() {
+    if composition.response.is_no_opinion(&fired.inv.client) {
         diagnostics.push(Diagnostic::debug(
             "no hook expressed an opinion; nothing was written to stdout",
         ));
@@ -503,5 +502,33 @@ mod tests {
                 "matcher {matcher:?} against tool {tool:?}: {why}"
             );
         }
+    }
+
+    /// Pin: one hook blocks, another asks for a `hookSpecificOutput` the Codex Stop row forbids.
+    #[test]
+    #[cfg(unix)]
+    fn a_codex_stop_block_survives_a_sibling_hooks_forbidden_hook_specific_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let hook = |id: &str, script: &str| {
+            serde_json::json!({
+                "artifact": "guard", "id": id, "client": "codex", "event": "Stop",
+                "tier": "gatekeeper", "matcher": null, "handler": { "argv": ["sh", "-c", script] },
+                "timeout": null, "payload": "stdin", "payload_dir": dir.path(), "resolved_digest": null,
+            })
+        };
+        let blocker = r#"cat >/dev/null; printf '%s' '{"decision":"deny","reason":"no"}'"#;
+        let vendor =
+            r#"cat >/dev/null; printf '%s' '{"vendor":{"codex":{"hookSpecificOutput":{"additionalContext":"x"}}}}'"#;
+        let table = serde_json::to_vec(&serde_json::json!({
+            "schema": 1,
+            "roots": { ROOT: { "root": "/ws", "hooks": [hook("a", blocker), hook("b", vendor)] } }
+        }))
+        .unwrap();
+        let inv = argv::parse(&["codex", "Stop", ROOT].map(std::ffi::OsString::from)).unwrap();
+        let mut stdin: &[u8] = br#"{"cwd":"/ws"}"#;
+        let outcome = dispatch(&table, &inv, &dir.path().join("hook_audit.jsonl"), &mut stdin).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&outcome.stdout).unwrap();
+        assert_eq!(doc["decision"], "block", "{doc}");
+        assert!(doc.get("hookSpecificOutput").is_none(), "{doc}");
     }
 }

@@ -256,6 +256,17 @@ I/O shapes, and confirm arming with `grim hook list` after installing.
   `user_message` at every event. Codex takes `stop` except at `PreToolUse`,
   and Qoder except at `SessionStart`. Copilot takes neither. Grim drops a
   member with no client field, with a warning.
+- **`vendor` passes a client's own fields through.** `{"vendor": {"claude":
+  {"hookSpecificOutput": {"sessionTitle": "…"}}}}` writes those fields into
+  Claude's answer and no other client's. Objects of several hooks merge in run
+  order, and the later hook wins. A path grim writes itself is dropped with a
+  warning. A value that is not an object of objects rejects the answer. Only
+  observers run at `SessionStart`. See [the vendor rules][handler-vendor].
+- **A gatekeeper may answer a client verdict token.** It writes the client's own
+  verdict path inside `vendor`, such as Claude's
+  `hookSpecificOutput.permissionDecision` set to `defer`. Grim passes it only
+  while no hook set a `decision`. A `decision` from any hook wins. A mutator or
+  observer cannot carry a verdict.
 - **Codex `Stop` takes no `context`.** Codex fails a `Stop` hook whose answer has
   any `hookSpecificOutput`, and its context field lives there. Grim drops the
   `context` with a warning.
@@ -564,6 +575,7 @@ Every row below fails `grim build` with **exit 65**.
 [clients]: https://grimoire.rs/clients.html
 [handler-contract]: https://grimoire.rs/hooks.html#handler-contract
 [handler-response]: https://grimoire.rs/hooks.html#handler-response
+[handler-vendor]: https://grimoire.rs/hooks.html#handler-vendor
 [handler-exit]: https://grimoire.rs/hooks.html#handler-exit
 [handler-translation]: https://grimoire.rs/hooks.html#handler-translation
 [agent-hooks]: https://grimoire.rs/guides/agent-hooks.html

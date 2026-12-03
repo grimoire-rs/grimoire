@@ -752,6 +752,8 @@ never affects the exit code.
 - The hook envelope gains seven members after `raw`: `tool_result`, `tool_call_id`, `transcript_path`, `permission_mode`, `last_assistant_message`, `stop_hook_active` and `session_source`. Each is `null` when the client sent nothing. Earlier members keep their names and order, and `schema` stays `1`.
 - An observer hook's `context` and `user_message` reach the client after 0.17.0. Before, grim dropped them. An observer's verdict, rewrite or stop is still ignored with a warning.
 - A hook's `user_message` and `stop` reach the client as `systemMessage`, `continue` and `stopReason` where the client has those fields, per the table in [the handler contract](./hooks.md#handler-response). Before, grim dropped both with a warning on every client.
+- A hook's handler response gains an optional `vendor` member, an object of per-client objects. Grim merges the invoking client's object into that client's answer and removes the paths it writes itself, with a warning per path. A value that is not an object of objects rejects the answer. See [Vendor fields](./hooks.md#handler-vendor).
+- A gatekeeper's `vendor` object may write the invoking client's own verdict path, such as Claude Code's `hookSpecificOutput.permissionDecision` set to `defer`, while no hook set a `decision`. Grim does not check the token. A `decision` from any hook wins, and a mutator's or observer's verdict is removed with a warning. See [Vendor fields](./hooks.md#handler-vendor).
 
 ## The compatibility promise {#promise}
 

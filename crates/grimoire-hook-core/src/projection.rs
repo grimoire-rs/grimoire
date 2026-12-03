@@ -325,7 +325,7 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         // validating. This column is where the projector reads it from.
         reason: &["reason"],
         // No echo: Codex fails the Stop hook on any `hookSpecificOutput` member.
-        forbidden: &["updatedInput"],
+        forbidden: &["updatedInput", "hookSpecificOutput"],
         verdict_tokens: &[VerdictTokens {
             allow: None,
             deny: Some("block"),

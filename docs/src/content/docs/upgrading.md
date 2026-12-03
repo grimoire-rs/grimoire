@@ -79,6 +79,16 @@ saw it used, starts to have it used after the next `grim install`. Check what
 your observers print. The first-party `tool-call-logger` prints `{}` and does
 not change. Downgrading to 0.17.0 brings the old behaviour back.
 
+### A vendor field needs this launcher {#hooks-vendor-field}
+
+A handler can return a `vendor` member, and grim writes it into one client's
+answer. Only a launcher from this version reads it. A launcher from 0.17.0
+ignores the member, and the client gets the answer without those fields.
+
+`grim install` replaces the launcher with the version of the grim that runs it.
+Run one grim version per `GRIM_HOME`, and check `launcher.state` in
+`grim hook list` after a downgrade.
+
 ### A hook's message and stop request reach the client {#hooks-message-stop}
 
 A hook can return `user_message` and `stop`. Grim 0.17.0 dropped both with a
