@@ -43,6 +43,7 @@ use super::hook_command::{self, CommandForm, HostOs, WindowsShell};
 use super::hook_dispatch::RootToken;
 use super::install_state::{ClientOutput, InstallState};
 use super::render::{RenderError, RenderedDoc};
+use grimoire_hook_core::table::DispatchEvent;
 
 /// The native YAML type a known namespaced field converts to.
 #[derive(Debug, Clone, Copy)]
@@ -202,6 +203,9 @@ pub enum HookDecline {
     /// The launcher path cannot be written into this client's command without
     /// ambiguity (control character, non-UTF-8, or unquotable under `cmd /C`).
     LauncherPathUnquotable,
+    /// The hook declares a native event for other clients only and names none
+    /// for this one.
+    EventNotDeclared,
     /// A `mutator` whose `[hooks.<client>]` passthrough map is not empty: its
     /// element would sit beside the base element, and two client-merged input
     /// rewrites have no defined order.
@@ -226,6 +230,7 @@ impl HookDecline {
                 "a 'mutator' with registration fields would run beside the base element, and two client-merged input \
                  rewrites have no defined order"
             }
+            Self::EventNotDeclared => "the hook names a native event for other clients only",
         }
     }
 }
@@ -861,7 +866,7 @@ pub trait Vendor {
     fn hook_registration(
         &self,
         entry: &HookEntry,
-        event: CanonicalEvent,
+        event: DispatchEvent,
         launcher: &Path,
         root: &RootToken,
         host_os: HostOs,
@@ -886,15 +891,24 @@ pub trait Vendor {
         // reason: it cannot spell the event (a vendor that overrode
         // `hook_event_name` to `None` for it), or the projection table has no row
         // for the pair. Naming is not support, so both must be checked.
-        let Some(event_name) = self.hook_event_name(event) else {
-            return Err(HookDecline::EventUnsupported);
+        let event_name = match &event {
+            DispatchEvent::Canonical(canonical) => {
+                let Some(event_name) = self.hook_event_name(*canonical) else {
+                    return Err(HookDecline::EventUnsupported);
+                };
+                if projection_for(self.name(), *canonical).is_none() {
+                    return Err(HookDecline::EventUnsupported);
+                }
+                if self.hook_tier_support(entry.tier, *canonical) == KindSupport::Declined {
+                    return Err(HookDecline::TierUnsupported);
+                }
+                event_name
+            }
+            // The tier table is keyed on canonical events, and a rewrite is defined by
+            // `PreToolUse`, so no native event carries one.
+            DispatchEvent::Native(_) if entry.tier == HookTier::Mutator => return Err(HookDecline::TierUnsupported),
+            DispatchEvent::Native(name) => name.as_str(),
         };
-        if projection_for(self.name(), event).is_none() {
-            return Err(HookDecline::EventUnsupported);
-        }
-        if self.hook_tier_support(entry.tier, event) == KindSupport::Declined {
-            return Err(HookDecline::TierUnsupported);
-        }
         let mut fields = entry.passthrough(self.name());
         // The override replaces the element's own timeout, so it leaves the map
         // and the writer emits it under the client's timeout key.
@@ -957,6 +971,29 @@ pub trait Vendor {
     /// no such switch or the file is absent, unreadable or silent on it.
     fn hooks_disabled(&self, _scope: ConfigScope) -> Option<bool> {
         None
+    }
+
+    /// The native hook event names this client documents; a name outside the
+    /// list warns and is still registered as written.
+    fn known_native_events(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The event `entry` fires on for this client, or `None` when it names none
+    /// here (a native-only entry of another client).
+    ///
+    /// A `[hooks.<client>]` `event` replaces the canonical one for this client; a
+    /// canonical spelling, or this client's own spelling of one, is that canonical event.
+    fn resolve_hook_event(&self, entry: &HookEntry) -> Option<DispatchEvent> {
+        let Some(name) = entry.native_event(self.name()) else {
+            return entry.event.map(DispatchEvent::Canonical);
+        };
+        let canonical = grimoire_hook_core::canonical_event(name).or_else(|| {
+            CanonicalEvent::ALL
+                .into_iter()
+                .find(|e| self.hook_event_name(*e) == Some(name))
+        });
+        Some(canonical.map_or_else(|| DispatchEvent::Native(name.to_owned()), DispatchEvent::Canonical))
     }
 
     /// The complete document grim writes into a
@@ -1364,6 +1401,7 @@ mod tests {
             HookDecline::MatcherNotLossless,
             HookDecline::MatcherEmpty,
             HookDecline::LauncherPathUnquotable,
+            HookDecline::EventNotDeclared,
         ];
         let texts: std::collections::BTreeSet<String> = all.iter().map(ToString::to_string).collect();
         assert_eq!(texts.len(), all.len(), "{texts:?}");
@@ -1379,6 +1417,27 @@ mod tests {
     fn trait_defaults_change_no_client() {
         for client in crate::install::client_target::ClientTarget::ALL {
             let vendor = client.vendor();
+            let lists_events = [
+                "claude",
+                "codex",
+                "copilot",
+                "qoder",
+                "droid",
+                "cursor",
+                "junie",
+                "antigravity",
+                "gemini",
+                "kiro",
+            ]
+            .contains(&vendor.name());
+            assert_eq!(!vendor.known_native_events().is_empty(), lists_events, "{client}");
+            assert!(
+                vendor
+                    .known_native_events()
+                    .iter()
+                    .all(|name| crate::oci::hook::native_event_name_valid(name)),
+                "{client}"
+            );
             if vendor.name() == "codex" {
                 continue;
             }
@@ -1386,6 +1445,103 @@ mod tests {
                 assert_eq!(vendor.hooks_disabled(scope), None, "{client} at {scope:?}");
             }
         }
+    }
+
+    fn event_entry(event: Option<CanonicalEvent>, client: &str, native: Option<&str>) -> HookEntry {
+        let mut entry = observer_entry(None);
+        entry.event = event;
+        if let Some(native) = native {
+            entry
+                .vendor
+                .insert(client.to_owned(), serde_json::json!({ "event": native }));
+        }
+        entry
+    }
+
+    #[test]
+    fn a_native_event_replaces_the_canonical_one_for_its_client_only() {
+        let claude = crate::install::vendor_claude::ClaudeVendor;
+        let codex = crate::install::vendor_codex::CodexVendor;
+        let entry = event_entry(Some(CanonicalEvent::Stop), "claude", Some("UserPromptSubmit"));
+        assert_eq!(
+            claude.resolve_hook_event(&entry),
+            Some(DispatchEvent::Native("UserPromptSubmit".to_owned()))
+        );
+        assert_eq!(
+            codex.resolve_hook_event(&entry),
+            Some(DispatchEvent::Canonical(CanonicalEvent::Stop))
+        );
+    }
+
+    #[test]
+    fn a_native_only_entry_resolves_for_the_naming_client_alone() {
+        let entry = event_entry(None, "claude", Some("UserPromptSubmit"));
+        assert!(
+            crate::install::vendor_claude::ClaudeVendor
+                .resolve_hook_event(&entry)
+                .is_some()
+        );
+        for other in [
+            &crate::install::vendor_codex::CodexVendor as &dyn Vendor,
+            &crate::install::vendor_copilot::CopilotVendor,
+            &crate::install::vendor_qoder::QoderVendor,
+        ] {
+            assert_eq!(other.resolve_hook_event(&entry), None, "{}", other.name());
+        }
+    }
+
+    #[test]
+    fn a_canonical_or_own_spelling_names_the_canonical_event() {
+        let copilot = crate::install::vendor_copilot::CopilotVendor;
+        let own = copilot.hook_event_name(CanonicalEvent::PreToolUse).unwrap();
+        for name in [own, "PreToolUse"] {
+            let entry = event_entry(None, "copilot", Some(name));
+            assert_eq!(
+                copilot.resolve_hook_event(&entry),
+                Some(DispatchEvent::Canonical(CanonicalEvent::PreToolUse)),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_native_registration_carries_the_name_in_the_launcher_command() {
+        let claude = crate::install::vendor_claude::ClaudeVendor;
+        let entry = event_entry(None, "claude", Some("UserPromptSubmit"));
+        let root = token(ROOT);
+        let registration = claude
+            .hook_registration(
+                &entry,
+                DispatchEvent::Native("UserPromptSubmit".to_owned()),
+                Path::new("/h/grim-hook"),
+                &root,
+                HostOs::Unix,
+                ConfigScope::Global,
+            )
+            .unwrap();
+        assert_eq!(registration.event, "UserPromptSubmit");
+        let text = format!("{:?}", registration.command);
+        assert!(
+            text.contains("claude UserPromptSubmit ") || text.contains("\"UserPromptSubmit\""),
+            "{text}"
+        );
+        let mutator = HookEntry {
+            tier: HookTier::Mutator,
+            ..entry
+        };
+        assert_eq!(
+            claude
+                .hook_registration(
+                    &mutator,
+                    DispatchEvent::Native("UserPromptSubmit".to_owned()),
+                    Path::new("/h/grim-hook"),
+                    &root,
+                    HostOs::Unix,
+                    ConfigScope::Global,
+                )
+                .unwrap_err(),
+            HookDecline::TierUnsupported
+        );
     }
 
     // ── C3.5: provenance single-line invariant ─────────────────────────────
@@ -2541,7 +2697,7 @@ mod tests {
     fn register_glob(vendor: &dyn Vendor, matcher: &str) -> Result<HookRegistration, HookDecline> {
         vendor.hook_registration(
             &glob_entry(matcher),
-            CanonicalEvent::PreToolUse,
+            grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
             Path::new("/home/u/.grimoire/hooks/grim-hook"),
             &token(ROOT),
             HostOs::Unix,
@@ -2663,7 +2819,7 @@ mod tests {
             .expect("a known client");
         target.vendor().hook_registration(
             &observer_entry(None),
-            CanonicalEvent::PreToolUse,
+            grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
             Path::new(launcher),
             &token(ROOT),
             host_os,
@@ -2820,7 +2976,7 @@ mod tests {
                 vendor
                     .hook_registration(
                         entry,
-                        CanonicalEvent::PreToolUse,
+                        grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
                         Path::new("/home/u/.grimoire/hooks/grim-hook"),
                         &token(ROOT),
                         HostOs::Unix,
@@ -2849,7 +3005,7 @@ mod tests {
             .vendor()
             .hook_registration(
                 entry,
-                CanonicalEvent::PreToolUse,
+                grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
                 Path::new("/home/u/.grimoire/hooks/grim-hook"),
                 &token(ROOT),
                 HostOs::Unix,
@@ -2932,7 +3088,7 @@ mod tests {
             assert_eq!(
                 vendor.hook_registration(
                     &entry,
-                    CanonicalEvent::PreToolUse,
+                    grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
                     Path::new("/home/u/.grimoire/hooks/grim-hook"),
                     &token("0123456789abcdef0123456789abcdef"),
                     HostOs::Unix,
@@ -2963,7 +3119,7 @@ mod tests {
         let register = |vendor: &dyn Vendor, matcher: &str, scope| {
             vendor.hook_registration(
                 &glob_entry(matcher),
-                CanonicalEvent::PreToolUse,
+                grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
                 Path::new("/home/u/.grimoire/hooks/grim-hook"),
                 &token("0123456789abcdef0123456789abcdef"),
                 HostOs::Unix,

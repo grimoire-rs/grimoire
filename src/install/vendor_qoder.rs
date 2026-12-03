@@ -94,7 +94,40 @@ const QODER_SETTINGS_FIELDS: &[SettingsField] = &[
     ),
 ];
 
+/// Native hook events qoder documents.
+const KNOWN_NATIVE_EVENTS: &[&str] = &[
+    "SessionStart",
+    "SessionEnd",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PermissionRequest",
+    "PermissionDenied",
+    "Stop",
+    "StopFailure",
+    "SubagentStart",
+    "SubagentStop",
+    "PreCompact",
+    "PostCompact",
+    "PreModelSwitch",
+    "PostModelSwitch",
+    "Notification",
+    "InstructionsLoaded",
+    "ConfigChange",
+    "CwdChanged",
+    "FileChanged",
+    "WorktreeCreate",
+    "WorktreeRemove",
+    "Elicitation",
+    "ElicitationResult",
+];
+
 impl Vendor for QoderVendor {
+    fn known_native_events(&self) -> &'static [&'static str] {
+        KNOWN_NATIVE_EVENTS
+    }
+
     fn name(&self) -> &'static str {
         "qoder"
     }

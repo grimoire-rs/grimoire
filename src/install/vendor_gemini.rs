@@ -178,7 +178,26 @@ const GEMINI_SETTINGS_FIELDS: &[SettingsField] = &[
     ),
 ];
 
+/// Native hook events gemini documents.
+const KNOWN_NATIVE_EVENTS: &[&str] = &[
+    "BeforeTool",
+    "AfterTool",
+    "BeforeAgent",
+    "AfterAgent",
+    "BeforeModel",
+    "BeforeToolSelection",
+    "AfterModel",
+    "SessionStart",
+    "SessionEnd",
+    "Notification",
+    "PreCompress",
+];
+
 impl Vendor for GeminiVendor {
+    fn known_native_events(&self) -> &'static [&'static str] {
+        KNOWN_NATIVE_EVENTS
+    }
+
     fn name(&self) -> &'static str {
         "gemini"
     }

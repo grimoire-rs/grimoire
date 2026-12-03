@@ -752,8 +752,7 @@ Field rules, all enforced at `grim build` (exit 65), never at runtime:
   no shell, no quoting. `command` is a single string grim hands to the platform
   shell and is documented as the lesser form.
 - `tier = "mutator"` is valid on `PreToolUse` (input rewrite) and, since A10, on
-  `PostToolUse` (result rewrite), and on native events that fire at the same
-  moment as `PreToolUse`. `SessionStart` and `Stop` have nothing to rewrite, and
+  `PostToolUse` (result rewrite), and on no native event (A13). `SessionStart` and `Stop` have nothing to rewrite, and
   this rule removes most of the mutator surface by construction. Decision K added
   a second restriction, `Declined` for tools whose input is a shell-command
   string; A11 supersedes it.
@@ -1507,6 +1506,47 @@ interactive run (owner step). The fixture `test/tests/test_old_grim_hooks.py`
 drives the real 0.17.0 against these elements; see the dispatcher ADR changelog
 for what a 0.17.0 install leaves behind.
 
+**A13 — native events are dispatchable (2026-12-03, #421; amends D3).** D3 keeps
+four canonical events and reaches every other vendor moment through
+`<client>.event = "<Name>"`. A13 makes that key dispatchable. `Name` matches
+`^[A-Za-z][A-Za-z0-9_]{0,63}$` (build 65, `NativeEventName`; mechanical: it is an
+unquoted operand inside a launcher shell string). A value equal to a canonical
+spelling, or to that client's own spelling of a canonical event (Gemini
+`BeforeTool`, Cursor `preToolUse`, Copilot camelCase), means the canonical event
+for that client. With a canonical `event` present, the override replaces it for
+that client only; this is the observable change for a schema-1 manifest that
+already set the key (Principle 9 row 13). *Addressing:* a native-only entry is
+registered and dispatched only for clients that name an event, and every other
+client declines `EventNotDeclared`, shown by `grim status` and `grim hook list` as
+`<client>: <decline reason>` when every entry of the hook declines for that
+client. A name outside the client's advisory `known_native_events()` warns once at
+`grim build` and `grim install` and registers as written; the list never gates,
+because grim keeps no per-client event table. *Row and launcher:* the dispatch
+row's `event` holds the native name (reader type `DispatchEvent::{Canonical,
+Native}`), the launcher command is `<launcher> <client> <Name> <root>`, and the
+launcher selects `Native` rows equal to a non-canonical invocation event, for the
+client and root. A matcher applies to `tool_name` when the payload carries one,
+and otherwise the row is admitted. An older launcher exits 0 on a non-canonical
+event before reading rows, so it skips such a row. *Answer:* grim composes
+nothing at a native event. The answer is the invoking client's `vendor` object
+merged in run order (A9: objects merge key by key, arrays and scalars replace, the
+later hook wins), so the last hook in run order wins per field, and deny-wins
+does not apply. Canonical members (`decision`, `reason`, `context`,
+`user_message`, `stop`, `updated_input`, `updated_result`) have no native
+spelling and are dropped with one warning. An empty merged object writes nothing
+and exits 0. Tiers set run order only (gatekeepers, then observers); a
+`mutator` is refused at build for a native-only entry and declines
+`TierUnsupported` at a native event, because the rewrite is an input rewrite
+threaded through a `mutation` column a native event has none of. Exit codes are
+unchanged, and a gatekeeper whose handler gave no usable verdict is withheld as at
+a canonical event. The envelope's `event` and `native_event` both carry the native
+name. Per-event tables were rejected: they would gate the author on grim's
+release rather than on the client. Live 2026-12-03: Claude 2.1.335 blocked a
+`UserPromptSubmit` prompt from `vendor.claude.decision = "block"` (zero turns,
+reason shown); Codex 0.173.0 blocked a native `UserPromptSubmit` the same way, and
+`codex exec` printed no reason. Qoder (no login) and Copilot (not installed) not
+run.
+
 **C-004 — per-`(vendor, event)` response projection.** The v1 table. `⊘` = the
 canonical field has no equivalent ⇒ dropped with a one-time warning
 (`Degraded`); a tier requiring it is `Declined`, never degraded. The claude
@@ -2063,6 +2103,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#421) | **A13: native events are dispatchable; amends D3.** `<client>.event` name rule, addressing and the `EventNotDeclared` decline shown as `<client>: <decline>`, advisory warn-only known names, dispatch row `event` holds the native name, launcher selects native rows, answer is the merged `vendor` object with the last hook winning per field, no mutator. Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; Qoder and Copilot not run. |
 | 2026-12-03 | Hook parity loop (#429) | **A12: registration passthrough, partition roots, reserved keys.** `[hooks.<client>]` keys other than `event` and `handler` reach that client's element; non-empty maps get a partition root and element; reserved-key set and per-client list; `timeout` override in seconds; a `mutator` with a map declines. Claude 2.1.335 `statusMessage` element live 2026-12-03; display not run. |
 | 2026-12-03 | Hook parity loop (#427) | **A11: mutator on shell-command tools; Decision K superseded.** `mutator` registers on `Bash` and match-all; rewrite field per client (Claude, Codex, Copilot; Qoder declines); Copilot's transcript shows the original command, documented; a longer mutator timeout lengthens a shared element. Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; Copilot not run. |
 | 2026-12-03 | Hook parity loop (#423) | **C-018 / C-025 amendment: glob matchers.** A `*`/`?` glob registers as the anchored regex `^(?:…)$` on every client that writes a matcher; exact, alternation and match-all are unchanged; an empty `|` branch is refused at build (65). Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; other clients documented, not verified. |

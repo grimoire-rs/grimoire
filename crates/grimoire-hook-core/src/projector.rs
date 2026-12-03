@@ -595,6 +595,45 @@ pub(crate) fn read_at<'v>(document: &'v serde_json::Value, path: &str) -> Option
     Some(cursor)
 }
 
+/// The answer of a plain-text surface: the sanitised context, or `Null`.
+fn plain_context(response: &CanonicalResponse) -> serde_json::Value {
+    response.context.as_deref().map_or(serde_json::Value::Null, |text| {
+        serde_json::Value::String(crate::audit::sanitize(text))
+    })
+}
+
+/// Projects the answer of a hook on a native event, where no canonical row
+/// describes it: the invoking client's non-empty `vendor` object, else the
+/// composed `context` as plain text, else `Null` (no answer).
+///
+/// Canonical members other than `context` have no native spelling; `context`
+/// has none either when a `vendor` object is written. One warning when any is
+/// dropped.
+///
+/// # Errors
+///
+/// [`ProjectionError`] when the object cannot be written.
+pub fn project_native(
+    client: &str,
+    response: &CanonicalResponse,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<serde_json::Value, ProjectionError> {
+    let object = response.vendor.get(client).filter(|object| !object.is_empty());
+    if response.decision != Decision::None
+        || response.reason.is_some()
+        || (response.context.is_some() && object.is_some())
+        || response.user_message.is_some()
+        || response.stop
+        || response.updated_input.is_some()
+        || response.updated_result.is_some()
+    {
+        diagnostics.push(Diagnostic::warn(
+            "canonical response members are dropped at a native event; only `vendor` is written",
+        ));
+    }
+    Ok(object.map_or_else(|| plain_context(response), |o| serde_json::Value::Object(o.clone())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1564,5 +1603,48 @@ mod tests {
             .collect();
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].message, "vendor fields merged: claude: a.c, b");
+    }
+
+    /// A native-event answer is the invoking client's `vendor` object and nothing
+    /// else: the canonical members never reach the output.
+    #[test]
+    fn native_projection_writes_only_the_vendor_object() {
+        let response: CanonicalResponse =
+            serde_json::from_str(r#"{"decision":"deny","reason":"no","vendor":{"claude":{"a":1},"codex":{"b":2}}}"#)
+                .unwrap();
+        let mut diagnostics = Vec::new();
+        let claude = project_native("claude", &response, &mut diagnostics).unwrap();
+        assert_eq!(claude, serde_json::json!({"a": 1}));
+        assert_eq!(
+            project_native("qoder", &response, &mut diagnostics).unwrap(),
+            serde_json::Value::Null
+        );
+        assert_eq!(diagnostics.len(), 2, "one warning per projection that drops members");
+    }
+
+    /// Canonical members are dropped with one warning; a vendor-only answer
+    /// warns nothing; an empty object is no answer at all.
+    #[test]
+    fn native_projection_warns_once_for_canonical_members_and_empty_is_none() {
+        let warns = |json: &str| {
+            let response: CanonicalResponse = serde_json::from_str(json).unwrap();
+            let mut diagnostics = Vec::new();
+            let out = project_native("claude", &response, &mut diagnostics).unwrap();
+            (out, diagnostics)
+        };
+        let (out, diagnostics) = warns(
+            r#"{"decision":"allow","reason":"r","context":"c","user_message":"u","stop":true,
+                "updated_input":{"a":1},"updated_result":"x","vendor":{"claude":{"k":"v"}}}"#,
+        );
+        assert_eq!(out, serde_json::json!({"k": "v"}));
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].level, crate::diag::Level::Warn);
+
+        let (out, diagnostics) = warns(r#"{"vendor":{"claude":{"k":"v"}}}"#);
+        assert!(out.is_object() && diagnostics.is_empty());
+        let (out, _) = warns(r#"{"vendor":{"claude":{}}}"#);
+        assert_eq!(out, serde_json::Value::Null);
+        let (out, diagnostics) = warns(r#"{"decision":"deny"}"#);
+        assert_eq!((out, diagnostics.len()), (serde_json::Value::Null, 1));
     }
 }

@@ -778,6 +778,17 @@ pub fn owned_nested_handlers(
     found
 }
 
+/// The member names of the object at `container`, in document order. Empty when
+/// the text does not parse or the container is absent or not an object.
+pub fn container_members(text: &str, container: &str) -> Vec<String> {
+    parse_value(text)
+        .as_ref()
+        .and_then(|document| document.get(container))
+        .and_then(serde_json::Value::as_object)
+        .map(|members| members.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
 // ── Nested-splice helpers ────────────────────────────────────────────────
 
 /// The **first** group in `array_text` whose `group_key` member equals

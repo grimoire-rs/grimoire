@@ -87,7 +87,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::{CanonicalEvent, HookTier};
+use crate::HookTier;
 
 /// On-disk record schema version. An unknown version on read is skipped,
 /// never an error: the trail is forensics, and refusing to read it must
@@ -256,8 +256,8 @@ pub struct AuditRecord {
     /// The `hook.id` from `hook.toml`, sanitized. Publisher-authored, so
     /// hostile by assumption.
     pub hook_id: String,
-    /// Which canonical lifecycle event fired.
-    pub event: CanonicalEvent,
+    /// Which lifecycle event fired: a canonical name, or a client's own at a native event.
+    pub event: String,
     /// Which client invoked grim — grim's own client name, never a value
     /// read back out of the client's argv.
     pub client: String,
@@ -335,7 +335,7 @@ impl AuditRecord {
             // the two must be the same value to join. See the field doc.
             correlation_id: sanitize(input.correlation_id),
             hook_id: sanitize(input.hook_id),
-            event: input.event,
+            event: sanitize(input.event),
             client: sanitize(input.client),
             tier: input.tier,
             digest: sanitize(input.digest),
@@ -367,8 +367,8 @@ pub struct AuditInput<'a> {
     /// The `hook.id` from `hook.toml`. Publisher-authored — hostile by
     /// assumption.
     pub hook_id: &'a str,
-    /// Which canonical lifecycle event fired.
-    pub event: CanonicalEvent,
+    /// Which lifecycle event fired: a canonical name, or a client's own at a native event.
+    pub event: &'a str,
     /// Which client invoked grim — grim's own client name, never a value
     /// read back out of the client's argv.
     pub client: &'a str,
@@ -661,7 +661,7 @@ mod tests {
     fn record(hook_id: &str) -> AuditRecord {
         AuditRecord::new(&AuditInput {
             hook_id,
-            event: CanonicalEvent::PreToolUse,
+            event: "PreToolUse",
             client: "claude",
             tier: HookTier::Observer,
             correlation_id: "c0ffee",

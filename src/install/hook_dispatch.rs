@@ -1105,7 +1105,7 @@ mod tests {
             artifact: "guard".to_string(),
             id: id.to_string(),
             client: client.to_string(),
-            event: CanonicalEvent::PreToolUse,
+            event: grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
             tier: HookTier::Observer,
             matcher: Some("Bash".to_string()),
             handler: HookHandler::Argv(vec!["sh".to_string(), "guard.sh".to_string()]),
@@ -1362,7 +1362,7 @@ mod tests {
 
         for (field, value) in [
             ("tier", serde_json::json!("sentinel")),
-            ("event", serde_json::json!("FutureEvent")),
+            ("event", serde_json::json!(5)),
             ("handler", serde_json::json!({"wasm": "guard.wasm"})),
             ("payload", serde_json::json!("fd3")),
         ] {
@@ -1399,7 +1399,7 @@ mod tests {
         with_new_field["env"] = serde_json::json!({"MODE": "strict"});
         let other = serde_json::json!({
             "root": "/elsewhere",
-            "hooks": [row_from_a_newer_grim("event", serde_json::json!("FutureEvent")), with_new_field],
+            "hooks": [row_from_a_newer_grim("event", serde_json::json!(5)), with_new_field],
         });
         let extension = serde_json::json!({"added": "by a newer grim"});
         ensure_hooks_dir(home.path()).unwrap();

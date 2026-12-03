@@ -37,6 +37,17 @@ use crate::pipeline::{self, Invocation, WithheldCause};
 use crate::projector;
 use crate::table::{DispatchEntry, TableError, select};
 
+/// The native `(client, event)` pairs whose stdout the client reads as plain
+/// text. Claude `WorktreeCreate` is verified against a live client; Kiro
+/// `UserPromptSubmit` and Claude `UserPromptSubmit` are from documentation only
+/// (Claude hooks reference: exit-0 stdout is context there). Elsewhere plain stdout is
+/// invalid (Codex) or rejected (Gemini), so a context-only answer stays silent.
+const READS_PLAIN_STDOUT: [(&str, &str); 3] = [
+    ("claude", "WorktreeCreate"),
+    ("claude", "UserPromptSubmit"),
+    ("kiro", "UserPromptSubmit"),
+];
+
 /// The audit trail's file name, **beside the dispatch table**.
 pub const AUDIT_FILE: &str = "hook_audit.jsonl";
 
@@ -124,8 +135,9 @@ pub fn dispatch(
         )));
         return Ok(DispatchOutcome::nothing(diagnostics));
     };
-    // Every selected row carries the one canonical event the invocation named.
-    let event = first.event;
+    // Every selected row names the one event the invocation named; `None` is a
+    // client's own event, which has no canonical row to project through.
+    let event = first.event.canonical();
 
     let raw = match read_payload(stdin, &mut diagnostics) {
         Ok(raw) => raw,
@@ -142,10 +154,10 @@ pub fn dispatch(
     Ok(run_matched(&fired, &selection.scope, &armed, &raw, diagnostics))
 }
 
-/// The invocation plus the canonical event its operands resolved to.
+/// The invocation plus the canonical event its operands resolved to, if any.
 struct Fired<'a> {
     inv: &'a argv::Invocation,
-    event: CanonicalEvent,
+    event: Option<CanonicalEvent>,
     audit_path: &'a Path,
 }
 
@@ -230,7 +242,7 @@ fn run_matched(
     // Grim owns matching, and this is the authoritative pass — the registered
     // vendor matcher is only the coarse filter that got grim invoked (C-006).
     let tool = payload.tool.map(|tool| tool.name);
-    if tool.is_none() && armed.iter().any(|entry| entry.matcher.is_some()) {
+    if fired.event.is_some() && tool.is_none() && armed.iter().any(|entry| entry.matcher.is_some()) {
         // **Loud on purpose.** A matcher that can never fire because grim could
         // not read the tool out of the payload is an S-013-shaped silent
         // guardrail: `grim status` would still report the hook armed. The keys
@@ -239,13 +251,14 @@ fn run_matched(
             "no tool could be read from the client's payload (grim reads `tool_name` / \
              `tool_input`), so every matcher at {} declined; if this client spells them \
              differently, its matchers can never fire",
-            fired.event
+            fired.inv.event
         )));
     }
     let mut matched: Vec<&DispatchEntry> = Vec::with_capacity(armed.len());
     let mut declined: Vec<&DispatchEntry> = Vec::new();
     for entry in armed {
-        if matcher_admits(entry.matcher.as_deref(), tool) {
+        // At a client's own event the client already filtered: no tool admits the row.
+        if (fired.event.is_none() && tool.is_none()) || matcher_admits(entry.matcher.as_deref(), tool) {
             matched.push(entry);
         } else {
             diagnostics.push(Diagnostic::debug(format!(
@@ -264,7 +277,7 @@ fn run_matched(
     if matched.is_empty() {
         diagnostics.push(Diagnostic::debug(format!(
             "no armed hook matched {tool:?} at {}; nothing was spawned",
-            fired.event
+            fired.inv.event
         )));
         return DispatchOutcome::nothing(diagnostics);
     }
@@ -287,16 +300,33 @@ fn run_matched(
             diagnostics,
         };
     }
-    if fired.inv.client == "claude" && fired.event == CanonicalEvent::PostToolUse {
+    if fired.inv.client == "claude" && fired.event == Some(CanonicalEvent::PostToolUse) {
         keep_result_shape(raw, &mut composition.response);
     }
-    let stdout = match projector::project(
-        &fired.inv.client,
-        fired.event,
-        &fired.inv.event,
-        &composition.response,
-        &mut diagnostics,
-    ) {
+    let projected = match fired.event {
+        Some(event) => projector::project(
+            &fired.inv.client,
+            event,
+            &fired.inv.event,
+            &composition.response,
+            &mut diagnostics,
+        ),
+        None => projector::project_native(&fired.inv.client, &composition.response, &mut diagnostics),
+    };
+    let stdout = match projected {
+        // A native event whose hooks wrote no object for this client has no answer.
+        Ok(serde_json::Value::Null) => Vec::new(),
+        // A plain-context row answers with the text itself.
+        Ok(serde_json::Value::String(text)) => {
+            if fired.event.is_none() && !READS_PLAIN_STDOUT.contains(&(&*fired.inv.client, &*fired.inv.event)) {
+                diagnostics.push(Diagnostic::warn(
+                    "plain context is not written at this native event: the client does not read plain stdout there",
+                ));
+                Vec::new()
+            } else {
+                text.into_bytes()
+            }
+        }
         // `to_vec`, not `Display`: the same compact bytes through the one serializer
         // instantiation the rest of the launcher already links.
         Ok(document) => {
@@ -433,6 +463,197 @@ mod tests {
         let outcome = fire(&mut Broken);
         assert_eq!(outcome.payload_fault, Some(PayloadFault::Unreadable));
         assert!(outcome.stdout.is_empty() && outcome.withheld.is_none());
+    }
+
+    /// A table with one `UserPromptSubmit` row for claude running `script` under `sh -c`.
+    #[cfg(unix)]
+    fn native_table(dir: &Path, tier: &str, matcher: Option<&str>, script: &str) -> Vec<u8> {
+        let row = serde_json::json!({
+            "artifact": "guard", "id": "g", "client": "claude", "event": "UserPromptSubmit",
+            "tier": tier, "matcher": matcher, "handler": { "argv": ["sh", "-c", script] },
+            "timeout": null, "payload": "stdin", "payload_dir": dir,
+            "resolved_digest": null,
+        });
+        serde_json::to_vec(&serde_json::json!({
+            "schema": 1, "roots": { ROOT: { "root": "/ws", "hooks": [row] } }
+        }))
+        .unwrap()
+    }
+
+    #[cfg(unix)]
+    fn fire_native(dir: &Path, table: &[u8], payload: &str) -> DispatchOutcome {
+        fire_native_as(dir, table, payload, "claude", "UserPromptSubmit")
+    }
+
+    #[cfg(unix)]
+    fn fire_native_as(dir: &Path, table: &[u8], payload: &str, client: &str, event: &str) -> DispatchOutcome {
+        let inv = argv::parse(&[client, event, ROOT].map(std::ffi::OsString::from)).unwrap();
+        let mut stdin = payload.as_bytes();
+        dispatch(table, &inv, &dir.join("hook_audit.jsonl"), &mut stdin).unwrap()
+    }
+
+    const PROMPT: &str = r#"{"hook_event_name":"UserPromptSubmit","prompt":"hi","cwd":"/ws"}"#;
+    const BLOCK: &str =
+        r#"cat >/dev/null; printf '%s' '{"decision":"deny","vendor":{"claude":{"decision":"block","reason":"no"}}}'"#;
+
+    #[test]
+    #[cfg(unix)]
+    fn a_native_event_writes_the_vendor_object_and_warns_about_canonical_members() {
+        let dir = tempfile::tempdir().unwrap();
+        let outcome = fire_native(dir.path(), &native_table(dir.path(), "gatekeeper", None, BLOCK), PROMPT);
+        assert_eq!(outcome.stdout, b"{\"decision\":\"block\",\"reason\":\"no\"}\n");
+        assert!(
+            outcome
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("dropped at a native event")),
+            "{:?}",
+            outcome.diagnostics
+        );
+    }
+
+    /// A native table of one observer row per script, in declaration order.
+    #[cfg(unix)]
+    fn native_observers(dir: &Path, scripts: &[&str]) -> Vec<u8> {
+        native_observers_for(dir, scripts, "claude", "UserPromptSubmit")
+    }
+
+    #[cfg(unix)]
+    fn native_observers_for(dir: &Path, scripts: &[&str], client: &str, event: &str) -> Vec<u8> {
+        let rows: Vec<_> = scripts
+            .iter()
+            .enumerate()
+            .map(|(i, script)| {
+                serde_json::json!({
+                    "artifact": "guard", "id": format!("g{i}"), "client": client,
+                    "event": event, "tier": "observer", "matcher": null,
+                    "handler": { "argv": ["sh", "-c", script] },
+                    "timeout": null, "payload": "stdin", "payload_dir": dir,
+                    "resolved_digest": null,
+                })
+            })
+            .collect();
+        serde_json::to_vec(&serde_json::json!({
+            "schema": 1, "roots": { ROOT: { "root": "/ws", "hooks": rows } }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_native_event_with_context_only_prints_it_plain_where_the_client_reads_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"cat >/dev/null; printf '%s' '{"context":"/tmp/x"}'"#;
+        for (client, event) in [
+            ("claude", "WorktreeCreate"),
+            ("claude", "UserPromptSubmit"),
+            ("kiro", "UserPromptSubmit"),
+        ] {
+            let table = native_observers_for(dir.path(), &[script], client, event);
+            let outcome = fire_native_as(dir.path(), &table, PROMPT, client, event);
+            assert_eq!(outcome.stdout, b"/tmp/x", "{client} {event}");
+            assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_native_event_with_context_only_stays_silent_and_warns_where_plain_stdout_is_invalid() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"cat >/dev/null; printf '%s' '{"context":"/tmp/x"}'"#;
+        let table = native_observers_for(dir.path(), &[script], "codex", "PreCompact");
+        let outcome = fire_native_as(dir.path(), &table, PROMPT, "codex", "PreCompact");
+        assert!(outcome.stdout.is_empty(), "{:?}", outcome.stdout);
+        let warns = outcome
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.contains("plain context is not written"))
+            .count();
+        assert_eq!(warns, 1, "{:?}", outcome.diagnostics);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_native_event_with_vendor_object_stays_json_and_warns() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"cat >/dev/null; printf '%s' '{"context":"c","vendor":{"claude":{"k":"v"}}}'"#;
+        let outcome = fire_native(dir.path(), &native_observers(dir.path(), &[script]), PROMPT);
+        assert_eq!(outcome.stdout, b"{\"k\":\"v\"}\n");
+        assert!(
+            outcome
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("dropped at a native event")),
+            "{:?}",
+            outcome.diagnostics
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn native_context_is_sanitised() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"cat >/dev/null; printf '%s' '{"context":"a\u001b[31mb"}'"#;
+        let table = native_observers_for(dir.path(), &[script], "claude", "WorktreeCreate");
+        let outcome = fire_native_as(dir.path(), &table, PROMPT, "claude", "WorktreeCreate");
+        assert_eq!(outcome.stdout, b"a\\u{001b}[31mb");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn two_native_hooks_join_context_in_run_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = r#"cat >/dev/null; printf '%s' '{"context":"first-text"}'"#;
+        let second = r#"cat >/dev/null; printf '%s' '{"context":"second-text"}'"#;
+        let table = native_observers_for(dir.path(), &[first, second], "claude", "WorktreeCreate");
+        let outcome = fire_native_as(dir.path(), &table, PROMPT, "claude", "WorktreeCreate");
+        let text = String::from_utf8(outcome.stdout).unwrap();
+        let (a, b) = (text.find("first-text"), text.find("second-text"));
+        assert!(a.is_some() && b.is_some() && a < b, "{text:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_native_event_with_an_empty_vendor_object_says_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"cat >/dev/null; printf '%s' '{"vendor":{"claude":{}}}'"#;
+        let outcome = fire_native(dir.path(), &native_table(dir.path(), "observer", None, script), PROMPT);
+        assert!(outcome.stdout.is_empty() && outcome.withheld.is_none());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_native_envelope_carries_the_native_name_in_event_and_native_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let seen = dir.path().join("seen.json");
+        let script = format!("cat > '{}'; printf '%s' '{{}}'", seen.display());
+        fire_native(dir.path(), &native_table(dir.path(), "observer", None, &script), PROMPT);
+        let envelope: serde_json::Value = serde_json::from_slice(&std::fs::read(seen).unwrap()).unwrap();
+        assert_eq!(envelope["event"], "UserPromptSubmit");
+        assert_eq!(envelope["native_event"], "UserPromptSubmit");
+    }
+
+    /// The client already filtered, so a payload with no `tool_name` admits a matcher row.
+    #[test]
+    #[cfg(unix)]
+    fn a_native_row_with_a_matcher_is_admitted_when_the_payload_names_no_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        let table = native_table(dir.path(), "gatekeeper", Some("Bash"), BLOCK);
+        assert!(!fire_native(dir.path(), &table, PROMPT).stdout.is_empty());
+        let named = r#"{"hook_event_name":"UserPromptSubmit","tool_name":"Read","cwd":"/ws"}"#;
+        assert!(fire_native(dir.path(), &table, named).stdout.is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_withheld_native_gatekeeper_is_reported_as_at_a_canonical_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let outcome = fire_native(
+            dir.path(),
+            &native_table(dir.path(), "gatekeeper", None, "exit 3"),
+            PROMPT,
+        );
+        assert!(outcome.withheld.is_some(), "{outcome:?}");
     }
 
     /// **Grim owns matching, and the dialect is exact-name, `A|B` alternation,

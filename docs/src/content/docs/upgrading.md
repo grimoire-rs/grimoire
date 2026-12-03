@@ -177,6 +177,24 @@ again and converges.
 Run one grim version per `GRIM_HOME`. The 0.17.0 launcher handles the extra root
 as any other root, so no hook runs wrongly. It runs twice.
 
+### A hook can run at a client's own event {#hooks-native-events}
+
+A `[hooks.<client>]` table with an `event` key names the event the hook fires at
+for that client. In 0.17.0, a manifest with a canonical `event` and such a key
+armed that client at the canonical event. After 0.17.0 it arms at the native
+event on the next `grim install`. A hook that declared
+`event = "PermissionRequest"` for Codex starts to fire there, and no longer at
+its canonical event. Check the `event` keys in the hooks you publish. See
+[native events](./hooks.md#native-events).
+
+Mixed versions differ. A 0.17.0 `install` drops the native-event rows it
+converges, so such a hook runs at its canonical event. A 0.17.0 launcher skips a
+native-event row and exits `0` until a grim after 0.17.0 runs `grim install` and
+writes its launcher. Run one grim version per `GRIM_HOME`.
+
+A hook at a native event that sets only `context` printed nothing in 0.17.0. After
+0.17.0 grim prints the text to stdout, so check such a hook before you upgrade.
+
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 
 After 0.17.0, a `grim publish` run with at least one `pin = true` entry plans

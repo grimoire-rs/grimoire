@@ -59,11 +59,13 @@ use crate::api::hook_report::{HookListEntry, HookListReport, LauncherReport};
 use crate::api::status_report::HookArming;
 use crate::cli::exit_code::ExitCode;
 use crate::context::Context;
+use crate::install::client_target::ClientTarget;
 use crate::install::hook_dispatch::{self, RootScope};
 use crate::install::hook_registrar::root_scope_for;
 use crate::install::install_state::Exempt;
 use crate::install::launcher;
 use crate::install::target::{InstallTarget, active_clients};
+use crate::install::vendor::HookDecline;
 use crate::lock::lock_io;
 use crate::oci::ArtifactKind;
 use crate::oci::hook::{HOOK_MANIFEST_FILE, HookEntry, HookManifest};
@@ -269,6 +271,7 @@ async fn assemble(
                     &subject.installed,
                     present,
                     &inputs.grim,
+                    |client| event_decline(client, &entry),
                 ),
                 None => subject.arming.clone(),
             };
@@ -328,6 +331,38 @@ async fn read_manifest(grim_home: &std::path::Path, root: RootScope<'_>, name: &
 /// Never empty in practice: `grim build` rejects an entry that names no moment
 /// at all. It is not asserted here, because a report command must render what
 /// is on disk rather than argue with it.
+/// Why `client` registers none of `entry`, when the cause is that the entry
+/// names an event for other clients only.
+fn event_decline(client: &str, entry: &HookEntry) -> Option<HookDecline> {
+    let vendor = client.parse::<ClientTarget>().ok()?.vendor();
+    vendor
+        .resolve_hook_event(entry)
+        .is_none()
+        .then_some(HookDecline::EventNotDeclared)
+}
+
+/// Why `client` registers none of `name`'s entries, for the `grim status` row, which has
+/// no entry dimension: set only when the payload's manifest is readable and every entry
+/// declines, and then the first (by id) decline names it.
+pub fn artifact_decline(
+    grim_home: &std::path::Path,
+    root: RootScope<'_>,
+    name: &str,
+    client: &str,
+) -> Option<HookDecline> {
+    if crate::oci::hook::binding_name_refusal(name).is_some() {
+        return None;
+    }
+    let path = hook_dispatch::payload_dir(grim_home, root, name).join(HOOK_MANIFEST_FILE);
+    let mut entries = HookManifest::from_toml_str(&std::fs::read_to_string(path).ok()?)
+        .ok()?
+        .hooks;
+    entries.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut declines = entries.iter().map(|entry| event_decline(client, entry));
+    let first = declines.next()??;
+    declines.all(|decline| decline.is_some()).then_some(first)
+}
+
 fn events_of(entry: &HookEntry) -> Vec<String> {
     let mut events = Vec::new();
     if let Some(event) = entry.event {
@@ -536,6 +571,65 @@ command = "sh guard.sh"
         assert!(
             items.is_empty(),
             "a workspace root must not read the global payload: {items:?}"
+        );
+    }
+
+    /// A hook that names an event for Claude alone is declined for every other
+    /// client, and the list says why instead of the generic registration gap.
+    #[test]
+    fn a_native_only_hook_lists_the_event_decline_for_other_clients() {
+        let manifest = HookManifest::from_toml_str(
+            r#"
+schema = 1
+name = "shell-guard"
+description = "d"
+
+[[hooks]]
+id = "prompt"
+tier = "observer"
+command = "sh prompt.sh"
+claude = { event = "UserPromptSubmit" }
+"#,
+        )
+        .unwrap();
+        let entry = &manifest.hooks[0];
+
+        assert_eq!(event_decline("claude", entry), None);
+        assert_eq!(event_decline("codex", entry), Some(HookDecline::EventNotDeclared));
+        assert_eq!(event_decline("no-such-client", entry), None);
+    }
+
+    /// `grim status` names the decline per artifact: every entry must decline for the
+    /// client, and an artifact with an entry that registers there names none.
+    #[test]
+    fn an_artifact_declines_only_when_every_entry_declines_for_the_client() {
+        let home = tempfile::tempdir().unwrap();
+        plant(
+            home.path(),
+            RootScope::Global,
+            "prompt-guard",
+            "schema = 1\nname = \"prompt-guard\"\ndescription = \"d\"\n\n[[hooks]]\nid = \"prompt\"\ntier = \"observer\"\ncommand = \"sh p.sh\"\nclaude = { event = \"UserPromptSubmit\" }\n",
+        );
+        for client in ["codex", "copilot", "qoder"] {
+            assert_eq!(
+                artifact_decline(home.path(), RootScope::Global, "prompt-guard", client),
+                Some(HookDecline::EventNotDeclared),
+                "{client}"
+            );
+        }
+        assert_eq!(
+            artifact_decline(home.path(), RootScope::Global, "prompt-guard", "claude"),
+            None
+        );
+        assert_eq!(
+            artifact_decline(home.path(), RootScope::Global, "absent", "codex"),
+            None
+        );
+
+        plant(home.path(), RootScope::Global, "shell-guard", TWO_ENTRIES);
+        assert_eq!(
+            artifact_decline(home.path(), RootScope::Global, "shell-guard", "codex"),
+            None
         );
     }
 
