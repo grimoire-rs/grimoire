@@ -70,7 +70,7 @@ use std::collections::BTreeSet;
 
 use crate::diag::Diagnostic;
 use crate::response::{CanonicalResponse, Decision};
-use crate::{CanonicalEvent, ProjectionRow, projection_for};
+use crate::{CanonicalEvent, ProjectionRow, ResultWrap, projection_for};
 
 /// Why a canonical response could not be projected onto a `(client, event)`
 /// pair.
@@ -168,6 +168,7 @@ pub fn permitted_fields(client: &str, event: CanonicalEvent) -> Option<BTreeSet<
     permitted.extend(row.reason);
     permitted.extend(row.context);
     permitted.extend(row.mutation);
+    permitted.extend(row.result_rewrite.map(|target| target.path));
     permitted.extend(row.event_echo);
     Some(permitted)
 }
@@ -235,6 +236,7 @@ pub fn project(
         row.user_message,
         row.stop,
         row.stop_reason,
+        row.result_rewrite.map(|target| target.path),
     ];
     // With no composed decision the client's own verdict (and its reason) is the
     // author's answer and passes; a composed decision replaces it. A token the
@@ -395,6 +397,23 @@ pub fn project(
         match row.mutation {
             Some(target) => write_at(&mut document, target, rewrite),
             None => return Err(unpermitted("updated_input")),
+        }
+    }
+
+    if let Some(result) = response.updated_result.clone() {
+        let Some(target) = row.result_rewrite else {
+            return Err(unpermitted("updated_result"));
+        };
+        match target.wrap {
+            ResultWrap::Verbatim => write_at(&mut document, target.path, result),
+            ResultWrap::CopilotTextResult => {
+                let text = match result {
+                    serde_json::Value::String(text) => text,
+                    other => other.to_string(),
+                };
+                let object = serde_json::json!({"resultType": "success", "textResultForLlm": text});
+                write_at(&mut document, target.path, object);
+            }
         }
     }
 
@@ -792,6 +811,51 @@ mod tests {
         assert!(!doc.to_string().contains("\"ask\""), "{doc}");
     }
 
+    fn result_at(client: &str, result: serde_json::Value) -> serde_json::Value {
+        let response = CanonicalResponse {
+            updated_result: Some(result),
+            ..CanonicalResponse::default()
+        };
+        project(client, CanonicalEvent::PostToolUse, "PostToolUse", &response).expect("projects")
+    }
+
+    #[test]
+    fn a_claude_or_qoder_result_rewrite_is_written_verbatim() {
+        for client in ["claude", "qoder"] {
+            let doc = result_at(client, serde_json::json!("[redacted]"));
+            assert_eq!(
+                read_at(&doc, "hookSpecificOutput.updatedToolOutput"),
+                Some(&serde_json::json!("[redacted]")),
+                "{client}: {doc}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_copilot_result_rewrite_is_a_success_text_result() {
+        let doc = result_at("copilot", serde_json::json!("clean"));
+        assert_eq!(
+            doc["modifiedResult"],
+            serde_json::json!({"resultType": "success", "textResultForLlm": "clean"})
+        );
+        let doc = result_at("copilot", serde_json::json!({"a": 1}));
+        assert_eq!(
+            doc["modifiedResult"]["textResultForLlm"],
+            serde_json::json!("{\"a\":1}")
+        );
+    }
+
+    #[test]
+    fn a_result_rewrite_with_no_target_is_an_error() {
+        let response = CanonicalResponse {
+            updated_result: Some(serde_json::json!("x")),
+            ..CanonicalResponse::default()
+        };
+        let error = project("codex", CanonicalEvent::PostToolUse, "PostToolUse", &response)
+            .expect_err("codex has no result target");
+        assert!(matches!(error, ProjectionError::Unpermitted { .. }), "{error:?}");
+    }
+
     #[test]
     fn a_codex_mutator_only_rewrite_is_a_nested_allow_with_no_top_level_decision() {
         let rewrite = CanonicalResponse {
@@ -914,6 +978,7 @@ mod tests {
             user_message: None,
             stop: false,
             stop_reason: None,
+            updated_result: None,
             vendor: Default::default(),
             updated_input: row.mutation.map(|_| serde_json::json!({"command": "echo safe"})),
         }
@@ -1266,20 +1331,26 @@ mod tests {
         );
     }
 
-    /// A `mutation` target outside `PreToolUse` is a vendor-survey error, and it
-    /// must fail loudly rather than silently widening the `mutator` tier.
+    /// A `mutation` target outside `PreToolUse`, or a `result_rewrite` target
+    /// outside `PostToolUse`, is a vendor-survey error, and it must fail loudly rather than silently widening the `mutator` tier.
     ///
     /// The complementary half of `oci::hook`'s own
     /// `admits_mutation_is_pretooluse_only`: that test pins the *query*, this
     /// one pins what the query would silently start admitting — a `mutator`
     /// declared at `PostToolUse`, where there is no input left to rewrite.
     #[test]
-    fn a_mutation_target_outside_pretooluse_would_widen_the_mutator_tier() {
+    fn a_result_rewrite_target_exists_only_at_posttooluse() {
         for row in RESPONSE_PROJECTION {
             assert!(
                 row.mutation.is_none() || row.event == CanonicalEvent::PreToolUse,
                 "{}/{} names a mutation target, which makes `mutator` valid at an event with no \
                  input left to rewrite",
+                row.client,
+                row.event
+            );
+            assert!(
+                row.result_rewrite.is_none() || row.event == CanonicalEvent::PostToolUse,
+                "{}/{} names a result-rewrite target outside PostToolUse",
                 row.client,
                 row.event
             );

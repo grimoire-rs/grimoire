@@ -274,6 +274,7 @@ members are ignored.
 | `reason` | string | shown with the verdict |
 | `context` | string | text added to the agent's context |
 | `updated_input` | object | a replacement tool input, `mutator` at `PreToolUse` only |
+| `updated_result` | any JSON value | a replacement tool result, `mutator` at `PostToolUse` only; see [Result rewrite](#handler-result-rewrite) |
 | `user_message` | string | a message for the user, not the model; where each client shows it is in the table below |
 | `stop` | boolean | `true` asks the client to end the run |
 | `stop_reason` | string | the text shown with a stop; grim uses `reason` when this is empty |
@@ -319,6 +320,41 @@ client's approval prompt.
 Empty or whitespace-only output from a handler that exited 0 is no opinion.
 Output that does not parse as JSON is no opinion plus a warning, and it
 withholds a gatekeeper. Grim reads at most 64 KiB of stdout.
+
+#### Result rewrite {#handler-result-rewrite}
+
+A `mutator` can replace the result the model sees after a tool ran. Return
+`updated_result` at `PostToolUse`. A string is the simple form, for example
+`"[redacted]"`. Grim writes the value where the client reads a rewritten result.
+
+| Client | Where the rewrite goes |
+|---|---|
+| [Claude Code][claude] | `hookSpecificOutput.updatedToolOutput` |
+| [Qoder][qoder] | `hookSpecificOutput.updatedToolOutput`, unverified |
+| [Copilot][copilot] | `modifiedResult`, with `resultType` `success` and the text as `textResultForLlm` |
+| [Codex][codex] | none: a mutator declined at `PostToolUse` |
+
+Copilot takes text, so a value that is not a string is written as JSON text.
+Codex has no field for a rewritten result. Its `updatedMCPToolOutput` fails the
+hook on Codex 0.173.0, so grim registers no `PostToolUse` mutator there and
+`grim status` reports it `not-registered`, naming the tier.
+
+Claude Code applies `updatedToolOutput` only in the tool's own shape. When the
+client's `tool_response` is an object with a string `stdout`, a string
+`updated_result` is sent as that object with `stdout` replaced and every other
+member kept. An object `updated_result` goes through verbatim. Any other value
+goes through unchanged, and Claude Code decides what to do with it.
+
+Several mutators run one after another in declaration order. Each sees the
+previous rewrite in `tool_result`, while `raw` stays the client's original. The
+last rewrite is the one written. Gatekeepers and observers then see the final
+result. A `deny` at `PostToolUse` writes its verdict and keeps the rewrite,
+because the tool already ran and dropping a redaction would leak.
+
+Claude Code 2.1.335 showed the model the rewritten output of a `Bash` call in a
+run on 2026-12-03. Before grim kept the result's shape, a string value was
+ignored there and the model saw the original output. Copilot was not run
+because it is not installed on the test host. Qoder had no login.
 
 #### Vendor fields {#handler-vendor}
 
@@ -396,7 +432,7 @@ withholds a gatekeeper.
 
 | Tier | What counts from its answer |
 |---|---|
-| `mutator` | `updated_input`, at `PreToolUse` only. Mutators run first, one at a time in declaration order, each seeing the previous rewrite. |
+| `mutator` | `updated_input` at `PreToolUse`, and `updated_result` at `PostToolUse`. Each counts at its own event only, and grim drops the other with a warning. Mutators run first, one at a time in declaration order, each seeing the previous rewrite. |
 | `gatekeeper` | `decision`, `reason` and `context`. Every gatekeeper judges the final, rewritten input. |
 | `observer` | `context` and `user_message`. Observers run last. Every other member of their answer is ignored. |
 
@@ -408,7 +444,9 @@ The `context`
 of every hook that gave one joins into a single text, separated by newlines,
 in run order: mutators, gatekeepers, then observers. Across gatekeepers the strictest verdict wins, in the order
 `none` < `allow` < `ask` < `deny`. The reason comes from the gatekeeper that
-decided. A `deny` discards any rewrite.
+decided. A `deny` at `PreToolUse` discards any input rewrite. At `PostToolUse` a `deny`
+keeps the result rewrite. `grim build` refuses a `mutator` at `SessionStart`
+and `Stop` with exit 65.
 
 ### Exit code and timeout {#handler-exit}
 

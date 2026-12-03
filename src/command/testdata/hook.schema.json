@@ -145,7 +145,7 @@
         },
         {
           "const": "mutator",
-          "description": "May rewrite the tool input. Valid only on\n[`CanonicalEvent::PreToolUse`], and `Declined` per client for tools\nwhose input is a shell-command string (ADR decision K).",
+          "description": "May rewrite the tool input at `PreToolUse` or the tool result at\n`PostToolUse`. `Declined` per client for tools whose input is a\nshell-command string.",
           "type": "string"
         }
       ]

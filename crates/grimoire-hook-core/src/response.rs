@@ -98,6 +98,8 @@ pub struct CanonicalResponse {
     /// exists precisely because a silent rewrite is indistinguishable from the
     /// model having asked for the new command.
     pub updated_input: Option<serde_json::Value>,
+    /// The rewritten tool result — `mutator` tier only, `PostToolUse` only.
+    pub updated_result: Option<serde_json::Value>,
     /// Client-specific members, keyed by client name. Each value is an object;
     /// only the invoking client's object is ever used.
     pub vendor: std::collections::BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
@@ -181,6 +183,7 @@ impl TryFrom<serde_json::Value> for CanonicalResponse {
             },
             stop_reason,
             updated_input: members.remove("updated_input").filter(|v| !v.is_null()),
+            updated_result: members.remove("updated_result").filter(|v| !v.is_null()),
             vendor,
         })
     }
@@ -229,6 +232,7 @@ impl CanonicalResponse {
             && self.user_message.is_none()
             && self.stop_reason.is_none()
             && self.updated_input.is_none()
+            && self.updated_result.is_none()
             && self.vendor.get(client).is_none_or(|object| object.is_empty())
     }
 }
@@ -256,7 +260,7 @@ mod tests {
     fn response_reads_every_member_and_ignores_unknown() {
         let response = read(
             r#"{"decision":"ask","reason":"r","context":"c","user_message":"u","stop":true,
-                "stop_reason":"why","updated_input":{"a":1},"added_later":1}"#,
+                "stop_reason":"why","updated_input":{"a":1},"updated_result":"out","added_later":1}"#,
         )
         .unwrap();
         assert_eq!(response.decision, Decision::Ask);
@@ -266,6 +270,7 @@ mod tests {
         assert!(response.stop);
         assert_eq!(response.stop_reason.as_deref(), Some("why"));
         assert_eq!(response.updated_input, Some(serde_json::json!({"a":1})));
+        assert_eq!(response.updated_result, Some(serde_json::json!("out")));
         assert!(read(r#"{"stop_reason":3}"#).is_err());
     }
 

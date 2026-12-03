@@ -118,8 +118,8 @@ because the survey found that spelling to be the de facto standard:
 
 | Event | Meaning |
 |---|---|
-| `PreToolUse` | Before a tool call runs. The only event a `mutator` may declare |
-| `PostToolUse` | After a tool call has run |
+| `PreToolUse` | Before a tool call runs. A `mutator` may rewrite the tool input here |
+| `PostToolUse` | After a tool call has run. A `mutator` may rewrite the tool result here |
 | `SessionStart` | At session start |
 | `Stop` | When the agent's turn stops |
 
@@ -159,14 +159,14 @@ into a logger would report it as installed while it can only watch.
 |---|---|---|
 | `observer` | Read the event; add `context` and a `user_message`, never a verdict, rewrite or stop | every event |
 | `gatekeeper` | Return a verdict that blocks the operation | only events where some client can express a verdict |
-| `mutator` | Rewrite the tool input | only `PreToolUse` — nothing later has an input left to rewrite |
+| `mutator` | Rewrite the tool input, or the tool result | only `PreToolUse` (input) and `PostToolUse` (result) |
 
 Both restrictions are enforced at `grim build`, and the messages name the
 pair:
 
 ```
 $ grim build ./hooks/meta-guard --kind hook
-tier 'mutator' is not valid at event 'PostToolUse'
+tier 'mutator' is not valid at event 'Stop'
 
 $ grim build ./hooks/meta-guard --kind hook
 tier 'gatekeeper' is not valid at event 'SessionStart'
@@ -175,10 +175,10 @@ tier 'gatekeeper' is not valid at event 'SessionStart'
 An entry whose *only* moment is a `<vendor>.event` override has no
 canonical event, so the table above cannot judge it. Such an entry may
 declare `observer` or `gatekeeper` — `mutator` is refused outright,
-because the tier is defined by `PreToolUse`:
+because the tier is valid only at `PreToolUse` and `PostToolUse`:
 
 ```
-hook 'native-only' declares tier 'mutator' on a native-only event: 'mutator' requires event = "PreToolUse"
+hook 'native-only' declares tier 'mutator' on a native-only event: 'mutator' requires event = "PreToolUse" or "PostToolUse"
 ```
 
 ## Matchers
@@ -250,8 +250,8 @@ I/O shapes, and confirm arming with `grim hook list` after installing.
   bytes.
 - **Out.** One JSON object on stdout, every member optional, unknown ones
   ignored: `decision` (`allow`, `deny`, `ask`, `none`; default `none`),
-  `reason`, `context`, and `updated_input` (a mutator at `PreToolUse`
-  only), `user_message`, `stop` and `stop_reason`. Claude Code takes
+  `reason`, `context`, `updated_input` (a mutator at `PreToolUse`
+  only), `updated_result` (a mutator at `PostToolUse` only), `user_message`, `stop` and `stop_reason`. Claude Code takes
   `user_message` and `stop` at every event. Codex and Qoder take
   `user_message` at every event. Codex takes `stop` except at `PreToolUse`,
   and Qoder except at `SessionStart`. Copilot takes neither. Grim drops a
@@ -267,6 +267,13 @@ I/O shapes, and confirm arming with `grim hook list` after installing.
   `hookSpecificOutput.permissionDecision` set to `defer`. Grim passes it only
   while no hook set a `decision`. A `decision` from any hook wins. A mutator or
   observer cannot carry a verdict.
+- **`updated_result` rewrites what the model sees.** A string is the simple
+  form. Claude Code takes the result only in the tool's own shape. When its
+  `tool_response` is an object with a string `stdout`, grim sends that object
+  with `stdout` replaced. An object goes through verbatim. Copilot takes text, so
+  a non-string is written as JSON text. Codex has no field for it, so a
+  `PostToolUse` mutator is declined there. See [the result rewrite
+  rules][handler-result-rewrite].
 - **Codex `Stop` takes no `context`.** Codex fails a `Stop` hook whose answer has
   any `hookSpecificOutput`, and its context field lives there. Grim drops the
   `context` with a warning.
@@ -282,9 +289,10 @@ I/O shapes, and confirm arming with `grim hook list` after installing.
   `_CLIENT`, `_NAME`, `_TIER`, `_TOOL`, `_CWD`, `_DIR` and `_PAYLOAD`.
   Tool input never travels in the environment.
 - **Tiers at runtime.** Mutators run first, in declaration order, each
-  seeing the previous rewrite. Gatekeepers judge the final input and the
-  strictest verdict wins (`none` < `allow` < `ask` < `deny`; a `deny`
-  discards any rewrite). Observers run last. Their `context` and
+  seeing the previous rewrite (at `PostToolUse` it arrives in `tool_result`).
+  Gatekeepers judge the final input and the strictest verdict wins
+  (`none` < `allow` < `ask` < `deny`). A `deny` at `PreToolUse` discards the
+  input rewrite. At `PostToolUse` it keeps the result rewrite. Observers run last. Their `context` and
   `user_message` count, and every other member is ignored. A verdict or
   stop from an observer, or a rewrite from a non-mutator, is ignored with
   a warning.
@@ -452,9 +460,9 @@ Hooks are the narrowest kind grim publishes. Only **Claude**, **Codex**,
 only Claude hosts one at *project* scope — Codex's and Copilot's
 registration files are tracked repository files, and Qoder is global-scope
 by policy, so grim writes all three at global scope only. Qoder also
-declines the `mutator` tier outright at every scope: its hook schema has no
-rewrite field, so a `PreToolUse` mutator entry is `declined` there, never
-degraded to a weaker tier. Qoder's registration is unverified: no Qoder hook
+declines a `PreToolUse` `mutator` at every scope. Its hook schema has no
+input rewrite field, so that entry is `declined`, never degraded. A `PostToolUse` result rewrite follows its documentation and was
+not run. Qoder's registration is unverified: no Qoder hook
 has been seen firing from a grim registration yet. Every other client
 declines hooks. Hooks arm on Linux and macOS; on Windows they arm for Claude
 only, and every other client reports `not-armed` with cause
@@ -462,8 +470,9 @@ only, and every other client reports `not-armed` with cause
 
 Copilot's hooks cover `PreToolUse`, `PostToolUse` and `SessionStart` only.
 A `gatekeeper` at `PostToolUse` is declined there (no verdict channel), and
-so is a `mutator` aimed at Copilot's shell tool; a mutator rewrite uses
-`hookSpecificOutput.updatedInput`. GitHub's Copilot **cloud agent** is
+so is a `mutator` aimed at Copilot's shell tool. An input rewrite uses
+`hookSpecificOutput.updatedInput`, and a `PostToolUse` result rewrite uses
+`modifiedResult`. GitHub's Copilot **cloud agent** is
 deliberately excluded: it reads `.github/hooks/*.json` from the pushed
 branch, which would put an armable file in the repository, so no hook runs
 there ([why][copilot-cloud]). Codex shows a plain tick in the clients
@@ -547,9 +556,9 @@ Every row below fails `grim build` with **exit 65**.
 | Both `argv` and `command` | `declares both 'argv' and 'command'; exactly one of them is required` |
 | Neither `argv` nor `command` | `declares no handler: set exactly one of 'argv' or 'command'` |
 | No `event` and no `<vendor>.event` | `declares no event: set 'event' or a single '<vendor>.event' override` |
-| `mutator` outside `PreToolUse` | `tier 'mutator' is not valid at event 'PostToolUse'` |
+| `mutator` at `SessionStart` or `Stop` | `tier 'mutator' is not valid at event 'Stop'` |
 | `gatekeeper` on a verdictless event | `tier 'gatekeeper' is not valid at event 'SessionStart'` |
-| `mutator` on a native-only moment | `declares tier 'mutator' on a native-only event: 'mutator' requires event = "PreToolUse"` |
+| `mutator` on a native-only moment | `declares tier 'mutator' on a native-only event: 'mutator' requires event = "PreToolUse" or "PostToolUse"` |
 | Regex or other stray characters in `matcher` | `invalid matcher '^Bash$': expected only [A-Za-z0-9_*?./-\|]` |
 | `matcher` over 256 bytes | `matcher of 257 bytes exceeds the 256-byte limit` |
 | `matcher = ""` | `an empty matcher is ambiguous across clients; omit 'matcher' to match every tool` |
@@ -576,6 +585,7 @@ Every row below fails `grim build` with **exit 65**.
 [handler-contract]: https://grimoire.rs/hooks.html#handler-contract
 [handler-response]: https://grimoire.rs/hooks.html#handler-response
 [handler-vendor]: https://grimoire.rs/hooks.html#handler-vendor
+[handler-result-rewrite]: https://grimoire.rs/hooks.html#handler-result-rewrite
 [handler-exit]: https://grimoire.rs/hooks.html#handler-exit
 [handler-translation]: https://grimoire.rs/hooks.html#handler-translation
 [agent-hooks]: https://grimoire.rs/guides/agent-hooks.html

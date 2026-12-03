@@ -309,6 +309,101 @@ fn a_vendor_member_that_is_not_an_object_withholds_a_gatekeeper() {
     assert!(out.stdout.is_empty(), "{:?}", out.stdout);
 }
 
+/// Fires PostToolUse rows for `client`, each `(tier, answer)`, and returns stdout as JSON.
+fn post_tool_use(client: &str, rows: &[(&str, &str)]) -> Value {
+    post_tool_use_with(client, rows, &PAYLOAD.replace("PreToolUse", "PostToolUse"))
+}
+
+fn post_tool_use_with(client: &str, rows: &[(&str, &str)], payload: &str) -> Value {
+    let f = Fixture::new();
+    let rows = rows
+        .iter()
+        .enumerate()
+        .map(|(i, (tier, answer))| {
+            let script = format!("cat >/dev/null; printf '%s' '{answer}'");
+            let mut row = f.row(&format!("h{i}"), tier, &script);
+            row["client"] = json!(client);
+            row["event"] = json!("PostToolUse");
+            row
+        })
+        .collect();
+    f.write_table(&Fixture::table_of(rows));
+    let out = f.run(&[client, "PostToolUse", ROOT], f.stdin(payload.as_bytes()));
+    assert_exit(&out, 0);
+    serde_json::from_str(&out.stdout).unwrap_or_else(|e| panic!("{e}: {:?}", out.stdout))
+}
+
+#[test]
+fn a_claude_result_rewrite_is_written_as_updated_tool_output() {
+    let doc = post_tool_use("claude", &[("mutator", r#"{"updated_result":"[redacted]"}"#)]);
+    assert_eq!(doc["hookSpecificOutput"]["updatedToolOutput"], "[redacted]", "{doc}");
+}
+
+const BASH_RESULT_PAYLOAD: &str = r#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"orig","stderr":"e","interrupted":false,"isImage":false,"noOutputExpected":false},"cwd":"/ws"}"#;
+
+/// Claude applies `updatedToolOutput` only in the tool's own shape, so a string
+/// rewrite of a `Bash` result lands in the `stdout` member of the original.
+#[test]
+fn a_claude_string_rewrite_of_a_structured_result_replaces_stdout_only() {
+    let doc = post_tool_use_with(
+        "claude",
+        &[("mutator", r#"{"updated_result":"[redacted]"}"#)],
+        BASH_RESULT_PAYLOAD,
+    );
+    assert_eq!(
+        doc["hookSpecificOutput"]["updatedToolOutput"],
+        json!({"stdout":"[redacted]","stderr":"e","interrupted":false,"isImage":false,"noOutputExpected":false}),
+        "{doc}"
+    );
+}
+
+#[test]
+fn a_claude_object_rewrite_passes_verbatim_and_a_string_result_takes_the_string() {
+    let doc = post_tool_use_with(
+        "claude",
+        &[("mutator", r#"{"updated_result":{"stdout":"x"}}"#)],
+        BASH_RESULT_PAYLOAD,
+    );
+    assert_eq!(
+        doc["hookSpecificOutput"]["updatedToolOutput"],
+        json!({"stdout":"x"}),
+        "{doc}"
+    );
+    let string_result = BASH_RESULT_PAYLOAD.replace(
+        r#"{"stdout":"orig","stderr":"e","interrupted":false,"isImage":false,"noOutputExpected":false}"#,
+        r#""text""#,
+    );
+    let doc = post_tool_use_with(
+        "claude",
+        &[("mutator", r#"{"updated_result":"[redacted]"}"#)],
+        &string_result,
+    );
+    assert_eq!(doc["hookSpecificOutput"]["updatedToolOutput"], "[redacted]", "{doc}");
+}
+
+#[test]
+fn a_deny_after_a_result_rewrite_carries_both() {
+    let doc = post_tool_use(
+        "claude",
+        &[
+            ("mutator", r#"{"updated_result":"[redacted]"}"#),
+            ("gatekeeper", r#"{"decision":"deny","reason":"leaked"}"#),
+        ],
+    );
+    assert_eq!(doc["decision"], "block", "{doc}");
+    assert_eq!(doc["hookSpecificOutput"]["updatedToolOutput"], "[redacted]", "{doc}");
+}
+
+#[test]
+fn a_copilot_result_rewrite_is_a_success_text_result() {
+    let doc = post_tool_use("copilot", &[("mutator", r#"{"updated_result":{"a":1}}"#)]);
+    assert_eq!(
+        doc["modifiedResult"],
+        json!({"resultType": "success", "textResultForLlm": "{\"a\":1}"}),
+        "{doc}"
+    );
+}
+
 #[test]
 fn rows_with_no_opinion_exit_zero_with_empty_stdout() {
     let f = Fixture::new();

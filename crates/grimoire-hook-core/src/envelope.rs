@@ -196,6 +196,8 @@ pub struct ToolRef<'a> {
     pub name: &'a str,
     /// The tool-input object's bytes, as the client wrote them.
     pub input: &'a [u8],
+    /// A PostToolUse rewrite that replaces the client's result in `tool_result`; `raw` is untouched.
+    pub result: Option<&'a [u8]>,
 }
 
 /// Assemble the C-002 envelope: grim's fields, then `raw` spliced in verbatim.
@@ -259,11 +261,15 @@ pub fn build(meta: &EnvelopeMeta<'_>, raw: &[u8]) -> Result<Vec<u8>, EnvelopeErr
         out.extend_from_slice(b",\"");
         out.extend_from_slice(member.as_bytes());
         out.extend_from_slice(b"\":");
+        let rewritten = meta
+            .tool
+            .and_then(|tool| tool.result)
+            .filter(|_| member == "tool_result");
         let value = ENVELOPE_SOURCES
             .iter()
             .find(|(client, name, _)| *client == meta.client && *name == member)
             .and_then(|(_, _, path)| members.get(path));
-        out.extend_from_slice(value.map_or(&b"null"[..], |value| value.get().as_bytes()));
+        out.extend_from_slice(rewritten.unwrap_or_else(|| value.map_or(&b"null"[..], |v| v.get().as_bytes())));
     }
     out.push(b'}');
     Ok(out)
@@ -433,6 +439,7 @@ pub fn read_client_payload(raw: &[u8]) -> Option<ClientPayload<'_>> {
             input: members
                 .get(TOOL_INPUT_KEY)
                 .map_or(&b"{}"[..], |input| input.get().as_bytes()),
+            result: None,
         })
     });
     Some(ClientPayload {

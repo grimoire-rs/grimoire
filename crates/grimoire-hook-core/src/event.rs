@@ -72,6 +72,16 @@ impl CanonicalEvent {
             .iter()
             .any(|row| row.event == self && row.mutation.is_some())
     }
+
+    /// Whether any client can rewrite the tool result at this event: a query
+    /// over [`RESPONSE_PROJECTION`] for a row with a
+    /// [`ProjectionRow::result_rewrite`] target, true only at `PostToolUse`
+    /// once those rows exist.
+    pub fn admits_result_rewrite(self) -> bool {
+        RESPONSE_PROJECTION
+            .iter()
+            .any(|row| row.event == self && row.result_rewrite.is_some())
+    }
 }
 
 impl std::fmt::Display for CanonicalEvent {
@@ -96,9 +106,9 @@ pub enum HookTier {
     /// May return a verdict that blocks the operation. Valid only on an event
     /// that admits a verdict ([`CanonicalEvent::admits_verdict`]).
     Gatekeeper,
-    /// May rewrite the tool input. Valid only on
-    /// [`CanonicalEvent::PreToolUse`], and `Declined` per client for tools
-    /// whose input is a shell-command string (ADR decision K).
+    /// May rewrite the tool input at `PreToolUse` or the tool result at
+    /// `PostToolUse`. `Declined` per client for tools whose input is a
+    /// shell-command string.
     Mutator,
 }
 
@@ -117,8 +127,9 @@ impl HookTier {
 
     /// Whether this tier may be declared at `event` **in the manifest**.
     ///
-    /// `mutator` only at [`CanonicalEvent::PreToolUse`]; `gatekeeper` only on a
-    /// verdict-admitting event; `observer` everywhere. Enforced at `grim build`
+    /// `mutator` only where an input or a result rewrite is admitted
+    /// ([`CanonicalEvent::admits_mutation`], [`CanonicalEvent::admits_result_rewrite`]);
+    /// `gatekeeper` only on a verdict-admitting event; `observer` everywhere. Enforced at `grim build`
     /// (exit 65) — a per-client refusal is a separate, later decision.
     pub fn is_valid_at(self, event: CanonicalEvent) -> bool {
         match self {
@@ -126,7 +137,7 @@ impl HookTier {
             // nothing cannot be dishonoured by the moment it fires at.
             Self::Observer => true,
             Self::Gatekeeper => event.admits_verdict(),
-            Self::Mutator => event.admits_mutation(),
+            Self::Mutator => event.admits_mutation() || event.admits_result_rewrite(),
         }
     }
 }

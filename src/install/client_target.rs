@@ -2126,8 +2126,11 @@ mod tests {
         let (root, _tmp) = probe_root();
         for client in ClientTarget::ALL {
             let expected = match client {
-                // Both host every declarable pair at every event they support.
-                ClientTarget::Claude | ClientTarget::Codex => KindSupport::Native,
+                // Hosts every declarable pair at every event it supports.
+                ClientTarget::Claude => KindSupport::Native,
+                // No result-rewrite target at `PostToolUse`, where a mutator is
+                // declarable because Claude, Qoder and Copilot take one.
+                ClientTarget::Codex => KindSupport::Degraded,
                 // `verdict: &[]` at `PostToolUse`, where gatekeeper IS declarable
                 // because claude and codex both block there — a projection-table
                 // gap, matcher-independent, so it degrades the cell.

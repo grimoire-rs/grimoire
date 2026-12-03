@@ -24,7 +24,7 @@ mod tests {
     /// The rules, verbatim from `Vendor::hook_tier_support`'s own doc: no
     /// surface or no row ⇒ `Declined`; the tier's required field absent ⇒
     /// `Declined` (`gatekeeper` → a non-empty `verdict`, `mutator` →
-    /// `mutation`, `observer` → nothing); an absent `context` ⇒ `Degraded`;
+    /// `mutation` or `result_rewrite`, `observer` → nothing); an absent `context` ⇒ `Degraded`;
     /// else `Native`.
     #[test]
     fn hook_tier_support_is_a_query_over_the_projection_table_c021() {
@@ -41,7 +41,7 @@ mod tests {
                             Some(row) => {
                                 let required_present = match tier {
                                     HookTier::Gatekeeper => !row.verdict.is_empty(),
-                                    HookTier::Mutator => row.mutation.is_some(),
+                                    HookTier::Mutator => row.mutation.is_some() || row.result_rewrite.is_some(),
                                     HookTier::Observer => true,
                                 };
                                 if !required_present {
