@@ -344,6 +344,8 @@ DEPENDENCY_STATUS_KEYS = {"direct", "required_by", "moved_nested_bundles", "serv
 DEPENDENCY_ADD_KEYS = {"dropped", "moved", "pulled_in"}
 # The settings kind's change list, always present and `[]` for every other kind.
 SETTINGS_ADD_KEYS = {"settings_changes"}
+# The entries a run left in a user-owned config file, always present and `[]` normally.
+ABANDONED_ADD_KEYS = {"abandoned_entries"}
 
 
 def _tree(*roots: Path) -> dict[str, bytes]:
@@ -372,8 +374,9 @@ def test_hook_free_upgrade_is_unchanged(grim_at, project_dir: Path) -> None:
     runner = grim_at(project_dir)
     runner.run("init")
     added = runner.json("add", "./skills/demo")
-    assert set(added) == MAIN_ADD_KEYS | DEPENDENCY_ADD_KEYS | SETTINGS_ADD_KEYS, sorted(added)
+    assert set(added) == MAIN_ADD_KEYS | DEPENDENCY_ADD_KEYS | SETTINGS_ADD_KEYS | ABANDONED_ADD_KEYS, sorted(added)
     assert added["settings_changes"] == []
+    assert added["abandoned_entries"] == []
 
     roots = (project_dir, Path(runner.grim_home), runner.home)
     before = _tree(*roots)

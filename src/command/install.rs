@@ -595,6 +595,7 @@ pub(crate) fn finish(
     let InstallRun {
         items: outcomes,
         settings,
+        abandoned,
         ..
     } = run;
     let mut entries = Vec::with_capacity(outcomes.len());
@@ -668,8 +669,13 @@ pub(crate) fn finish(
         }
         return Err(err.with_settings(settings).into());
     }
+    let mut left: Vec<_> = abandoned.into_iter().map(|(_, left)| left.entry).collect();
+    left.sort();
+    left.dedup();
     Ok((
-        InstallReport::new(entries).with_settings_changes(settings.changes),
+        InstallReport::new(entries)
+            .with_settings_changes(settings.changes)
+            .with_abandoned_entries(left),
         ExitCode::Success,
     ))
 }
@@ -862,6 +868,29 @@ mod tests {
         assert_eq!(code, ExitCode::Success);
         let v = serde_json::to_value(&report).unwrap();
         assert_eq!(v["settings_changes"][0]["package"], "team");
+    }
+
+    #[test]
+    fn finish_puts_abandoned_entries_on_the_report() {
+        let mut run = run_of(Vec::new());
+        let entry = crate::install::uninstall::AbandonedEntry {
+            path: "/h/.claude.json".into(),
+            pointer: "/mcpServers/srv".to_string(),
+            element: None,
+        };
+        let left = |kind| {
+            (
+                kind,
+                crate::install::settings_phase::Abandoned {
+                    package: "p".into(),
+                    entry: entry.clone(),
+                },
+            )
+        };
+        run.abandoned = vec![left(ArtifactKind::Mcp), left(ArtifactKind::Mcp)];
+        let (report, _) = finish(run, &Default::default()).expect("a clean run");
+        let v = serde_json::to_value(&report).unwrap();
+        assert_eq!(v["abandoned_entries"].as_array().map(Vec::len), Some(1), "{v}");
     }
 
     #[test]
