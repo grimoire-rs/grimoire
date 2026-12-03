@@ -314,7 +314,7 @@ Rows reachable only by the `vendor` object (grim owns no canonical member for th
 | Pre `additionalContext` | context | `context` | - | P:468 |
 | Pre `updatedInput` | rewrite | workaround: `vendor.qoder.hookSpecificOutput.updatedInput`; the canonical mutator is declined (no live run has proved it applies) | - | P:468-474; doc |
 | Post `updatedToolOutput` | replace output | `updated_result` | - | P:500 |
-| Post `updatedMCPToolOutput` | replace MCP output | workaround: `vendor.qoder.hookSpecificOutput.updatedMCPToolOutput` | - | doc |
+| Post `updatedMCPToolOutput` | replace MCP output | `vendor.qoder.hookSpecificOutput.updatedMCPToolOutput` (the decided path, 2026-12-03) | - | doc |
 | Post `additionalContext` | context | `context` | - | P:485 |
 | Stop block (exit 2, or top-level `decision` `deny`) | keep going | workaround: observer plus `vendor.qoder.decision` (not grim-owned at Stop); the Stop row has no verdict, so a gatekeeper is declined. CLI page says `deny`, SDK page says `block`: both reachable | - | P:509; test projection.rs:757; doc; documented, not verified 2026-12-03: Qoder 1.1.102 not logged in |
 | Stop `clearContext` | clear the context | `vendor.qoder.hookSpecificOutput.clearContext` | - | doc |
@@ -503,6 +503,7 @@ Issue: [#438](https://github.com/grimoire-rs/grimoire/issues/438)
 
 `updatedMCPToolOutput` is reachable only through the vendor object.
 Grim would need a `result_rewrite` target or a statement that the vendor object is the path.
+Decided 2026-12-03: the `vendor` object is the path (`vendor.qoder.hookSpecificOutput.updatedMCPToolOutput`) and no second rewrite target is added, recorded in `hooks.md`; documented, not verified by a live run.
 
 ### Qoder: Stop gatekeeper verdict
 
