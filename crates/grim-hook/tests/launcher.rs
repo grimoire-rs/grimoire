@@ -180,6 +180,42 @@ fn a_verdict_is_projected_to_stdout_with_exit_zero() {
     assert_denied(&f.fire());
 }
 
+/// Fires a Codex `PreToolUse` gatekeeper that answers `script`, returning stdout as JSON.
+fn codex_pre_tool_use(script: &str) -> Value {
+    let f = Fixture::new();
+    let mut row = f.row("g", "gatekeeper", script);
+    row["client"] = json!("codex");
+    f.write_table(&Fixture::table_of(vec![row]));
+    let out = f.run(&["codex", "PreToolUse", ROOT], f.stdin(PAYLOAD.as_bytes()));
+    assert_exit(&out, 0);
+    serde_json::from_str(&out.stdout).unwrap_or_else(|e| panic!("{e}: {:?}", out.stdout))
+}
+
+#[test]
+fn a_codex_deny_carries_its_reason_nested_and_top_level() {
+    let doc = codex_pre_tool_use(r#"cat >/dev/null; printf '%s' '{"decision":"deny","reason":"r"}'"#);
+    let nested = &doc["hookSpecificOutput"];
+    assert_eq!(nested["permissionDecision"], "deny", "{doc}");
+    assert_eq!(nested["permissionDecisionReason"], "r", "{doc}");
+    assert_eq!(doc["reason"], "r", "{doc}");
+}
+
+#[test]
+fn a_codex_deny_without_a_reason_carries_the_fallback_in_both_places() {
+    let doc = codex_pre_tool_use(r#"cat >/dev/null; printf '%s' '{"decision":"deny"}'"#);
+    assert_eq!(
+        doc["hookSpecificOutput"]["permissionDecisionReason"], "denied by grim hook guard/g",
+        "{doc}"
+    );
+    assert_eq!(doc["reason"], "denied by grim hook guard/g", "{doc}");
+}
+
+#[test]
+fn a_codex_deny_with_a_blank_reason_carries_the_fallback() {
+    let doc = codex_pre_tool_use(r#"cat >/dev/null; printf '%s' '{"decision":"deny","reason":"  "}'"#);
+    assert_eq!(doc["reason"], "denied by grim hook guard/g", "{doc}");
+}
+
 #[test]
 fn rows_with_no_opinion_exit_zero_with_empty_stdout() {
     let f = Fixture::new();

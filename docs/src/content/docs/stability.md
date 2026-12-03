@@ -739,6 +739,11 @@ same seam the installer uses to decide whether a pass is a no-op.
 Remediation is `grim install`; `outputs_pending` never moves `state` and
 never affects the exit code.
 
+### Hook changes after 0.17.0 {#unstable-hook-changes-after-0-17}
+
+- A Codex `PreToolUse` deny carries `hookSpecificOutput.permissionDecisionReason` as well as the top-level `reason`. Codex 0.173.0 blocks the call on it.
+- A deny whose handler gave no reason carries the text `denied by grim hook <artifact>/<id>` on every client, because Codex rejects an empty reason.
+
 ## The compatibility promise {#promise}
 
 Vendor layout moving is not, by itself, a compatibility break — provided

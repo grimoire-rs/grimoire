@@ -350,6 +350,12 @@ At `PreToolUse`:
 | [Copilot][copilot] | `hookSpecificOutput.permissionDecision` | `hookSpecificOutput.updatedInput` |
 | [Qoder][qoder] (unverified, no live firing test yet) | `hookSpecificOutput.permissionDecision` | not supported |
 
+A `deny` carries its reason in every field the client reads. On Codex that is
+both `reason` and `hookSpecificOutput.permissionDecisionReason`. A `deny` whose
+handler gave no reason gets the text `denied by grim hook <artifact>/<id>`, on
+every client, because Codex rejects an empty reason. An empty or blank reason
+takes that default text too.
+
 At `PostToolUse` and `Stop`, most clients accept only a blocking verdict. Where
 a client cannot express a verdict at that event, grim adjusts it:
 

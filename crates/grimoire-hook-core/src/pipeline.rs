@@ -804,7 +804,15 @@ fn assemble(outcomes: &[HookOutcome], input: Option<&[u8]>, rewrote: &[String]) 
 
     CanonicalResponse {
         decision,
-        reason: deciding.and_then(|outcome| outcome.response.reason.clone()),
+        // A deny always carries text: Codex rejects an empty reason.
+        reason: deciding.and_then(|outcome| {
+            outcome
+                .response
+                .reason
+                .clone()
+                .filter(|text| !text.trim().is_empty())
+                .or_else(|| (decision == Decision::Deny).then(|| format!("denied by grim hook {}", outcome.hook)))
+        }),
         context: (!context.is_empty()).then(|| context.join("\n")),
         user_message: outcomes
             .iter()
@@ -2165,6 +2173,34 @@ mod tests {
             },
             withheld: None,
         }
+    }
+
+    #[test]
+    fn a_deny_without_a_reason_names_the_deciding_hook() {
+        let mut silent = outcome(HookTier::Gatekeeper, Decision::Deny);
+        silent.hook = "guard/silent".to_string();
+        let response = assemble(&[outcome(HookTier::Observer, Decision::Deny), silent], None, &[]);
+        assert_eq!(response.reason.as_deref(), Some("denied by grim hook guard/silent"));
+    }
+
+    #[test]
+    fn a_deny_with_a_blank_reason_names_the_deciding_hook() {
+        for blank in ["", "  \t"] {
+            let mut silent = outcome(HookTier::Gatekeeper, Decision::Deny);
+            silent.hook = "guard/blank".to_string();
+            silent.response.reason = Some(blank.to_string());
+            let response = assemble(&[silent], None, &[]);
+            assert_eq!(response.reason.as_deref(), Some("denied by grim hook guard/blank"));
+        }
+    }
+
+    #[test]
+    fn a_deny_keeps_the_hooks_own_reason_and_an_allow_gets_none() {
+        let mut said = outcome(HookTier::Gatekeeper, Decision::Deny);
+        said.response.reason = Some("nope".to_string());
+        assert_eq!(assemble(&[said], None, &[]).reason.as_deref(), Some("nope"));
+        let allow = assemble(&[outcome(HookTier::Gatekeeper, Decision::Allow)], None, &[]);
+        assert_eq!(allow.reason, None);
     }
 
     /// Decision O part 1: mutators are a separate phase, in declaration order.
