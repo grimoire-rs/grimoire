@@ -8,6 +8,7 @@ only what the lock still declares. The workspace is consented through
 `grim hook allow`: without a consent record the follow-up install disarms
 everything for the wrong reason and hides the bug.
 """
+
 from __future__ import annotations
 
 import json
@@ -22,7 +23,8 @@ from src.hook_launcher import run_launcher
 from src.runner import GrimRunner
 
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 HOOK_TOML = """\
@@ -78,21 +80,33 @@ def _fire(runner, project_dir: Path, token: str, log: Path) -> list[str]:
         "session_id": "s",
     }
     fired = run_launcher(
-        _table(runner).parent / "grim-hook", "claude", "PreToolUse", token, stdin=json.dumps(envelope)
+        _table(runner).parent / "grim-hook",
+        "claude",
+        "PreToolUse",
+        token,
+        stdin=json.dumps(envelope),
     )
     assert fired.returncode == 0, fired.stderr
     return sorted(log.read_text(encoding="utf-8").split())
 
 
 def _declared_hooks(runner) -> tuple[list[str], list[str]]:
-    status = sorted(i["name"] for i in runner.json("status")["items"] if i["kind"] == "hook")
+    status = sorted(
+        i["name"] for i in runner.json("status")["items"] if i["kind"] == "hook"
+    )
     listed = sorted({i["artifact"] for i in runner.json("hook", "list")["items"]})
     return status, listed
 
 
-@pytest.mark.parametrize("install", [(), ("--trust-hooks",)], ids=["consent", "trust-hooks"])
+@pytest.mark.parametrize(
+    "install", [(), ("--trust-hooks",)], ids=["consent", "trust-hooks"]
+)
 def test_remove_then_install_disarms_the_removed_hook(
-    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str, install: tuple[str, ...]
+    grim_at,
+    project_dir: Path,
+    tmp_path: Path,
+    unique_repo: str,
+    install: tuple[str, ...],
 ) -> None:
     log = tmp_path / "fired.log"
     guard = _publish(unique_repo, "shell-guard", log)
@@ -103,15 +117,23 @@ def test_remove_then_install_disarms_the_removed_hook(
     runner.run("lock")
     runner.run("hook", "allow")
     runner.run("install")
-    assert _armed(runner) == ["fmt-gate", "shell-guard"] and _claude_marked(project_dir), "precondition: both arm"
+    assert _armed(runner) == ["fmt-gate", "shell-guard"] and _claude_marked(
+        project_dir
+    ), "precondition: both arm"
     [token] = json.loads(_table(runner).read_text(encoding="utf-8"))["roots"]
-    assert _fire(runner, project_dir, token, log) == ["fmt-gate", "shell-guard"], "POSITIVE CONTROL: both fire"
+    assert _fire(runner, project_dir, token, log) == ["fmt-gate", "shell-guard"], (
+        "POSITIVE CONTROL: both fire"
+    )
 
     runner.run("remove", "hook", "shell-guard")
     runner.run("install", *install)
 
-    assert _armed(runner) == ["fmt-gate"], "the removed hook must leave the dispatch table"
-    assert _fire(runner, project_dir, token, log) == ["fmt-gate"], "the removed hook must not fire"
+    assert _armed(runner) == ["fmt-gate"], (
+        "the removed hook must leave the dispatch table"
+    )
+    assert _fire(runner, project_dir, token, log) == ["fmt-gate"], (
+        "the removed hook must not fire"
+    )
     assert _claude_marked(project_dir), "a surviving hook keeps the registration"
     assert _declared_hooks(runner) == (["fmt-gate"], ["fmt-gate"])
 
@@ -120,7 +142,9 @@ def test_remove_then_install_disarms_the_removed_hook(
 
     assert _armed(runner) == []
     assert _fire(runner, project_dir, token, log) == []
-    assert not _claude_marked(project_dir), "the last hook gone, the registration is reaped"
+    assert not _claude_marked(project_dir), (
+        "the last hook gone, the registration is reaped"
+    )
     assert _declared_hooks(runner) == ([], [])
 
 
@@ -145,7 +169,11 @@ def test_a_hook_line_deleted_by_hand_disarms_after_an_offline_lock(
     assert _armed(runner) == ["fmt-gate", "shell-guard"], "precondition: both arm"
     [token] = json.loads(_table(runner).read_text(encoding="utf-8"))["roots"]
     config = project_dir / "grimoire.toml"
-    config.write_text(re.sub(r"(?m)^shell-guard = .*\n", "", config.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    config.write_text(
+        re.sub(r"(?m)^shell-guard = .*\n", "", config.read_text(encoding="utf-8")),
+        encoding="utf-8",
+        newline="\n",
+    )
     empty = tmp_path / "empty-home"
     empty.mkdir()
 

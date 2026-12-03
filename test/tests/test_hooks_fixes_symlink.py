@@ -6,6 +6,7 @@ Issue #117 for the hook registration: `~/.claude/settings.json` managed by
 stow/yadm is a symlink, and grim must write the registration into the real
 file rather than replace the link with a regular file.
 """
+
 from __future__ import annotations
 
 import os
@@ -16,7 +17,9 @@ import pytest
 
 from src.helpers import make_artifact, write_config
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="symlinked dotfiles and the hook launcher are POSIX-only")
+pytestmark = pytest.mark.skipif(
+    os.name == "nt", reason="symlinked dotfiles and the hook launcher are POSIX-only"
+)
 
 HOOK_TOML = """\
 schema = 1
@@ -41,7 +44,10 @@ def test_global_hook_arms_and_disarms_through_a_symlinked_settings_file(
     hook = make_artifact(
         f"{unique_repo}/shell-guard",
         "hook",
-        {"shell-guard/hook.toml": HOOK_TOML, "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\n"},
+        {
+            "shell-guard/hook.toml": HOOK_TOML,
+            "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\n",
+        },
         tag="1",
     )
     runner = grim_at(project_dir)
@@ -55,11 +61,15 @@ def test_global_hook_arms_and_disarms_through_a_symlinked_settings_file(
     runner.run("config", "set", "options.experimental.hooks", "true", "--global")
     runner.run("add", "--kind", "hook", hook.fq, "--global")
     assert link.is_symlink(), "arming must keep the dotfiles link"
-    assert MARKER in real.read_text(encoding="utf-8"), "the registration lands in the real file"
+    assert MARKER in real.read_text(encoding="utf-8"), (
+        "the registration lands in the real file"
+    )
 
     runner.run("uninstall", "--global", "hook", "shell-guard")
     assert link.is_symlink(), "disarming must keep the dotfiles link"
-    assert MARKER not in real.read_text(encoding="utf-8"), "the registration is reaped from the real file"
+    assert MARKER not in real.read_text(encoding="utf-8"), (
+        "the registration is reaped from the real file"
+    )
     assert '"permissions"' in real.read_text(encoding="utf-8")
 
 
@@ -84,4 +94,6 @@ def test_a_project_claude_dir_linked_out_of_the_workspace_is_never_written(
     runner.run("lock")
     runner.run("install")
 
-    assert settings.read_text(encoding="utf-8") == owned, "the other project's registrations survive"
+    assert settings.read_text(encoding="utf-8") == owned, (
+        "the other project's registrations survive"
+    )

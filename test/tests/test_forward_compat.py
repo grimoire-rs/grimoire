@@ -8,6 +8,7 @@ cannot read. Every path that resolves or materializes content (`lock`,
 grim. `describe` only reads metadata, so it keeps working and shows what the
 artifact is.
 """
+
 from __future__ import annotations
 
 import json
@@ -66,7 +67,9 @@ def test_install_refuses_unknown_required_feature(
     grim_at, project_dir: Path, unique_repo: str
 ) -> None:
     good = make_artifact(f"{unique_repo}/good", "skill", _skill_files("good"), tag="1")
-    stand_in = make_artifact(f"{unique_repo}/future", "skill", _skill_files("future"), tag="1")
+    stand_in = make_artifact(
+        f"{unique_repo}/future", "skill", _skill_files("future"), tag="1"
+    )
     runner = _locked(grim_at, project_dir, {"good": good.fq, "future": stand_in.fq})
     future = make_artifact(
         f"{unique_repo}/future",
@@ -142,7 +145,9 @@ def _three_layer(repo: str) -> str:
 def test_three_layer_manifest_refused_at_install_and_fetch(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
-    stand_in = make_artifact(f"{unique_repo}/three", "skill", _skill_files("three"), tag="1")
+    stand_in = make_artifact(
+        f"{unique_repo}/three", "skill", _skill_files("three"), tag="1"
+    )
     runner = _locked(grim_at, project_dir, {"three": stand_in.fq})
     ref = f"{registry}/{_three_layer(f'{unique_repo}/three')}"
     _repin(project_dir, stand_in.digest, tag_digest(f"{unique_repo}/three", "1"))

@@ -24,6 +24,7 @@ to every other host, lookalikes included (D-1). That is what lets the
 `--up` happy path run end to end without a test-only seam in production
 code.
 """
+
 from __future__ import annotations
 
 import json
@@ -89,7 +90,9 @@ def _publish(
 ) -> None:
     """Serve an index carrying one rated and one unrated pointer."""
     (root / "all.json").write_text(
-        json.dumps([_package("rated", RATED), _package("unrated", UNRATED)]), encoding="utf-8", newline="\n"
+        json.dumps([_package("rated", RATED), _package("unrated", UNRATED)]),
+        encoding="utf-8",
+        newline="\n",
     )
     stats: dict = {
         "schema_version": 1,
@@ -114,7 +117,9 @@ def _publish(
 
 def _index_config(project_dir: Path, locator: str) -> None:
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\nalias = "hub"\nindex = "{locator}"\ndefault = true\n\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        f'[[registries]]\nalias = "hub"\nindex = "{locator}"\ndefault = true\n\n[skills]\n\n[rules]\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -328,7 +333,9 @@ def _votes_key(reference: str) -> str:
 
 
 def _stored_vote(runner, reference: str) -> dict:
-    stored = json.loads((Path(runner.grim_home) / "state" / "votes.json").read_text(encoding="utf-8"))
+    stored = json.loads(
+        (Path(runner.grim_home) / "state" / "votes.json").read_text(encoding="utf-8")
+    )
     return stored["votes"][_votes_key(reference)]
 
 
@@ -349,7 +356,9 @@ def _vote(runner, forge, *args: str, stdin: str):
     )
 
 
-def test_an_up_vote_succeeds_and_reports_the_forge_state(forge_project, fake_forge) -> None:
+def test_an_up_vote_succeeds_and_reports_the_forge_state(
+    forge_project, fake_forge
+) -> None:
     """The whole write path in one run: argv, the confirmation gate, row
     resolution, the mutation, and the report. Every other test in this file
     stops at a gate, so without this one nothing proves the flag works."""
@@ -429,11 +438,15 @@ def test_the_report_and_the_store_follow_the_forge_not_the_request(
     fake_forge.contrary = True
 
     result = _vote(forge_project, fake_forge, "--up", stdin="ghp_x")
-    assert result.returncode == 0, f"a disagreeing forge is not an error: {result.stderr}"
+    assert result.returncode == 0, (
+        f"a disagreeing forge is not an error: {result.stderr}"
+    )
 
     report = json.loads(result.stdout)
     assert report["action"] == "up", "the request is still reported as made"
-    assert report["viewer_up"] is False, "but the state is the forge's answer, not the request"
+    assert report["viewer_up"] is False, (
+        "but the state is the forge's answer, not the request"
+    )
     assert _stored_vote(forge_project, RATED)["voted"] is False, (
         "and the cache stores what the forge said, so the next reader is not told "
         "something the forge never said"
@@ -463,14 +476,18 @@ def test_dry_run_reports_the_resolved_host_without_a_credential(rated_project) -
 def test_dry_run_works_offline(rated_project) -> None:
     """S-020: a dry run makes no forge request at all, so `--offline` — which
     hard-refuses a real vote at 81 — must not block it."""
-    result = _rate(rated_project, "--format", "json", "rate", RATED, "--dry-run", "--offline")
+    result = _rate(
+        rated_project, "--format", "json", "rate", RATED, "--dry-run", "--offline"
+    )
     assert result.returncode == 0, f"a dry run must work offline: {result.stderr}"
     report = json.loads(result.stdout)
     assert report["host"] == "api.github.com"
     assert report["viewer_up"] is None, "nothing was asked, so nothing is known"
 
 
-def test_bare_dry_run_reads_no_credential_and_leaves_viewer_up_null(ghes_project) -> None:
+def test_bare_dry_run_reads_no_credential_and_leaves_viewer_up_null(
+    ghes_project,
+) -> None:
     """C-023: the bare `--dry-run` contract is unchanged. No credential is
     read — a sentinel in the ladder must not be consumed, and the run must
     not fail at 80 the way a credential-needing path would — and no request
@@ -526,7 +543,9 @@ def test_a_credentialed_dry_run_needs_no_yes_and_never_reports_not_voted(
     assert report["viewer_up"] is None, "a failed query is unknown, never not-voted"
     assert report["viewer_up"] is not False, "never renders as not-voted"
     assert report["host"] == GHES_HOST
-    assert secret not in result.stdout + result.stderr, "the credential must never be echoed"
+    assert secret not in result.stdout + result.stderr, (
+        "the credential must never be echoed"
+    )
 
 
 def test_a_credentialed_dry_run_still_fails_closed_on_a_token_host_mismatch(
@@ -602,7 +621,14 @@ def test_a_credentialed_dry_run_on_an_unrated_provider_asks_nothing(
 
     secret = "ghp_thistokenhasnowheretogo"
     result = _run_with_stdin(
-        runner, "--format", "json", "rate", RATED, "--dry-run", "--token-stdin", stdin=secret
+        runner,
+        "--format",
+        "json",
+        "rate",
+        RATED,
+        "--dry-run",
+        "--token-stdin",
+        stdin=secret,
     )
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
@@ -630,7 +656,9 @@ def test_dry_run_reports_the_host_the_index_declared(ghes_project) -> None:
     assert report["host_source"] == "index"
 
 
-def test_an_index_that_declares_nothing_keeps_the_provider_default(rated_project) -> None:
+def test_an_index_that_declares_nothing_keeps_the_provider_default(
+    rated_project,
+) -> None:
     """The unchanged path: no `providers.rating_host` means the built-in
     per-provider host, reported as such."""
     result = _rate(rated_project, "--format", "json", "rate", RATED, "--dry-run")
@@ -680,7 +708,9 @@ def test_an_unrecognised_provider_refuses_a_real_vote(
 # ---------------------------------------------------------------------------
 
 
-def test_token_host_mismatch_refuses_before_the_token_reaches_a_header(ghes_project) -> None:
+def test_token_host_mismatch_refuses_before_the_token_reaches_a_header(
+    ghes_project,
+) -> None:
     """S-021: an extension that pipes a github.com token for a GHES ref is
     refused at 80 naming both hosts. This is the guarantee that does not
     depend on the client being correct."""
@@ -698,7 +728,9 @@ def test_token_host_mismatch_refuses_before_the_token_reaches_a_header(ghes_proj
     assert result.returncode == 80, f"expected an auth refusal: {result.stderr}"
     assert "api.github.com" in result.stderr, "names the declared host"
     assert GHES_HOST in result.stderr, "names the resolved host"
-    assert secret not in result.stdout + result.stderr, "the credential must never be echoed"
+    assert secret not in result.stdout + result.stderr, (
+        "the credential must never be echoed"
+    )
 
 
 def test_token_host_never_matches_a_lookalike(ghes_project) -> None:
@@ -716,7 +748,9 @@ def test_token_host_never_matches_a_lookalike(ghes_project) -> None:
             hostile,
             stdin="ghp_x",
         )
-        assert result.returncode == 80, f"{hostile} must not match {GHES_HOST}: {result.stderr}"
+        assert result.returncode == 80, (
+            f"{hostile} must not match {GHES_HOST}: {result.stderr}"
+        )
 
 
 def test_a_matching_token_host_passes_the_gate(ghes_project) -> None:
@@ -732,7 +766,9 @@ def test_a_matching_token_host_passes_the_gate(ghes_project) -> None:
         GHES_HOST,
         stdin="ghp_x",
     )
-    assert result.returncode == 69, f"expected to get as far as the unreachable forge: {result.stderr}"
+    assert result.returncode == 69, (
+        f"expected to get as far as the unreachable forge: {result.stderr}"
+    )
 
 
 def test_token_host_stands_on_its_own(rated_project) -> None:
@@ -740,8 +776,12 @@ def test_token_host_stands_on_its_own(rated_project) -> None:
     and needs the same way to declare its destination, so the flag no longer
     depends on a sibling — a matching declaration is simply accepted and the
     run proceeds to the credential ladder (80, no token to be found)."""
-    result = _rate(rated_project, "rate", RATED, "--yes", "--token-host", "api.github.com")
-    assert result.returncode == 80, f"past the usage gate, refused at the ladder: {result.stderr}"
+    result = _rate(
+        rated_project, "rate", RATED, "--yes", "--token-host", "api.github.com"
+    )
+    assert result.returncode == 80, (
+        f"past the usage gate, refused at the ladder: {result.stderr}"
+    )
 
     # And it still gates: a wrong declaration is refused before anything else.
     mismatch = _rate(rated_project, "rate", RATED, "--yes", "--token-host", "evil.tld")
@@ -754,7 +794,9 @@ def test_token_host_stands_on_its_own(rated_project) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_an_env_credential_must_name_an_index_declared_host(ghes_project, fake_forge) -> None:
+def test_an_env_credential_must_name_an_index_declared_host(
+    ghes_project, fake_forge
+) -> None:
     """`GRIM_RATE_TOKEN` is host-agnostic, so nothing binds it to a
     destination the way the `gh`/CI rungs are bound. Against a host the
     *index* chose, grim refuses until the caller names it — and the refusal
@@ -790,7 +832,9 @@ def test_a_piped_credential_must_name_an_index_declared_host(ghes_project) -> No
     assert secret not in result.stdout + result.stderr
 
 
-def test_an_env_credential_votes_once_the_host_is_declared(forge_project, fake_forge) -> None:
+def test_an_env_credential_votes_once_the_host_is_declared(
+    forge_project, fake_forge
+) -> None:
     """And the way out works end to end: `--token-host` naming the resolved
     host lets `GRIM_RATE_TOKEN` through to the forge."""
     secret = "ghp_thistokenreachesexactlyoneheader"
@@ -826,7 +870,9 @@ def test_a_bare_dry_run_is_never_gated(ghes_project) -> None:
         "--dry-run",
         env_extra={"GRIM_RATE_TOKEN": "ghp_exported_but_never_read"},
     )
-    assert result.returncode == 0, f"the handshake needs no declaration: {result.stderr}"
+    assert result.returncode == 0, (
+        f"the handshake needs no declaration: {result.stderr}"
+    )
     report = json.loads(result.stdout)
     assert report["host"] == GHES_HOST
     assert report["host_source"] == "index"
@@ -839,7 +885,9 @@ def test_the_host_matched_ladder_is_not_gated(ghes_project) -> None:
     declaration."""
     result = _rate(ghes_project, "rate", RATED, "--yes")
     assert result.returncode == 80, result.stderr
-    assert "--token-host" not in result.stderr, f"this is the ladder refusal: {result.stderr}"
+    assert "--token-host" not in result.stderr, (
+        f"this is the ladder refusal: {result.stderr}"
+    )
     assert "GRIM_RATE_TOKEN" in result.stderr, result.stderr
 
 
@@ -894,7 +942,9 @@ def test_a_remote_index_may_not_declare_a_loopback_host(
 # ---------------------------------------------------------------------------
 
 
-def test_a_non_interactive_run_without_yes_refuses_naming_the_flag(rated_project) -> None:
+def test_a_non_interactive_run_without_yes_refuses_naming_the_flag(
+    rated_project,
+) -> None:
     """S-018: never a hang, never an unconfirmed vote."""
     result = _rate(rated_project, "rate", RATED)
     assert result.returncode == 64, result.stderr
@@ -904,7 +954,9 @@ def test_a_non_interactive_run_without_yes_refuses_naming_the_flag(rated_project
 def test_token_stdin_without_yes_is_a_usage_error(ghes_project) -> None:
     """S-019: stdin carries the credential, so it cannot also carry a `y`,
     and the prompt is never rerouted to /dev/tty."""
-    result = _run_with_stdin(ghes_project, "rate", RATED, "--token-stdin", stdin="ghp_x")
+    result = _run_with_stdin(
+        ghes_project, "rate", RATED, "--token-stdin", stdin="ghp_x"
+    )
     assert result.returncode == 64, result.stderr
     assert "--yes" in result.stderr, result.stderr
 
@@ -921,7 +973,9 @@ def test_up_and_remove_together_is_a_usage_error(rated_project) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_empty_piped_input_is_an_auth_error_and_never_falls_through(ghes_project) -> None:
+def test_empty_piped_input_is_an_auth_error_and_never_falls_through(
+    ghes_project,
+) -> None:
     """C-006: the caller *stated* it was supplying a credential, so silently
     voting as somebody else is worse than failing."""
     for empty in ("", "\n", "   \n"):
@@ -955,7 +1009,9 @@ def test_multi_line_piped_input_is_a_usage_error(ghes_project) -> None:
         stdin=f"{secret}\nextra\n",
     )
     assert result.returncode == 64, result.stderr
-    assert secret not in result.stdout + result.stderr, "the credential must never be echoed"
+    assert secret not in result.stdout + result.stderr, (
+        "the credential must never be echoed"
+    )
 
 
 def test_there_is_no_token_value_flag(rated_project) -> None:
@@ -1094,7 +1150,9 @@ def test_offline_does_not_refetch_the_stats_for_an_unrated_row(
 def _two_index_config(project_dir: Path, first: str, second: str) -> None:
     (project_dir / "grimoire.toml").write_text(
         f'[[registries]]\nalias = "hub"\nindex = "{first}"\ndefault = true\n\n'
-        f'[[registries]]\nalias = "mirror"\nindex = "{second}"\n\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        f'[[registries]]\nalias = "mirror"\nindex = "{second}"\n\n[skills]\n\n[rules]\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -1141,11 +1199,22 @@ def _commit_pointers(repo: Path, names: list[str]) -> None:
         entry = repo / "index" / "github.com" / "acme" / name
         entry.mkdir(parents=True, exist_ok=True)
         (entry / "metadata.json").write_text(
-            json.dumps(_package(name, f"ghcr.io/acme/skills/{name}")), encoding="utf-8", newline="\n"
+            json.dumps(_package(name, f"ghcr.io/acme/skills/{name}")),
+            encoding="utf-8",
+            newline="\n",
         )
     for args in (
         ["add", "-A"],
-        ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", ",".join(names)],
+        [
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "-m",
+            ",".join(names),
+        ],
     ):
         subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 
@@ -1158,7 +1227,9 @@ def test_an_unrated_git_index_row_is_not_recloned_to_look_for_stats(
     would carry the new pointer into the cache."""
     repo = _git_index_repo(tmp_path, ["unrated"])
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\nalias = "hub"\nindex = "{repo.as_posix()}"\ndefault = true\n\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        f'[[registries]]\nalias = "hub"\nindex = "{repo.as_posix()}"\ndefault = true\n\n[skills]\n\n[rules]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     _warm_catalog(runner)
@@ -1268,7 +1339,9 @@ def test_an_unknown_provider_value_never_breaks_the_catalog_build(
     and unknown top-level keys degrade the artifact to "readable, not
     writable" — they never take the whole catalog down."""
     root, base = http_index
-    (root / "all.json").write_text(json.dumps([_package("rated", RATED)]), encoding="utf-8", newline="\n")
+    (root / "all.json").write_text(
+        json.dumps([_package("rated", RATED)]), encoding="utf-8", newline="\n"
+    )
     (root / "stats.json").write_text(
         json.dumps(
             {
@@ -1283,7 +1356,9 @@ def test_an_unknown_provider_value_never_breaks_the_catalog_build(
                 },
                 "future_top_level_key": True,
             }
-        ), encoding="utf-8", newline="\n"
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
     _index_config(project_dir, base)
     runner = grim_at(project_dir)

@@ -15,6 +15,7 @@ lands in later waves (WP-I onward) and its own `test_hooks_*.py` suite
 (WP-O). This file only proves the harness plumbing those tests will stand
 on is correct today.
 """
+
 from __future__ import annotations
 
 import base64
@@ -54,7 +55,8 @@ def test_run_stdin_reaches_the_binary(grim: GrimRunner, tmp_path: Path) -> None:
 
     result = grim.run(
         "login",
-        "-u", "smoketest",
+        "-u",
+        "smoketest",
         "--password-stdin",
         "--allow-insecure-store",
         "--no-verify",
@@ -82,7 +84,8 @@ def test_run_omits_stdin_by_default(grim: GrimRunner, tmp_path: Path) -> None:
 
     result = grim.run(
         "login",
-        "-u", "smoketest",
+        "-u",
+        "smoketest",
         "--password-stdin",
         "--allow-insecure-store",
         "ghcr.io",
@@ -160,7 +163,9 @@ def test_hostile_hook_clone_payload_would_fire_if_actually_executed(
 
     subprocess.run(["/bin/sh", str(clone.payload)], check=True)
 
-    assert clone.sentinel.exists(), "the planted payload must be a real executable sentinel"
+    assert clone.sentinel.exists(), (
+        "the planted payload must be a real executable sentinel"
+    )
 
 
 def test_hostile_clone_today_grim_status_never_touches_the_planted_payload(

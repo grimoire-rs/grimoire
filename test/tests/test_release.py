@@ -6,6 +6,7 @@ These build a *real* local skill directory / rule file in a tmp path and
 `grim release` it (not `make_artifact`), exercising the full
 validate → pack → push → cascade-tag path against the live registry.
 """
+
 from __future__ import annotations
 
 import json
@@ -30,7 +31,9 @@ def _assert_tag_absent(repo_path: str, tag: str) -> None:
     except HTTPError as exc:
         assert exc.code == 404, f"expected a 404 for {repo_path}:{tag}, got {exc.code}"
         return
-    raise AssertionError(f"{repo_path}:{tag} unexpectedly resolved — the release was not refused")
+    raise AssertionError(
+        f"{repo_path}:{tag} unexpectedly resolved — the release was not refused"
+    )
 
 
 def _local_skill(project_dir: Path, name: str = "code-review") -> Path:
@@ -182,7 +185,9 @@ def test_rerelease_moves_preexisting_floating_tags(
     )
 
     # Different content, higher version, same repo.
-    (skill / "scripts/run.sh").write_text("echo v1.1.0 CHANGED\n", encoding="utf-8", newline="\n")
+    (skill / "scripts/run.sh").write_text(
+        "echo v1.1.0 CHANGED\n", encoding="utf-8", newline="\n"
+    )
     v2 = runner.json("release", str(skill), f"{repo}:1.1.0")
     digest_b = v2["manifest_digest"]
     assert digest_b != digest_a, "1.1.0 must produce a different digest"
@@ -319,7 +324,9 @@ def test_release_skip_existing_skips_published_version(
 
     # Change content, same version, --skip-existing → skipped, not error,
     # and the registry digest must NOT move.
-    (skill / "scripts/run.sh").write_text("echo CHANGED\n", encoding="utf-8", newline="\n")
+    (skill / "scripts/run.sh").write_text(
+        "echo CHANGED\n", encoding="utf-8", newline="\n"
+    )
     skipped = runner.json("release", str(skill), f"{repo}:1.0.0", "--skip-existing")
     assert skipped["pushed"] is False
     assert skipped["tags"] == [], "a skipped release moves no tags"
@@ -339,7 +346,11 @@ def test_release_skip_existing_conflicts_with_force(
     runner = grim_at(project_dir)
 
     result = runner.run(
-        "release", str(skill), f"{repo}:1.0.0", "--skip-existing", "--force",
+        "release",
+        str(skill),
+        f"{repo}:1.0.0",
+        "--skip-existing",
+        "--force",
         check=False,
     )
     assert result.returncode != 0, "--skip-existing and --force must conflict"
@@ -379,7 +390,9 @@ def test_release_push_registry_splits_push_and_baked_source(
 
     out = runner.json("release", str(skill), pull_ref, "--push-registry", registry)
     assert out["pushed"] is True
-    assert out["ref"] == pull_ref, f"report ref must keep the pull name, got {out['ref']!r}"
+    assert out["ref"] == pull_ref, (
+        f"report ref must keep the pull name, got {out['ref']!r}"
+    )
     assert out["pushed_to"] == f"{registry}/{pull_repo}:1.0.0", (
         f"pushed_to must carry the push-side reference, got {out['pushed_to']!r}"
     )
@@ -390,7 +403,10 @@ def test_release_push_registry_splits_push_and_baked_source(
         "the cascade tags must land on the push endpoint too"
     )
     annotations = manifest.get("annotations") or {}
-    assert annotations.get("org.opencontainers.image.source") == f"pull.invalid/{pull_repo}", (
+    assert (
+        annotations.get("org.opencontainers.image.source")
+        == f"pull.invalid/{pull_repo}"
+    ), (
         "the source-annotation fallback must bake the PULL registry/repository, "
         f"got {annotations.get('org.opencontainers.image.source')!r}"
     )
@@ -407,14 +423,19 @@ def test_release_without_push_registry_reports_null_pushed_to(
 
     out = runner.json("release", str(skill), f"{registry}/{repo_path}:1.0.0")
     assert out["pushed"] is True
-    assert "pushed_to" in out, "pushed_to must always be present (additive-field policy)"
+    assert "pushed_to" in out, (
+        "pushed_to must always be present (additive-field policy)"
+    )
     assert out["pushed_to"] is None
     assert tag_digest(repo_path, "1.0.0") == out["manifest_digest"]
 
 
 # ── a backport never pulls a float below a newer release ─────────────────
 
-_KEPT_ON_2_9_0 = [{"tag": "2", "version": "2.9.0"}, {"tag": "latest", "version": "2.9.0"}]
+_KEPT_ON_2_9_0 = [
+    {"tag": "2", "version": "2.9.0"},
+    {"tag": "latest", "version": "2.9.0"},
+]
 
 
 def _skill_files(version: str) -> dict[str, str]:
@@ -477,14 +498,18 @@ def test_backport_release_prints_one_stderr_line_per_kept_float(
     runner = grim_at(project_dir)
     release_with_grim(runner, repo_path, "2.9.0", _skill_files("2.9.0"))
 
-    result = runner.run("release", str(_local_skill(project_dir)), f"{registry}/{repo_path}:2.3.7")
+    result = runner.run(
+        "release", str(_local_skill(project_dir)), f"{registry}/{repo_path}:2.3.7"
+    )
 
     kept = [line for line in result.stderr.splitlines() if "above this release" in line]
     assert kept == [
         "kept '2' on 2.9.0, above this release 2.3.7",
         "kept 'latest' on 2.9.0, above this release 2.3.7",
     ], result.stderr
-    assert "above this release" not in result.stdout, "the note stays off the result table"
+    assert "above this release" not in result.stdout, (
+        "the note stays off the result table"
+    )
 
 
 def test_backport_dry_run_reports_the_kept_floats_and_moves_nothing(
@@ -494,7 +519,9 @@ def test_backport_dry_run_reports_the_kept_floats_and_moves_nothing(
     runner = grim_at(project_dir)
     newer = release_with_grim(runner, repo_path, "2.9.0", _skill_files("2.9.0"))
 
-    plan = release_with_grim(runner, repo_path, "2.3.7", _skill_files("2.3.7"), flags=["--dry-run"])
+    plan = release_with_grim(
+        runner, repo_path, "2.3.7", _skill_files("2.3.7"), flags=["--dry-run"]
+    )
 
     assert plan["pushed"] is False
     assert plan["tags"] == ["2.3.7", "2.3"]
@@ -517,13 +544,19 @@ def test_offline_backport_dry_run_exits_0_and_plans_every_float_moving(
     skill = str(_local_skill(project_dir))
     reference = f"{registry}/{repo_path}:2.3.7"
 
-    result = runner.run("--offline", "release", skill, reference, "--dry-run", format="json")
+    result = runner.run(
+        "--offline", "release", skill, reference, "--dry-run", format="json"
+    )
 
     plan = json.loads(result.stdout)
     assert plan["pushed"] is False
     assert plan["tags"] == ["2.3.7", "2.3", "2", "latest"]
     assert plan["floats_kept"] == []
-    warnings = [line for line in result.stderr.splitlines() if "could not check the floats" in line]
+    warnings = [
+        line
+        for line in result.stderr.splitlines()
+        if "could not check the floats" in line
+    ]
     assert len(warnings) == 1, result.stderr
 
     refused = runner.run("--offline", "release", skill, reference, check=False)
@@ -574,7 +607,9 @@ def test_a_release_that_moves_no_float_keeps_none(
     assert skipped["tags"] == []
     assert skipped["floats_kept"] == []
 
-    exact = release_with_grim(runner, repo_path, "2.3.8", _skill_files("2.3.8"), flags=["--no-cascade"])
+    exact = release_with_grim(
+        runner, repo_path, "2.3.8", _skill_files("2.3.8"), flags=["--no-cascade"]
+    )
     assert exact["pushed"] is True
     assert exact["tags"] == ["2.3.8"]
     assert exact["floats_kept"] == []

@@ -158,8 +158,16 @@ def test_an_oci_scope_past_500_pages_to_the_full_count(
         assert repos[-1] == f"{_locator(ns_over)}/pkg-599"
 
     past = runner.run(
-        "--format", "json", "search", "--offline", *scope,
-        "--offset", str(OVER), "--limit", "100", check=False,
+        "--format",
+        "json",
+        "search",
+        "--offline",
+        *scope,
+        "--offset",
+        str(OVER),
+        "--limit",
+        "100",
+        check=False,
     )
     assert past.returncode == 0, past.stderr
     empty = json.loads(past.stdout)
@@ -219,9 +227,7 @@ def test_mixed_oci_and_index_pages_partition_the_unpaged_list(
     for extra, size in ((("helper",), 40), (("--sort", "name"), 90)):
         unpaged = _envelope(runner, *extra)
         pages = _walk(runner, size, *extra)
-        assert _rows(pages) == unpaged["items"], (
-            f"{extra} at size {size} must stitch"
-        )
+        assert _rows(pages) == unpaged["items"], f"{extra} at size {size} must stitch"
         assert all(p["total"] == unpaged["total"] for p in pages)
 
 
@@ -306,7 +312,11 @@ def test_an_exact_reference_query_ranks_that_row_first(
         {
             ref: {
                 "rating": {"up": 7, "target": "t", "url": "https://f/1"},
-                "downloads": {"total": 42, "versions": {}, "as_of": "2026-09-10T00:00:00Z"},
+                "downloads": {
+                    "total": 42,
+                    "versions": {},
+                    "as_of": "2026-09-10T00:00:00Z",
+                },
             }
         },
         downloads_provider="artifactory",
@@ -344,7 +354,9 @@ def test_offline_pages_after_a_stale_first_page(grim_at, project_dir, tmp_path) 
 
     assert first["sources"][0]["ok"] is False, "a stale first page reports the failure"
     assert len(first["items"]) == 3
-    assert second["sources"][0]["ok"] is True, "an --offline page reads the cache cleanly"
+    assert second["sources"][0]["ok"] is True, (
+        "an --offline page reads the cache cleanly"
+    )
     keys = _keys([first, second])
     assert len(keys) == 6 and len(set(keys)) == 6
     assert first["total"] == second["total"] == 6

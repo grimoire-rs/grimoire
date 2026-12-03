@@ -51,7 +51,9 @@ SANE_ENV = {"PATH": os.environ.get("PATH", "")}
 @pytest.fixture()
 def token(launcher: Path) -> str:
     """The one root token the arming install minted, read before a test replaces the table."""
-    (root,) = json.loads((launcher.parent / "dispatch.json").read_text(encoding="utf-8"))["roots"]
+    (root,) = json.loads(
+        (launcher.parent / "dispatch.json").read_text(encoding="utf-8")
+    )["roots"]
     return root
 
 
@@ -76,7 +78,9 @@ def _assert_failure(result: subprocess.CompletedProcess[str], code: int) -> None
 
 
 def _claude_command(project_dir: Path) -> str:
-    settings = json.loads((project_dir / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+    settings = json.loads(
+        (project_dir / ".claude" / "settings.local.json").read_text(encoding="utf-8")
+    )
     elements = [
         e
         for groups in settings["hooks"].values()
@@ -168,20 +172,24 @@ def test_s005_codex_shell_form_and_copilot_exec_form_fire_the_same_launcher(
     hook = publish_hook(unique_repo)
     grim_home.mkdir(parents=True, exist_ok=True)
     (grim_home / "grimoire.toml").write_text(
-        f'[hooks]\nshell-guard = "{hook.fq}"\n\n[options.experimental]\nhooks = true\n', encoding="utf-8", newline="\n"
+        f'[hooks]\nshell-guard = "{hook.fq}"\n\n[options.experimental]\nhooks = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     grim.run("lock", "--global")
     grim.run("install", "--global", "--trust-hooks")
     launcher = grim_home / "hooks" / "grim-hook"
-    (token,) = json.loads((grim_home / "hooks" / "dispatch.json").read_text(encoding="utf-8"))["roots"]
+    (token,) = json.loads(
+        (grim_home / "hooks" / "dispatch.json").read_text(encoding="utf-8")
+    )["roots"]
 
-    codex = json.loads((home / ".codex" / "hooks.json").read_text(encoding="utf-8"))["hooks"][
-        "PreToolUse"
-    ]
-    codex_command = codex[0]["hooks"][0]["command"]
-    copilot = json.loads((home / ".copilot" / "hooks" / "grim.json").read_text(encoding="utf-8"))[
+    codex = json.loads((home / ".codex" / "hooks.json").read_text(encoding="utf-8"))[
         "hooks"
-    ]["PreToolUse"][0]
+    ]["PreToolUse"]
+    codex_command = codex[0]["hooks"][0]["command"]
+    copilot = json.loads(
+        (home / ".copilot" / "hooks" / "grim.json").read_text(encoding="utf-8")
+    )["hooks"]["PreToolUse"][0]
     assert copilot["exec"] == str(launcher) and copilot["args"] == [
         "copilot",
         "PreToolUse",
@@ -255,9 +263,9 @@ def test_s006_a_deleted_launcher_fails_visibly_and_install_repairs_it(
         "install must rewrite the launcher"
     )
     assert runner.json("hook", "list")["launcher"]["state"] != "missing"
-    (token_after,) = json.loads((launcher.parent / "dispatch.json").read_text(encoding="utf-8"))[
-        "roots"
-    ]
+    (token_after,) = json.loads(
+        (launcher.parent / "dispatch.json").read_text(encoding="utf-8")
+    )["roots"]
     _write_table(
         grim_home,
         [_entry(id="repair", handler=handler, payload_dir=payload_dir)],
@@ -563,7 +571,9 @@ def test_the_table_is_the_one_beside_the_launcher_whatever_the_cwd_and_environme
                         }
                     },
                 }
-            ), encoding="utf-8", newline="\n"
+            ),
+            encoding="utf-8",
+            newline="\n",
         )
 
     result = _fire(
@@ -612,7 +622,9 @@ def test_a_copy_of_the_launcher_reads_the_table_beside_the_copy(
                     }
                 },
             }
-        ), encoding="utf-8", newline="\n"
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
 
     result = _fire(copy, token)

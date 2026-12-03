@@ -30,14 +30,18 @@ DOCUMENT = {
 }
 
 
-def test_make_settings_pushes_the_kinds_wire_shape(registry: str, unique_repo: str) -> None:
+def test_make_settings_pushes_the_kinds_wire_shape(
+    registry: str, unique_repo: str
+) -> None:
     pushed = make_settings(f"{unique_repo}/defaults", "1", DOCUMENT)
 
     manifest = fetch_manifest(f"{unique_repo}/defaults", "1")
     assert pushed.kind == "settings"
     assert manifest["annotations"] == {"com.grimoire.kind": "settings"}
     assert "artifactType" not in manifest
-    assert [layer["mediaType"] for layer in manifest["layers"]] == [SETTINGS_LAYER_MEDIA_TYPE]
+    assert [layer["mediaType"] for layer in manifest["layers"]] == [
+        SETTINGS_LAYER_MEDIA_TYPE
+    ]
     assert SETTINGS_LAYER_MEDIA_TYPE == "application/vnd.grimoire.settings.v1+json"
 
     blob = fetch_blob(f"{unique_repo}/defaults", manifest["layers"][0]["digest"])
@@ -47,7 +51,9 @@ def test_make_settings_pushes_the_kinds_wire_shape(registry: str, unique_repo: s
     assert blob.index(b'"claude"') < blob.index(b'"description"')
 
 
-def test_make_settings_appends_a_requires_layer(registry: str, unique_repo: str) -> None:
+def test_make_settings_appends_a_requires_layer(
+    registry: str, unique_repo: str
+) -> None:
     dep = make_artifact(f"{unique_repo}/dep", "rule", {"dep.md": "# dep\n"}, tag="1")
     make_settings(
         f"{unique_repo}/with-req", "1", DOCUMENT, requires=[("rule", "dep", dep.fq)]
@@ -56,7 +62,9 @@ def test_make_settings_appends_a_requires_layer(registry: str, unique_repo: str)
     manifest = fetch_manifest(f"{unique_repo}/with-req", "1")
     assert len(manifest["layers"]) == 2
     assert manifest["layers"][0]["mediaType"] == SETTINGS_LAYER_MEDIA_TYPE
-    members = json.loads(fetch_blob(f"{unique_repo}/with-req", manifest["layers"][1]["digest"]))
+    members = json.loads(
+        fetch_blob(f"{unique_repo}/with-req", manifest["layers"][1]["digest"])
+    )
     assert members == {"members": [{"kind": "rule", "name": "dep", "id": dep.fq}]}
 
 
@@ -66,14 +74,19 @@ def test_write_config_settings_section_and_flag(tmp_path: Path) -> None:
     assert "experimental" not in plain
 
     declared = write_config(
-        tmp_path, skills={"a": "r/a:1"}, settings={"defaults": "r/d:1"}, experimental_settings=True
+        tmp_path,
+        skills={"a": "r/a:1"},
+        settings={"defaults": "r/d:1"},
+        experimental_settings=True,
     ).read_text(encoding="utf-8")
     assert '[settings]\ndefaults = "r/d:1"' in declared
     assert "[options.experimental]\nsettings = true" in declared
     # The skill-only prefix is unchanged by the new arguments.
     assert declared.startswith(plain.split("\n[options")[0].rstrip("\n"))
 
-    off = write_config(tmp_path, experimental_settings=False).read_text(encoding="utf-8")
+    off = write_config(tmp_path, experimental_settings=False).read_text(
+        encoding="utf-8"
+    )
     assert "settings = false" in off
 
 
@@ -122,7 +135,9 @@ def test_settings_sandbox_seeds_every_settings_root(tmp_path: Path) -> None:
 
 
 def _tree(root: Path) -> list[str]:
-    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+    return sorted(
+        p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()
+    )
 
 
 def test_settings_row_passes_the_stubs(
@@ -135,7 +150,10 @@ def test_settings_row_passes_the_stubs(
     """
     package = make_settings(f"{unique_repo}/defaults", "1", DOCUMENT)
     skill = make_artifact(
-        f"{unique_repo}/probe", "skill", {"probe/SKILL.md": "---\nname: probe\ndescription: probe\n---\n"}, tag="1"
+        f"{unique_repo}/probe",
+        "skill",
+        {"probe/SKILL.md": "---\nname: probe\ndescription: probe\n---\n"},
+        tag="1",
     )
     runner = grim_at(project_dir)
     env, roots = settings_sandbox(tmp_path / "sandbox", runner.home)

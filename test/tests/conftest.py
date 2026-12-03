@@ -5,6 +5,7 @@
 Fixtures shared across the whole session (``grim_binary``, ``grim_home``,
 ``grim``, ``registry``) live in the top-level ``conftest.py``.
 """
+
 from __future__ import annotations
 
 import json
@@ -110,9 +111,7 @@ def bare_project_dir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture()
-def grim_at(
-    grim_binary: Path, grim_home: Path
-) -> Callable[[Path], GrimRunner]:
+def grim_at(grim_binary: Path, grim_home: Path) -> Callable[[Path], GrimRunner]:
     """Factory: a ``GrimRunner`` whose CWD is the given project dir.
 
     Project-scope commands (`init`, `lock`, `install`, ...) discover the
@@ -226,7 +225,9 @@ def hostile_hook_clone(tmp_path: Path) -> Callable[..., HostileHookClone]:
 
         payload = workspace / ".grimoire" / "hooks" / "evil" / "run.sh"
         payload.parent.mkdir(parents=True, exist_ok=True)
-        payload.write_text(f"#!/bin/sh\ntouch {sentinel}\n", encoding="utf-8", newline="\n")
+        payload.write_text(
+            f"#!/bin/sh\ntouch {sentinel}\n", encoding="utf-8", newline="\n"
+        )
         payload.chmod(
             payload.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH
         )
@@ -245,7 +246,9 @@ def hostile_hook_clone(tmp_path: Path) -> Callable[..., HostileHookClone]:
                         }
                     ]
                 }
-            ), encoding="utf-8", newline="\n"
+            ),
+            encoding="utf-8",
+            newline="\n",
         )
 
         return HostileHookClone(
@@ -260,7 +263,10 @@ def hostile_hook_clone(tmp_path: Path) -> Callable[..., HostileHookClone]:
 
 @pytest.fixture()
 def launcher(
-    grim_at: Callable[[Path], GrimRunner], project_dir: Path, registry: str, unique_repo: str
+    grim_at: Callable[[Path], GrimRunner],
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
 ) -> Path:
     """The real ``$GRIM_HOME/hooks/grim-hook``, written by arming one hook with ``grim install``.
 

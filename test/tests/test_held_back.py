@@ -108,7 +108,10 @@ def test_add_warns_and_keeps_the_pin(
     assert (project_dir / ".claude/skills/y/SKILL.md").is_file()
     held = _held(result.stderr)
     assert len(held) == 1, result.stderr
-    assert f"skill/x is requested by skill/y as {REGISTRY_HOST}/{unique_repo}/x:2" in held[0]
+    assert (
+        f"skill/x is requested by skill/y as {REGISTRY_HOST}/{unique_repo}/x:2"
+        in held[0]
+    )
     assert f"holds it at {x1.digest[:19]}" in held[0]
     assert _REMEDY in held[0]
     assert "or declare the requested reference" in held[0]
@@ -204,7 +207,9 @@ def test_status_check_lists_the_request_until_x_moves(
     assert listed.returncode == 0, listed.stderr
     held = _held(listed.stderr)
     assert len(held) == 1, listed.stderr
-    assert _held(added.stderr)[0].endswith(held[0]), "the run and the note say the same thing"
+    assert _held(added.stderr)[0].endswith(held[0]), (
+        "the run and the note say the same thing"
+    )
 
     _declare_x(project_dir, unique_repo, tag="", y=y.fq)
     # `grim lock`: a named update refuses a lock the edit left stale.
@@ -268,7 +273,9 @@ def test_rereading_an_overlapping_declared_tag_clears_the_note(
     updated = runner.run("update", "--", "x", check=False)
 
     assert updated.returncode == 0, updated.stderr
-    assert _pins(project_dir)["x"] == f"{REGISTRY_HOST}/{unique_repo}/x:1@{shipped.digest}"
+    assert (
+        _pins(project_dir)["x"] == f"{REGISTRY_HOST}/{unique_repo}/x:1@{shipped.digest}"
+    )
     assert _held(updated.stderr) == [], updated.stderr
     checked = _status(runner, unique_repo, "--check")
     assert checked.returncode == 0, checked.stderr
@@ -320,7 +327,9 @@ def test_status_check_json_has_the_same_shape_with_a_held_back_request(
     report, base = json.loads(held.stdout), json.loads(control.stdout)
     assert set(report) == set(base)
     assert report["checked"] is True
-    assert [set(item) for item in report["items"]] == [set(item) for item in base["items"]]
+    assert [set(item) for item in report["items"]] == [
+        set(item) for item in base["items"]
+    ]
     row = {item["name"]: item for item in report["items"]}["x"]
     assert row["state"] == "installed"
     assert row["pinned"].endswith(_pins(project_dir)["x"].rsplit("@", 1)[1])
@@ -337,7 +346,9 @@ def test_a_marketplace_part_run_prints_no_held_back_warning(
     x_ref = f"{REGISTRY_HOST}/{unique_repo}/x:1"
     manifest = project_dir / "marketplace.toml"
     manifest.write_text(
-        f"[plugins.team]\ninclude = [{json.dumps(x_ref)}]\n", encoding="utf-8", newline="\n"
+        f"[plugins.team]\ninclude = [{json.dumps(x_ref)}]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     first = runner.run("update", "--marketplace", str(manifest), check=False)
     manifest.write_text(
@@ -380,5 +391,8 @@ def test_status_check_lists_a_request_held_back_from_a_declared_bundle(
     assert listed.returncode == 0, listed.stderr
     held = _held(listed.stderr)
     assert len(held) == 1, listed.stderr
-    assert f"bundle/b is requested by skill/y as {REGISTRY_HOST}/{unique_repo}/b:2" in held[0]
+    assert (
+        f"bundle/b is requested by skill/y as {REGISTRY_HOST}/{unique_repo}/b:2"
+        in held[0]
+    )
     assert "run `grim update -- b`" in held[0]

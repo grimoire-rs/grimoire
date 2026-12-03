@@ -16,6 +16,7 @@ repo. Forge APIs are a local HTTP server injected via `[announce] api_url`
 (or the CI env's `CI_API_V4_URL`). Explicit `owner_id` keeps most tests
 free of owner-lookup traffic.
 """
+
 from __future__ import annotations
 
 import json
@@ -119,7 +120,9 @@ def _index_remote(tmp_path: Path, runner) -> Path:
     return bare
 
 
-def _index_and_fork_remote(tmp_path: Path, runner, fork_url: str = FORK_URL) -> tuple[Path, Path]:
+def _index_and_fork_remote(
+    tmp_path: Path, runner, fork_url: str = FORK_URL
+) -> tuple[Path, Path]:
     """Two local bare repos — the upstream index and a fork of it — with a
     two-entry insteadOf rewrite so INDEX_URL clones/pushes hit the upstream
     bare and `fork_url` (the fork's clone URL) hits the fork bare."""
@@ -262,19 +265,28 @@ class _ForgeApi:
                 if "/users?" in self.path:
                     self._reply(200, [{"id": 44, "username": "acme"}])
                 elif self.path == "/user":
-                    self._reply(200, {"login": api.fork_owner, "username": api.fork_owner})
+                    self._reply(
+                        200, {"login": api.fork_owner, "username": api.fork_owner}
+                    )
                 elif "/namespaces/" in self.path:
                     if api.namespaces == "user":
-                        self._reply(200, {"kind": "user", "id": 999, "full_path": "acme"})
+                        self._reply(
+                            200, {"kind": "user", "id": 999, "full_path": "acme"}
+                        )
                     elif api.namespaces == "missing":
                         self._reply(404, {})
                     else:
-                        self._reply(200, {"kind": "group", "id": 44, "full_path": "acme"})
+                        self._reply(
+                            200, {"kind": "group", "id": 44, "full_path": "acme"}
+                        )
                 elif "/merge_requests?" in self.path:
                     self._reply(200, [{"web_url": MR_URL}])
                 elif "/pulls?" in self.path:
                     self._reply(200, [{"html_url": PR_URL}])
-                elif self.path in (f"/repos/{UPSTREAM_PROJECT}", f"/projects/{UPSTREAM_ENCODED}"):
+                elif self.path in (
+                    f"/repos/{UPSTREAM_PROJECT}",
+                    f"/projects/{UPSTREAM_ENCODED}",
+                ):
                     self._reply(
                         200,
                         {
@@ -288,7 +300,10 @@ class _ForgeApi:
                         self._reply(200, api._fork_json(advance=True))
                     else:
                         self._reply(404, {})
-                elif self.path.split("?", 1)[0] == f"/projects/{UPSTREAM_PROJECT_ID}/forks":
+                elif (
+                    self.path.split("?", 1)[0]
+                    == f"/projects/{UPSTREAM_PROJECT_ID}/forks"
+                ):
                     # GitLab existing-fork enumeration (409 reuse path):
                     # grim selects by forked_from_project.id + namespace and
                     # requests `?owned=true&per_page=100&page=N`, so match the
@@ -313,7 +328,9 @@ class _ForgeApi:
                 if self.path.endswith("/forks"):  # GitHub fork (idempotent 202)
                     api.forked = True
                     self._reply(202, api._fork_json())
-                elif self.path.endswith("/fork"):  # GitLab fork (201, or 409 if it exists)
+                elif self.path.endswith(
+                    "/fork"
+                ):  # GitLab fork (201, or 409 if it exists)
                     api.forked = True
                     if api.fork_conflict:
                         self._reply(409, {"message": "409 Conflict: already forked"})
@@ -343,8 +360,16 @@ class _ForgeApi:
         """Permissions readable by both forge readers: GitHub `push` (bool)
         and GitLab `project_access.access_level` (Developer 30 = can push)."""
         if self.push_access:
-            return {"push": True, "project_access": {"access_level": 40}, "group_access": None}
-        return {"push": False, "project_access": {"access_level": 20}, "group_access": None}
+            return {
+                "push": True,
+                "project_access": {"access_level": 40},
+                "group_access": None,
+            }
+        return {
+            "push": False,
+            "project_access": {"access_level": 20},
+            "group_access": None,
+        }
 
     def _current_import_status(self) -> str:
         """The `import_status` for the current call: a scalar is constant,
@@ -363,7 +388,9 @@ class _ForgeApi:
         advance it, so a poll sequence starts at the list's first entry."""
         status = self._current_import_status()
         if advance and isinstance(self.import_status, list):
-            self._import_status_idx = min(self._import_status_idx + 1, len(self.import_status) - 1)
+            self._import_status_idx = min(
+                self._import_status_idx + 1, len(self.import_status) - 1
+            )
         body = {
             "full_name": self.fork_full_name,
             "clone_url": self.fork_clone_url,
@@ -380,7 +407,10 @@ class _ForgeApi:
         return body
 
     def _is_fork_get(self, path: str) -> bool:
-        return path in (f"/repos/{self.fork_full_name}", f"/projects/{quote(self.fork_full_name, safe='')}")
+        return path in (
+            f"/repos/{self.fork_full_name}",
+            f"/projects/{quote(self.fork_full_name, safe='')}",
+        )
 
     def close(self) -> None:
         self.server.shutdown()
@@ -447,7 +477,13 @@ def test_publish_announce_carries_keywords_and_summary(
     them (a skill without those fields writes neither key)."""
     ns = f"grim-test/{uuid.uuid4().hex[:12]}"
     name = "ann-kw"
-    _make_skill_source(project_dir, name, "Announce me.", keywords="review, quality", summary="Terse review")
+    _make_skill_source(
+        project_dir,
+        name,
+        "Announce me.",
+        keywords="review, quality",
+        summary="Terse review",
+    )
     _manifest(project_dir, ns, name, INDEX_URL)
 
     runner = grim_at(project_dir)
@@ -520,13 +556,17 @@ def test_publish_announce_push_options_reach_the_server(
     _git(bare, "config", "receive.advertisePushOptions", "true")
     seen = bare / "push-options.txt"
     hook = bare / "hooks" / "post-receive"
-    hook.write_text(f'#!/bin/sh\necho "${{GIT_PUSH_OPTION_0:-none}}" > "{seen}"\n', encoding="utf-8", newline="\n")
+    hook.write_text(
+        f'#!/bin/sh\necho "${{GIT_PUSH_OPTION_0:-none}}" > "{seen}"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     hook.chmod(0o755)
 
     result = runner.run("publish", "--announce", check=False)
     assert result.returncode == 0, result.stderr
     assert seen.read_text(encoding="utf-8").strip() == "merge_request.create", (
-        f"push option not received: {seen.read_text(encoding="utf-8")!r}"
+        f"push option not received: {seen.read_text(encoding='utf-8')!r}"
     )
 
 
@@ -546,7 +586,9 @@ def test_publish_announce_local_path_requires_host(
 
     runner = grim_at(project_dir)
     result = runner.run("publish", "--announce", check=False)
-    assert result.returncode == 64, f"expected 64, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 64, (
+        f"expected 64, got {result.returncode}: {result.stderr}"
+    )
     assert "[announce] host" in result.stderr
 
 
@@ -562,7 +604,9 @@ def test_publish_announce_plain_host_requires_owner_id(
     runner = grim_at(project_dir)
     _index_remote(tmp_path, runner)
     result = runner.run("publish", "--announce", format="json", check=False)
-    assert result.returncode == 64, f"expected 64, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 64, (
+        f"expected 64, got {result.returncode}: {result.stderr}"
+    )
     assert "owner_id" in result.stderr
     # The publish succeeded before announce config failed: the JSON report
     # still renders the pushed entries with a null announce (exit 64, mirroring
@@ -581,11 +625,19 @@ def test_publish_announce_unreachable_index_exits_unavailable(
     name = "ann-fail"
     _make_skill_source(project_dir, name, "Unreachable index.")
     # host set explicitly so the failure is the clone, not host derivation
-    _manifest(project_dir, ns, name, (tmp_path / "no-such-repo.git").as_posix(), host=INDEX_HOST)
+    _manifest(
+        project_dir,
+        ns,
+        name,
+        (tmp_path / "no-such-repo.git").as_posix(),
+        host=INDEX_HOST,
+    )
 
     runner = grim_at(project_dir)
     result = runner.run("publish", "--announce", check=False)
-    assert result.returncode == 69, f"expected 69, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 69, (
+        f"expected 69, got {result.returncode}: {result.stderr}"
+    )
     assert "announce failed" in result.stderr
 
 
@@ -607,7 +659,9 @@ def test_publish_announce_gitlab_forge_opens_mr_via_api(
     result = runner.run("publish", "--announce", check=False)
     assert result.returncode == 0, result.stderr
     assert f"announced: {MR_URL}" in result.stderr, result.stderr
-    assert ("POST", "/projects/acme%2Findex/merge_requests") in api.requests, api.requests
+    assert ("POST", "/projects/acme%2Findex/merge_requests") in api.requests, (
+        api.requests
+    )
     _announce_branch(bare)  # the branch is pushed before the MR opens
     assert TOKEN not in result.stdout + result.stderr, "token must never be printed"
 
@@ -628,7 +682,9 @@ def test_publish_announce_gitlab_conflict_reuses_open_mr(
     result = runner.run("publish", "--announce", check=False)
     assert result.returncode == 0, result.stderr
     assert f"announced: {MR_URL}" in result.stderr, result.stderr
-    assert any(m == "GET" and "/merge_requests?" in p for m, p in api.requests), api.requests
+    assert any(m == "GET" and "/merge_requests?" in p for m, p in api.requests), (
+        api.requests
+    )
 
 
 def test_publish_announce_github_forge_opens_pr_via_api(
@@ -662,7 +718,9 @@ def test_publish_announce_owner_id_resolves_via_gitlab_api(
     name = "ann-ownerapi"
     _make_skill_source(project_dir, name, "Owner lookup.")
     api = forge_api()
-    _manifest(project_dir, ns, name, INDEX_URL, owner_id=None, forge="gitlab", api_url=api.url)
+    _manifest(
+        project_dir, ns, name, INDEX_URL, owner_id=None, forge="gitlab", api_url=api.url
+    )
 
     runner = grim_at(project_dir)
     bare = _index_remote(tmp_path, runner)
@@ -685,14 +743,18 @@ def test_publish_announce_owner_id_user_namespace_uses_user_id(
     name = "ann-userns"
     _make_skill_source(project_dir, name, "User namespace.")
     api = forge_api(namespaces="missing")
-    _manifest(project_dir, ns, name, INDEX_URL, owner_id=None, forge="gitlab", api_url=api.url)
+    _manifest(
+        project_dir, ns, name, INDEX_URL, owner_id=None, forge="gitlab", api_url=api.url
+    )
 
     runner = grim_at(project_dir)
     bare = _index_remote(tmp_path, runner)
     runner.env["GRIM_ANNOUNCE_TOKEN"] = TOKEN
     result = runner.run("publish", "--announce", check=False)
     assert result.returncode == 0, result.stderr
-    assert any(m == "GET" and p.startswith("/users?username=acme") for m, p in api.requests), api.requests
+    assert any(
+        m == "GET" and p.startswith("/users?username=acme") for m, p in api.requests
+    ), api.requests
     branch = _announce_branch(bare)
     blob = _git(bare, "show", f"{branch}:index/{INDEX_HOST}/acme/{name}/metadata.json")
     assert json.loads(blob)["owner"] == {"login": "acme", "id": 44}
@@ -708,7 +770,9 @@ def test_publish_announce_owner_id_visible_user_namespace_uses_user_id(
     name = "ann-userns2"
     _make_skill_source(project_dir, name, "Visible user namespace.")
     api = forge_api(namespaces="user")
-    _manifest(project_dir, ns, name, INDEX_URL, owner_id=None, forge="gitlab", api_url=api.url)
+    _manifest(
+        project_dir, ns, name, INDEX_URL, owner_id=None, forge="gitlab", api_url=api.url
+    )
 
     runner = grim_at(project_dir)
     bare = _index_remote(tmp_path, runner)
@@ -747,7 +811,9 @@ def test_publish_announce_gitlab_ci_env_autoconfigures(
     result = runner.run("publish", "--announce", check=False)
     assert result.returncode == 0, result.stderr
     assert f"announced: {MR_URL}" in result.stderr, result.stderr
-    assert ("POST", "/projects/acme%2Findex/merge_requests") in api.requests, api.requests
+    assert ("POST", "/projects/acme%2Findex/merge_requests") in api.requests, (
+        api.requests
+    )
     assert TOKEN not in result.stdout + result.stderr, "token must never be printed"
 
 
@@ -774,7 +840,9 @@ def test_publish_announce_ci_env_host_mismatch_is_ignored(
     )
     result = runner.run("publish", "--announce", check=False)
     assert result.returncode == 0, result.stderr
-    assert api.requests == [], f"mismatched CI host must not reach the API: {api.requests}"
+    assert api.requests == [], (
+        f"mismatched CI host must not reach the API: {api.requests}"
+    )
     _announce_branch(bare)
     assert TOKEN not in result.stdout + result.stderr, "token must never be printed"
 
@@ -805,7 +873,9 @@ def test_publish_announce_json_reports_branch_pushed(
     assert announce["url"] is None, f"url must be null off pull-request: {announce}"
     # Same contract for fork: present as a key, null on an upstream push.
     assert "fork" in announce, f"fork key must always be present: {announce}"
-    assert announce["fork"] is None, f"fork must be null on an upstream push: {announce}"
+    assert announce["fork"] is None, (
+        f"fork must be null on an upstream push: {announce}"
+    )
 
 
 def test_publish_announce_json_pull_request_carries_url_and_branch(
@@ -824,7 +894,9 @@ def test_publish_announce_json_pull_request_carries_url_and_branch(
     assert result.returncode == 0, result.stderr
     # The JSON announce section is a distinct serialization path — assert the
     # forge token never leaks through it (parity with the plain-format sibling).
-    assert TOKEN not in result.stdout + result.stderr, "announce token must never be printed"
+    assert TOKEN not in result.stdout + result.stderr, (
+        "announce token must never be printed"
+    )
     data = json.loads(result.stdout)
     announce = data["announce"]
     assert announce["outcome"] == "pull-request", data
@@ -872,7 +944,9 @@ def _merge_announce_branch(bare: Path) -> str:
 def _bump_version(project_dir: Path, version: str) -> None:
     path = project_dir / "publish.toml"
     path.write_text(
-        path.read_text(encoding="utf-8").replace('version = "0.1.0"', f'version = "{version}"'),
+        path.read_text(encoding="utf-8").replace(
+            'version = "0.1.0"', f'version = "{version}"'
+        ),
         encoding="utf-8",
         newline="\n",
     )
@@ -903,7 +977,10 @@ def test_publish_announce_created_only_change_is_up_to_date(
 
     assert announce["outcome"] == "up-to-date", announce
     assert _git(bare, "rev-parse", default).strip() == head_before
-    assert json.loads(_git(bare, "show", f"{default}:{pointer}"))["created"] == created_before
+    assert (
+        json.loads(_git(bare, "show", f"{default}:{pointer}"))["created"]
+        == created_before
+    )
 
 
 def test_publish_announce_changed_content_reuses_branch(
@@ -930,7 +1007,9 @@ def test_publish_announce_changed_content_reuses_branch(
         for b in _git(bare, "branch", "--list", "announce/*").splitlines()
     ]
     assert len(branches) == 1, f"one package set must keep one branch: {branches}"
-    blob = _git(bare, "show", f"{branches[0]}:index/{INDEX_HOST}/acme/{name}/metadata.json")
+    blob = _git(
+        bare, "show", f"{branches[0]}:index/{INDEX_HOST}/acme/{name}/metadata.json"
+    )
     assert json.loads(blob)["description"] == "After.", blob
 
 
@@ -948,7 +1027,11 @@ def test_publish_announce_up_to_date_under_autocrlf(
     runner = grim_at(project_dir)
     bare = _index_remote(tmp_path, runner)
     runner.env.update(
-        {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_1": "core.autocrlf", "GIT_CONFIG_VALUE_1": "true"}
+        {
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_1": "core.autocrlf",
+            "GIT_CONFIG_VALUE_1": "true",
+        }
     )
     first = runner.run("publish", "--announce", check=False)
     assert first.returncode == 0, first.stderr
@@ -970,7 +1053,9 @@ def test_publish_announce_json_dry_run_announce_is_null(
 
     runner = grim_at(project_dir)
     _index_remote(tmp_path, runner)
-    result = runner.run("publish", "--announce", "--dry-run", format="json", check=False)
+    result = runner.run(
+        "publish", "--announce", "--dry-run", format="json", check=False
+    )
     assert result.returncode == 0, result.stderr
     assert "announce: skipped (dry run)" in result.stderr
     data = json.loads(result.stdout)
@@ -986,11 +1071,19 @@ def test_publish_announce_json_failure_keeps_entries(
     ns = f"grim-test/{uuid.uuid4().hex[:12]}"
     name = "ann-json-fail"
     _make_skill_source(project_dir, name, "Fail JSON.")
-    _manifest(project_dir, ns, name, (tmp_path / "no-such-repo.git").as_posix(), host=INDEX_HOST)
+    _manifest(
+        project_dir,
+        ns,
+        name,
+        (tmp_path / "no-such-repo.git").as_posix(),
+        host=INDEX_HOST,
+    )
 
     runner = grim_at(project_dir)
     result = runner.run("publish", "--announce", format="json", check=False)
-    assert result.returncode == 69, f"expected 69, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 69, (
+        f"expected 69, got {result.returncode}: {result.stderr}"
+    )
     data = json.loads(result.stdout)
     assert data["announce"] is None, data
     assert data["items"][0]["status"] == "pushed", data
@@ -1057,7 +1150,9 @@ def test_publish_announce_job_token_is_inert_and_never_leaks(
     assert data["announce"]["outcome"] == "branch-pushed", data
     _announce_branch(bare)
     result = runner.run("publish", "--announce", check=False)
-    assert secret not in result.stdout + result.stderr, "job token must never be printed"
+    assert secret not in result.stdout + result.stderr, (
+        "job token must never be printed"
+    )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="shell shim fixture")
@@ -1079,7 +1174,11 @@ def test_publish_announce_job_token_reaches_git_argv(
     shim_dir = tmp_path / "git-shim"
     shim_dir.mkdir()
     shim = shim_dir / "git"
-    shim.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\nexec "{real_git}" "$@"\n', encoding="utf-8", newline="\n")
+    shim.write_text(
+        f'#!/bin/sh\necho "$@" >> "{log}"\nexec "{real_git}" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     shim.chmod(0o755)
     runner.env["PATH"] = f"{shim_dir}:{runner.env['PATH']}"
 
@@ -1126,7 +1225,11 @@ def test_publish_announce_job_token_foreign_host_not_injected(
     shim_dir = tmp_path / "git-shim"
     shim_dir.mkdir()
     shim = shim_dir / "git"
-    shim.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\nexec "{real_git}" "$@"\n', encoding="utf-8", newline="\n")
+    shim.write_text(
+        f'#!/bin/sh\necho "$@" >> "{log}"\nexec "{real_git}" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     shim.chmod(0o755)
     runner.env["PATH"] = f"{shim_dir}:{runner.env['PATH']}"
     runner.env.update(
@@ -1163,7 +1266,11 @@ def test_publish_announce_job_token_empty_not_injected(
     shim_dir = tmp_path / "git-shim"
     shim_dir.mkdir()
     shim = shim_dir / "git"
-    shim.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\nexec "{real_git}" "$@"\n', encoding="utf-8", newline="\n")
+    shim.write_text(
+        f'#!/bin/sh\necho "$@" >> "{log}"\nexec "{real_git}" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     shim.chmod(0o755)
     runner.env["PATH"] = f"{shim_dir}:{runner.env['PATH']}"
     runner.env.update(
@@ -1229,7 +1336,9 @@ def test_announce_pointer_keeps_pull_reference(
     runner = grim_at(project_dir)
     bare = _index_remote(tmp_path, runner)
     result = runner.run("publish", "--announce", check=False)
-    assert result.returncode == 0, f"publish --announce under the split failed: {result.stderr}"
+    assert result.returncode == 0, (
+        f"publish --announce under the split failed: {result.stderr}"
+    )
 
     branch = _announce_branch(bare)
     blob = _git(bare, "show", f"{branch}:index/{INDEX_HOST}/acme/{name}/metadata.json")
@@ -1264,7 +1373,9 @@ def test_publish_announce_github_forks_when_no_push_access(
     assert result.returncode == 0, result.stderr
     # Fork-create disclosure: the stderr line names the fork and that it was
     # created in the publisher's own account (distinct from the reuse wording).
-    assert "opened from fork forkuser/index, created in your account" in result.stderr, result.stderr
+    assert (
+        "opened from fork forkuser/index, created in your account" in result.stderr
+    ), result.stderr
     data = json.loads(result.stdout)
 
     # The branch lands on the fork bare, never the upstream index.
@@ -1317,11 +1428,15 @@ def test_publish_announce_reuses_existing_fork(
     assert result.returncode == 0, result.stderr
     # Fork-reuse disclosure: distinct wording from the create path — no
     # "created in your account".
-    assert "opened from your existing fork forkuser/index" in result.stderr, result.stderr
+    assert "opened from your existing fork forkuser/index" in result.stderr, (
+        result.stderr
+    )
     data = json.loads(result.stdout)
 
     _announce_branch(fork)
-    assert data["announce"]["fork"] == {"repo": "forkuser/index", "created": False}, data
+    assert data["announce"]["fork"] == {"repo": "forkuser/index", "created": False}, (
+        data
+    )
     assert not any(p.endswith("/forks") for _, p in api.requests), api.requests
 
 
@@ -1373,9 +1488,13 @@ def test_publish_announce_gitlab_forks_cross_project_mr(
     assert data["announce"]["fork"] == {"repo": "forkuser/index", "created": True}, data
     assert ("POST", "/projects/acme%2Findex/fork") in api.requests, api.requests
     # The MR is created FROM the fork project, targeting the upstream.
-    assert ("POST", f"/projects/{FORK_PROJECT_ID}/merge_requests") in api.requests, api.requests
+    assert ("POST", f"/projects/{FORK_PROJECT_ID}/merge_requests") in api.requests, (
+        api.requests
+    )
     mr_bodies = [b for p, b in api.bodies if p.endswith("/merge_requests")]
-    assert mr_bodies and mr_bodies[0].get("target_project_id") == UPSTREAM_PROJECT_ID, mr_bodies
+    assert mr_bodies and mr_bodies[0].get("target_project_id") == UPSTREAM_PROJECT_ID, (
+        mr_bodies
+    )
 
 
 def test_publish_announce_fork_disabled_pushes_upstream(
@@ -1387,7 +1506,9 @@ def test_publish_announce_fork_disabled_pushes_upstream(
     name = "ann-fork-off"
     _make_skill_source(project_dir, name, "Fork off.")
     api = forge_api(push_access=False)
-    _manifest(project_dir, ns, name, INDEX_URL, forge="github", api_url=api.url, fork=False)
+    _manifest(
+        project_dir, ns, name, INDEX_URL, forge="github", api_url=api.url, fork=False
+    )
 
     runner = grim_at(project_dir)
     upstream, fork = _index_and_fork_remote(tmp_path, runner)
@@ -1410,7 +1531,9 @@ def test_publish_announce_fork_never_string_disables_fork(
     name = "ann-fork-never"
     _make_skill_source(project_dir, name, "Never fork.")
     api = forge_api(push_access=False)
-    _manifest(project_dir, ns, name, INDEX_URL, forge="github", api_url=api.url, fork="never")
+    _manifest(
+        project_dir, ns, name, INDEX_URL, forge="github", api_url=api.url, fork="never"
+    )
 
     runner = grim_at(project_dir)
     upstream, fork = _index_and_fork_remote(tmp_path, runner)
@@ -1434,7 +1557,9 @@ def test_publish_announce_fork_always_forks_despite_push_access(
     name = "ann-fork-always"
     _make_skill_source(project_dir, name, "Always fork.")
     api = forge_api(push_access=True)
-    _manifest(project_dir, ns, name, INDEX_URL, forge="github", api_url=api.url, fork="always")
+    _manifest(
+        project_dir, ns, name, INDEX_URL, forge="github", api_url=api.url, fork="always"
+    )
 
     runner = grim_at(project_dir)
     upstream, fork = _index_and_fork_remote(tmp_path, runner)
@@ -1466,7 +1591,9 @@ def test_publish_announce_gitlab_fork_always_forks_despite_push_access(
     name = "ann-fork-always-gitlab"
     _make_skill_source(project_dir, name, "Always fork GitLab.")
     api = forge_api(push_access=True)
-    _manifest(project_dir, ns, name, INDEX_URL, forge="gitlab", api_url=api.url, fork="always")
+    _manifest(
+        project_dir, ns, name, INDEX_URL, forge="gitlab", api_url=api.url, fork="always"
+    )
 
     runner = grim_at(project_dir)
     upstream, fork = _index_and_fork_remote(tmp_path, runner)
@@ -1480,7 +1607,9 @@ def test_publish_announce_gitlab_fork_always_forks_despite_push_access(
     assert ("POST", "/projects/acme%2Findex/fork") in api.requests, api.requests
     # The MR is created FROM the fork project, targeting the upstream.
     mr_bodies = [b for p, b in api.bodies if p.endswith("/merge_requests")]
-    assert mr_bodies and mr_bodies[0].get("target_project_id") == UPSTREAM_PROJECT_ID, mr_bodies
+    assert mr_bodies and mr_bodies[0].get("target_project_id") == UPSTREAM_PROJECT_ID, (
+        mr_bodies
+    )
 
 
 def test_publish_announce_gitlab_fork_always_self_owned_upstream_pushes_directly(
@@ -1497,7 +1626,9 @@ def test_publish_announce_gitlab_fork_always_self_owned_upstream_pushes_directly
     name = "ann-fork-always-self-owned"
     _make_skill_source(project_dir, name, "Self-owned upstream.")
     api = forge_api(fork_owner="acme")
-    _manifest(project_dir, ns, name, INDEX_URL, forge="gitlab", api_url=api.url, fork="always")
+    _manifest(
+        project_dir, ns, name, INDEX_URL, forge="gitlab", api_url=api.url, fork="always"
+    )
 
     runner = grim_at(project_dir)
     bare = _index_remote(tmp_path, runner)
@@ -1508,7 +1639,9 @@ def test_publish_announce_gitlab_fork_always_self_owned_upstream_pushes_directly
 
     _announce_branch(bare)  # pushed straight to the index, no fork involved
     assert data["announce"]["fork"] is None, data
-    assert not any(m == "POST" and p.endswith("/fork") for m, p in api.requests), api.requests
+    assert not any(m == "POST" and p.endswith("/fork") for m, p in api.requests), (
+        api.requests
+    )
 
 
 def test_publish_announce_fork_of_foreign_repo_rejected(
@@ -1519,7 +1652,9 @@ def test_publish_announce_fork_of_foreign_repo_rejected(
     ns = f"grim-test/{uuid.uuid4().hex[:12]}"
     name = "ann-fork-foreign"
     _make_skill_source(project_dir, name, "Foreign fork.")
-    api = forge_api(push_access=False, parent_full_name="stranger/index", forked_from_id=999)
+    api = forge_api(
+        push_access=False, parent_full_name="stranger/index", forked_from_id=999
+    )
     _manifest(project_dir, ns, name, INDEX_URL, forge="github", api_url=api.url)
 
     runner = grim_at(project_dir)
@@ -1527,7 +1662,9 @@ def test_publish_announce_fork_of_foreign_repo_rejected(
     runner.env["GRIM_ANNOUNCE_TOKEN"] = TOKEN
     result = runner.run("publish", "--announce", format="json", check=False)
 
-    assert result.returncode == 69, f"expected 69, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 69, (
+        f"expected 69, got {result.returncode}: {result.stderr}"
+    )
     assert "announce failed" in result.stderr
     data = json.loads(result.stdout)
     # The publish itself succeeded; only the announce fork was rejected.
@@ -1554,7 +1691,9 @@ def test_publish_announce_github_hostile_fork_clone_url_rejected(
     runner.env["GRIM_ANNOUNCE_TOKEN"] = TOKEN
     result = runner.run("publish", "--announce", format="json", check=False)
 
-    assert result.returncode == 69, f"expected 69, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 69, (
+        f"expected 69, got {result.returncode}: {result.stderr}"
+    )
     assert "announce failed" in result.stderr
     assert TOKEN not in result.stdout + result.stderr, "token must never be printed"
     data = json.loads(result.stdout)
@@ -1581,7 +1720,9 @@ def test_publish_announce_gitlab_hostile_fork_url_rejected(
     runner.env["GRIM_ANNOUNCE_TOKEN"] = TOKEN
     result = runner.run("publish", "--announce", format="json", check=False)
 
-    assert result.returncode == 69, f"expected 69, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 69, (
+        f"expected 69, got {result.returncode}: {result.stderr}"
+    )
     assert "announce failed" in result.stderr
     assert TOKEN not in result.stdout + result.stderr, "token must never be printed"
     data = json.loads(result.stdout)
@@ -1603,7 +1744,9 @@ def test_publish_announce_fork_push_url_cross_repo_redirect_rejected(
     ns = f"grim-test/{uuid.uuid4().hex[:12]}"
     name = "ann-fork-redirect"
     _make_skill_source(project_dir, name, "Cross-repo redirect guard.")
-    api = forge_api(push_access=False, fork_clone_url=f"https://{INDEX_HOST}/victim/other-repo.git")
+    api = forge_api(
+        push_access=False, fork_clone_url=f"https://{INDEX_HOST}/victim/other-repo.git"
+    )
     _manifest(project_dir, ns, name, INDEX_URL, forge="github", api_url=api.url)
 
     runner = grim_at(project_dir)
@@ -1611,7 +1754,9 @@ def test_publish_announce_fork_push_url_cross_repo_redirect_rejected(
     runner.env["GRIM_ANNOUNCE_TOKEN"] = TOKEN
     result = runner.run("publish", "--announce", format="json", check=False)
 
-    assert result.returncode == 69, f"expected 69, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 69, (
+        f"expected 69, got {result.returncode}: {result.stderr}"
+    )
     assert "does not match the fork identity" in result.stderr, result.stderr
     assert TOKEN not in result.stdout + result.stderr, "token must never be printed"
     data = json.loads(result.stdout)
@@ -1637,7 +1782,9 @@ def test_publish_announce_fork_push_url_leading_dash_rejected(
     runner.env["GRIM_ANNOUNCE_TOKEN"] = TOKEN
     result = runner.run("publish", "--announce", format="json", check=False)
 
-    assert result.returncode == 69, f"expected 69, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 69, (
+        f"expected 69, got {result.returncode}: {result.stderr}"
+    )
     assert TOKEN not in result.stdout + result.stderr, "token must never be printed"
     data = json.loads(result.stdout)
     assert data["announce"] is None, data
@@ -1689,10 +1836,14 @@ def test_publish_announce_gitlab_reuses_fork_via_enumeration(
     assert result.returncode == 0, result.stderr
     assert TOKEN not in result.stdout + result.stderr, "token must never be printed"
     # Fork-reuse disclosure, same wording as the GitHub reuse path.
-    assert "opened from your existing fork forkuser/index" in result.stderr, result.stderr
+    assert "opened from your existing fork forkuser/index" in result.stderr, (
+        result.stderr
+    )
 
     data = json.loads(result.stdout)
-    assert data["announce"]["fork"] == {"repo": "forkuser/index", "created": False}, data
+    assert data["announce"]["fork"] == {"repo": "forkuser/index", "created": False}, (
+        data
+    )
     _announce_branch(fork)
     assert "announce/" not in _heads(upstream), "upstream must not carry the branch"
     assert any(
@@ -1723,7 +1874,10 @@ def test_publish_announce_gitlab_reuses_renamed_fork_via_enumeration(
     runner.env["GRIM_ANNOUNCE_TOKEN"] = TOKEN
     data = runner.json("publish", "--announce")
 
-    assert data["announce"]["fork"] == {"repo": RENAMED_FORK_FULL_NAME, "created": False}, data
+    assert data["announce"]["fork"] == {
+        "repo": RENAMED_FORK_FULL_NAME,
+        "created": False,
+    }, data
     _announce_branch(fork)
     assert "announce/" not in _heads(upstream), "upstream must not carry the branch"
 
@@ -1745,7 +1899,9 @@ def test_publish_announce_gitlab_reuse_rejects_wrong_source_fork(
     runner.env["GRIM_ANNOUNCE_TOKEN"] = TOKEN
     result = runner.run("publish", "--announce", format="json", check=False)
 
-    assert result.returncode == 69, f"expected 69, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 69, (
+        f"expected 69, got {result.returncode}: {result.stderr}"
+    )
     assert "announce failed" in result.stderr
     assert TOKEN not in result.stdout + result.stderr, "token must never be printed"
     data = json.loads(result.stdout)
@@ -1773,7 +1929,9 @@ def test_publish_announce_gitlab_fork_import_failed_fast_fails(
     runner.env["GRIM_ANNOUNCE_TOKEN"] = TOKEN
     result = runner.run("publish", "--announce", format="json", check=False)
 
-    assert result.returncode == 69, f"expected 69, got {result.returncode}: {result.stderr}"
+    assert result.returncode == 69, (
+        f"expected 69, got {result.returncode}: {result.stderr}"
+    )
     assert "disk full" in result.stderr, result.stderr
     assert TOKEN not in result.stdout + result.stderr, "token must never be printed"
     data = json.loads(result.stdout)
@@ -1851,7 +2009,9 @@ def test_publish_announce_github_fork_branch_pushed_when_pr_creation_fails(
 # installed on its own. The bundle's pointer is what the index carries.
 
 
-def _opt_out_manifest(project_dir: Path, ns: str, *, announced: list[str], hidden: list[str]) -> None:
+def _opt_out_manifest(
+    project_dir: Path, ns: str, *, announced: list[str], hidden: list[str]
+) -> None:
     body = (
         f'registry = "{REGISTRY_HOST}"\n'
         f'repository_prefix = "{ns}"\n'
@@ -1862,10 +2022,10 @@ def _opt_out_manifest(project_dir: Path, ns: str, *, announced: list[str], hidde
     )
     for name in announced:
         _make_skill_source(project_dir, name, f"Announce {name}.")
-        body += f"\n[skills.{name}]\n" 'version = "0.1.0"\n'
+        body += f'\n[skills.{name}]\nversion = "0.1.0"\n'
     for name in hidden:
         _make_skill_source(project_dir, name, f"Hide {name}.")
-        body += f"\n[skills.{name}]\n" 'version = "0.1.0"\n' "announce = false\n"
+        body += f'\n[skills.{name}]\nversion = "0.1.0"\nannounce = false\n'
     _write(project_dir / "publish.toml", body)
 
 
@@ -1905,7 +2065,11 @@ def test_publish_announce_opt_out_lifts_the_name_collision(
     name = "ann-hex"
     _collision_manifest(project_dir, ns, name)
     manifest = project_dir / "publish.toml"
-    manifest.write_text(manifest.read_text(encoding="utf-8") + "announce = false\n", encoding="utf-8", newline="\n")  # on the trailing [rules.<name>]
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8") + "announce = false\n",
+        encoding="utf-8",
+        newline="\n",
+    )  # on the trailing [rules.<name>]
 
     runner = grim_at(project_dir)
     bare = _index_remote(tmp_path, runner)
@@ -1913,7 +2077,9 @@ def test_publish_announce_opt_out_lifts_the_name_collision(
     assert result.returncode == 0, result.stderr
 
     branch = _announce_branch(bare)
-    meta = json.loads(_git(bare, "show", f"{branch}:index/{INDEX_HOST}/acme/{name}/metadata.json"))
+    meta = json.loads(
+        _git(bare, "show", f"{branch}:index/{INDEX_HOST}/acme/{name}/metadata.json")
+    )
     assert meta["kind"] == "skill", meta
 
 
@@ -1978,7 +2144,9 @@ def test_publish_announce_refuses_one_name_claimed_by_two_kinds(
     result = runner.run("publish", "--announce", check=False)
 
     assert result.returncode == 65, result.stderr
-    assert name in result.stderr and "overwrite each other" in result.stderr, result.stderr
+    assert name in result.stderr and "overwrite each other" in result.stderr, (
+        result.stderr
+    )
     # Refused before the first push: nothing reached the index.
     assert _git(bare, "branch", "--list", "announce/*").strip() == ""
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim lock` acceptance tests."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -83,7 +84,11 @@ def test_lock_past_64_kib_stays_readable(
 
     # TOML comments: parse-inert, so only the file size changes.
     lock_path = project_dir / "grimoire.lock"
-    lock_path.write_text(lock_path.read_text(encoding="utf-8") + "# pad pad pad pad pad\n" * 5000, encoding="utf-8", newline="\n")
+    lock_path.write_text(
+        lock_path.read_text(encoding="utf-8") + "# pad pad pad pad pad\n" * 5000,
+        encoding="utf-8",
+        newline="\n",
+    )
     assert lock_path.stat().st_size > 64 * 1024, "precondition: past the old cap"
 
     result = runner.run("status", check=False)
@@ -103,19 +108,17 @@ def test_tag_not_found_exits_79(
     runner = grim_at(project_dir)
     result = runner.run("lock", check=False)
     assert result.returncode == 79, (
-        f"unknown tag must exit 79, got {result.returncode}; "
-        f"{result.stderr}"
+        f"unknown tag must exit 79, got {result.returncode}; {result.stderr}"
     )
 
 
 def test_bad_config_exits_78(grim_at, project_dir: Path) -> None:
     # `surprise` is an unknown top-level field ⇒ TOML parse / schema error.
     (project_dir / "grimoire.toml").write_text(
-        'surprise = true\n[skills]\n', encoding="utf-8", newline="\n"
+        "surprise = true\n[skills]\n", encoding="utf-8", newline="\n"
     )
     runner = grim_at(project_dir)
     result = runner.run("lock", check=False)
     assert result.returncode == 78, (
-        f"bad config must exit 78, got {result.returncode}; "
-        f"{result.stderr}"
+        f"bad config must exit 78, got {result.returncode}; {result.stderr}"
     )

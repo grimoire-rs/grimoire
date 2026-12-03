@@ -16,6 +16,7 @@ Exit codes follow ``quality-rust-exit_codes.md`` (sysexits-aligned):
 usage 64, unavailable 69, config 78, auth 80, offline-blocked 81,
 success 0.
 """
+
 from __future__ import annotations
 
 import base64
@@ -104,7 +105,9 @@ def credential_helper(tmp_path: Path, docker_config: Path) -> dict[str, str]:
     helper.write_text(_MOCK_HELPER, encoding="utf-8", newline="\n")
     helper.chmod(helper.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
 
-    (docker_config / "config.json").write_text(json.dumps({"credsStore": "test"}), encoding="utf-8", newline="\n")
+    (docker_config / "config.json").write_text(
+        json.dumps({"credsStore": "test"}), encoding="utf-8", newline="\n"
+    )
 
     store_file = tmp_path / "helper-store.json"
     return {
@@ -192,10 +195,17 @@ def _read_config(docker_config: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def test_login_plaintext_writes_base64_entry(grim: GrimRunner, docker_config: Path) -> None:
+def test_login_plaintext_writes_base64_entry(
+    grim: GrimRunner, docker_config: Path
+) -> None:
     res = _login(
         grim,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", "--no-verify", "ghcr.io",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--no-verify",
+        "ghcr.io",
         docker_config=docker_config,
         stdin="hunter2\n",
     )
@@ -206,10 +216,17 @@ def test_login_plaintext_writes_base64_entry(grim: GrimRunner, docker_config: Pa
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file mode check")
-def test_login_plaintext_config_is_owner_only(grim: GrimRunner, docker_config: Path) -> None:
+def test_login_plaintext_config_is_owner_only(
+    grim: GrimRunner, docker_config: Path
+) -> None:
     _login(
         grim,
-        "-u", "u", "--password-stdin", "--allow-insecure-store", "--no-verify", "ghcr.io",
+        "-u",
+        "u",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--no-verify",
+        "ghcr.io",
         docker_config=docker_config,
         stdin="p\n",
     )
@@ -217,10 +234,16 @@ def test_login_plaintext_config_is_owner_only(grim: GrimRunner, docker_config: P
     assert mode == 0o600, f"credentials file must be 0600, got {oct(mode)}"
 
 
-def test_login_refused_without_helper_or_optin(grim: GrimRunner, docker_config: Path) -> None:
+def test_login_refused_without_helper_or_optin(
+    grim: GrimRunner, docker_config: Path
+) -> None:
     res = _login(
         grim,
-        "-u", "u", "--password-stdin", "--no-verify", "ghcr.io",
+        "-u",
+        "u",
+        "--password-stdin",
+        "--no-verify",
+        "ghcr.io",
         docker_config=docker_config,
         stdin="p\n",
     )
@@ -228,10 +251,17 @@ def test_login_refused_without_helper_or_optin(grim: GrimRunner, docker_config: 
     assert "allow-insecure-store" in res.stderr or "credential helper" in res.stderr
 
 
-def test_login_canonicalizes_registry_key(grim: GrimRunner, docker_config: Path) -> None:
+def test_login_canonicalizes_registry_key(
+    grim: GrimRunner, docker_config: Path
+) -> None:
     res = _login(
         grim,
-        "-u", "u", "--password-stdin", "--allow-insecure-store", "--no-verify", "https://ghcr.io/v1/",
+        "-u",
+        "u",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--no-verify",
+        "https://ghcr.io/v1/",
         docker_config=docker_config,
         stdin="p\n",
     )
@@ -245,23 +275,40 @@ def test_login_canonicalizes_registry_key(grim: GrimRunner, docker_config: Path)
 # ---------------------------------------------------------------------------
 
 
-def test_login_noninteractive_requires_password_stdin(grim: GrimRunner, docker_config: Path) -> None:
+def test_login_noninteractive_requires_password_stdin(
+    grim: GrimRunner, docker_config: Path
+) -> None:
     # No --password-stdin and stdin is /dev/null (not a TTY) → usage error.
-    res = _login(grim, "-u", "u", "--allow-insecure-store", "ghcr.io", docker_config=docker_config)
+    res = _login(
+        grim,
+        "-u",
+        "u",
+        "--allow-insecure-store",
+        "ghcr.io",
+        docker_config=docker_config,
+    )
     assert res.returncode == 64, res.stderr  # UsageError
     assert "--password-stdin" in res.stderr
 
 
-def test_login_rejects_password_value_flag(grim: GrimRunner, docker_config: Path) -> None:
+def test_login_rejects_password_value_flag(
+    grim: GrimRunner, docker_config: Path
+) -> None:
     # CWE-214: there is no --password VALUE flag; clap rejects it at parse.
     res = _login(grim, "--password", "secret", "ghcr.io", docker_config=docker_config)
     assert res.returncode == 64, res.stderr
 
 
-def test_login_empty_password_stdin_is_usage_error(grim: GrimRunner, docker_config: Path) -> None:
+def test_login_empty_password_stdin_is_usage_error(
+    grim: GrimRunner, docker_config: Path
+) -> None:
     res = _login(
         grim,
-        "-u", "u", "--password-stdin", "--allow-insecure-store", "ghcr.io",
+        "-u",
+        "u",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "ghcr.io",
         docker_config=docker_config,
         stdin="",
     )
@@ -276,14 +323,23 @@ def test_login_empty_password_stdin_is_usage_error(grim: GrimRunner, docker_conf
 def test_login_json_output(grim: GrimRunner, docker_config: Path) -> None:
     res = _login(
         grim,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", "--no-verify", "ghcr.io",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--no-verify",
+        "ghcr.io",
         docker_config=docker_config,
         stdin="p\n",
         fmt="json",
     )
     assert res.returncode == 0, res.stderr
     payload = json.loads(res.stdout)
-    assert payload == {"registry": "ghcr.io", "username": "alice", "verification": "skipped"}
+    assert payload == {
+        "registry": "ghcr.io",
+        "username": "alice",
+        "verification": "skipped",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -294,7 +350,12 @@ def test_login_json_output(grim: GrimRunner, docker_config: Path) -> None:
 def test_logout_removes_plaintext_entry(grim: GrimRunner, docker_config: Path) -> None:
     _login(
         grim,
-        "-u", "u", "--password-stdin", "--allow-insecure-store", "--no-verify", "ghcr.io",
+        "-u",
+        "u",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--no-verify",
+        "ghcr.io",
         docker_config=docker_config,
         stdin="p\n",
     )
@@ -314,33 +375,51 @@ def test_logout_noop_when_nothing_stored(grim: GrimRunner, docker_config: Path) 
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="mock helper is a POSIX script")
-def test_login_via_helper_stores_credential(grim: GrimRunner, docker_config: Path, credential_helper: dict) -> None:
+def test_login_via_helper_stores_credential(
+    grim: GrimRunner, docker_config: Path, credential_helper: dict
+) -> None:
     res = _login(
         grim,
-        "-u", "alice", "--password-stdin", "--no-verify", "ghcr.io",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--no-verify",
+        "ghcr.io",
         docker_config=docker_config,
         stdin="s3cret\n",
         extra_env=credential_helper,
     )
     assert res.returncode == 0, res.stderr
     # Credential landed in the helper's backing store, NOT in plaintext auths.
-    store = json.loads(Path(credential_helper["_STORE_FILE"]).read_text(encoding="utf-8"))
+    store = json.loads(
+        Path(credential_helper["_STORE_FILE"]).read_text(encoding="utf-8")
+    )
     assert store["ghcr.io"] == {"Username": "alice", "Secret": "s3cret"}
     assert "auths" not in _read_config(docker_config)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="mock helper is a POSIX script")
-def test_logout_via_helper_erases_credential(grim: GrimRunner, docker_config: Path, credential_helper: dict) -> None:
+def test_logout_via_helper_erases_credential(
+    grim: GrimRunner, docker_config: Path, credential_helper: dict
+) -> None:
     _login(
         grim,
-        "-u", "alice", "--password-stdin", "--no-verify", "ghcr.io",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--no-verify",
+        "ghcr.io",
         docker_config=docker_config,
         stdin="s3cret\n",
         extra_env=credential_helper,
     )
-    res = _logout(grim, "ghcr.io", docker_config=docker_config, extra_env=credential_helper)
+    res = _logout(
+        grim, "ghcr.io", docker_config=docker_config, extra_env=credential_helper
+    )
     assert res.returncode == 0, res.stderr
-    store = json.loads(Path(credential_helper["_STORE_FILE"]).read_text(encoding="utf-8"))
+    store = json.loads(
+        Path(credential_helper["_STORE_FILE"]).read_text(encoding="utf-8")
+    )
     assert "ghcr.io" not in store
 
 
@@ -357,14 +436,20 @@ def test_login_resolves_configured_default_registry(
     must resolve the project's ``[[registries]]`` default instead of erroring
     with "no registry given"."""
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\noci = "registry.corp.example"\ndefault = true\n', encoding="utf-8", newline="\n"
+        '[[registries]]\noci = "registry.corp.example"\ndefault = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.env.pop("GRIM_DEFAULT_REGISTRY", None)
 
     res = _login(
         runner,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", "--no-verify",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--no-verify",
         docker_config=docker_config,
         stdin="hunter2\n",
         fmt="json",
@@ -383,14 +468,21 @@ def test_login_resolves_registries_alias(
     substitutes that entry's url — mirroring the `alias/repo` resolution
     `add`/`search` already apply."""
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\nalias = "corp"\noci = "registry.corp.example"\n', encoding="utf-8", newline="\n"
+        '[[registries]]\nalias = "corp"\noci = "registry.corp.example"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.env.pop("GRIM_DEFAULT_REGISTRY", None)
 
     res = _login(
         runner,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", "--no-verify", "corp",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--no-verify",
+        "corp",
         docker_config=docker_config,
         stdin="hunter2\n",
         fmt="json",
@@ -408,14 +500,20 @@ def test_logout_resolves_registries_alias(
     """``grim logout`` resolves a configured alias the same way `login` does,
     so the pair round-trips against the same credential key."""
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\nalias = "corp"\noci = "registry.corp.example"\ndefault = true\n', encoding="utf-8", newline="\n"
+        '[[registries]]\nalias = "corp"\noci = "registry.corp.example"\ndefault = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.env.pop("GRIM_DEFAULT_REGISTRY", None)
 
     _login(
         runner,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", "--no-verify",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--no-verify",
         docker_config=docker_config,
         stdin="hunter2\n",
     )
@@ -460,21 +558,31 @@ def test_logout_resolves_a_project_alias_despite_broken_global_config(
     against whatever key `login` itself wrote.
     """
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\nalias = "acme"\noci = "ghcr.io/acme"\ndefault = true\n', encoding="utf-8", newline="\n"
+        '[[registries]]\nalias = "acme"\noci = "ghcr.io/acme"\ndefault = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
     _login(
         runner,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", "--no-verify",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--no-verify",
         docker_config=docker_config,
         stdin="hunter2\n",
     )
     auths = _read_config(docker_config).get("auths", {})
-    assert len(auths) == 1, f"setup: login must store exactly one credential; got {auths}"
+    assert len(auths) == 1, (
+        f"setup: login must store exactly one credential; got {auths}"
+    )
     key = next(iter(auths))
 
-    (grim_home / "grimoire.toml").write_text(_BROKEN_GLOBAL_CONFIG, encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        _BROKEN_GLOBAL_CONFIG, encoding="utf-8", newline="\n"
+    )
 
     res = _logout(runner, "acme", docker_config=docker_config)
     assert res.returncode == 0, (
@@ -494,13 +602,18 @@ def test_login_no_registry_anywhere_is_config_error(
     """Unlike `add`/`release`, `login` must never silently substitute the
     built-in fallback registry — storing a credential the user never named
     would be a silent surprise. Nothing configured anywhere ⇒ exit 78."""
-    (project_dir / "grimoire.toml").write_text("[skills]\n\n[rules]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.env.pop("GRIM_DEFAULT_REGISTRY", None)
 
     res = _login(
         runner,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
         docker_config=docker_config,
         stdin="hunter2\n",
     )
@@ -521,7 +634,11 @@ def test_login_verify_anonymous_registry_reports_no_auth_required(
     credential stores with ``verification: no-auth-required``."""
     res = _login(
         grim,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", registry,
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        registry,
         docker_config=docker_config,
         stdin="hunter2\n",
         fmt="json",
@@ -537,7 +654,11 @@ def test_login_verify_unreachable_registry_exits_69_and_stores_nothing(
 ) -> None:
     res = _login(
         grim,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", "127.0.0.1:1",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "127.0.0.1:1",
         docker_config=docker_config,
         stdin="hunter2\n",
         extra_env={"GRIM_INSECURE_REGISTRIES": "127.0.0.1:1"},
@@ -553,7 +674,11 @@ def test_login_verify_bad_credentials_exits_80_and_stores_nothing(
     wrong password is rejected at login time, nothing persisted."""
     res = _login(
         grim,
-        "-u", _HTPASSWD_USER, "--password-stdin", "--allow-insecure-store", auth_registry,
+        "-u",
+        _HTPASSWD_USER,
+        "--password-stdin",
+        "--allow-insecure-store",
+        auth_registry,
         docker_config=docker_config,
         stdin="wrong-password\n",
         extra_env={"GRIM_INSECURE_REGISTRIES": auth_registry},
@@ -567,7 +692,11 @@ def test_login_verify_good_credentials_verifies_and_stores(
 ) -> None:
     res = _login(
         grim,
-        "-u", _HTPASSWD_USER, "--password-stdin", "--allow-insecure-store", auth_registry,
+        "-u",
+        _HTPASSWD_USER,
+        "--password-stdin",
+        "--allow-insecure-store",
+        auth_registry,
         docker_config=docker_config,
         stdin=f"{_HTPASSWD_PASSWORD}\n",
         fmt="json",
@@ -579,12 +708,19 @@ def test_login_verify_good_credentials_verifies_and_stores(
     assert auth_registry in _read_config(docker_config)["auths"]
 
 
-def test_login_verify_offline_is_blocked_exit_81(grim: GrimRunner, docker_config: Path) -> None:
+def test_login_verify_offline_is_blocked_exit_81(
+    grim: GrimRunner, docker_config: Path
+) -> None:
     """Explicit ``--verify`` under ``GRIM_OFFLINE`` is a policy conflict —
     exit 81, nothing stored."""
     res = _login(
         grim,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", "--verify", "ghcr.io",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--verify",
+        "ghcr.io",
         docker_config=docker_config,
         stdin="hunter2\n",
         extra_env={"GRIM_OFFLINE": "1"},
@@ -593,12 +729,18 @@ def test_login_verify_offline_is_blocked_exit_81(grim: GrimRunner, docker_config
     assert "ghcr.io" not in _read_config(docker_config).get("auths", {})
 
 
-def test_login_offline_default_skips_verification(grim: GrimRunner, docker_config: Path) -> None:
+def test_login_offline_default_skips_verification(
+    grim: GrimRunner, docker_config: Path
+) -> None:
     """Without an explicit ``--verify``, offline mode downgrades to a
     silent skip (warning on stderr) — the credential still stores."""
     res = _login(
         grim,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", "ghcr.io",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "ghcr.io",
         docker_config=docker_config,
         stdin="hunter2\n",
         fmt="json",
@@ -610,12 +752,19 @@ def test_login_offline_default_skips_verification(grim: GrimRunner, docker_confi
     assert "ghcr.io" in _read_config(docker_config)["auths"]
 
 
-def test_login_no_verify_stores_without_network(grim: GrimRunner, docker_config: Path) -> None:
+def test_login_no_verify_stores_without_network(
+    grim: GrimRunner, docker_config: Path
+) -> None:
     """``--no-verify`` preserves the store-only path: no network contact,
     so even an unreachable registry stores fine."""
     res = _login(
         grim,
-        "-u", "alice", "--password-stdin", "--allow-insecure-store", "--no-verify", "127.0.0.1:1",
+        "-u",
+        "alice",
+        "--password-stdin",
+        "--allow-insecure-store",
+        "--no-verify",
+        "127.0.0.1:1",
         docker_config=docker_config,
         stdin="hunter2\n",
         fmt="json",

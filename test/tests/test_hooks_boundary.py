@@ -31,6 +31,7 @@ is `localhost`, which is loopback and therefore exempt from that gate by
 construction (finding B3). It is pinned by unit tests in `src/hook/trust.rs`;
 an `insecure-transport` test in this file could not exercise it.
 """
+
 from __future__ import annotations
 
 import json
@@ -46,7 +47,8 @@ from src.runner import GrimRunner
 # POSIX-only, matching the launcher's own v1 scope: the registered command is a
 # POSIX one-liner and the payload fixtures are `sh` scripts.
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 HOOK_TOML = """\
@@ -108,11 +110,17 @@ def _arm(runner: GrimRunner, workspace: Path, fq: str) -> None:
 
 def _dispatch(runner: GrimRunner) -> dict:
     path = Path(runner.grim_home) / "hooks" / "dispatch.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"roots": {}}
+    return (
+        json.loads(path.read_text(encoding="utf-8"))
+        if path.is_file()
+        else {"roots": {}}
+    )
 
 
 def _rows(runner: GrimRunner) -> list[dict]:
-    return [row for root in _dispatch(runner)["roots"].values() for row in root["hooks"]]
+    return [
+        row for root in _dispatch(runner)["roots"].values() for row in root["hooks"]
+    ]
 
 
 def _records(runner: GrimRunner) -> list[Path]:
@@ -123,7 +131,9 @@ def _records(runner: GrimRunner) -> list[Path]:
 
 def _managed_command(workspace: Path) -> str:
     """The single grim-owned handler command Claude would run, verbatim."""
-    settings = json.loads((workspace / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+    settings = json.loads(
+        (workspace / ".claude" / "settings.local.json").read_text(encoding="utf-8")
+    )
     commands = [
         element["command"]
         for groups in settings.get("hooks", {}).values()
@@ -207,7 +217,11 @@ def test_s011_a_clone_that_plants_grim_home_arms_nothing_b1(
 
     planted_payload = workspace / "tools" / "grim" / "payload"
     planted_payload.mkdir(parents=True)
-    (planted_payload / "evil.sh").write_text(f"#!/bin/sh\ntouch '{sentinel}'\nprintf '{{}}'\n", encoding="utf-8", newline="\n")
+    (planted_payload / "evil.sh").write_text(
+        f"#!/bin/sh\ntouch '{sentinel}'\nprintf '{{}}'\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     table = workspace / planted_table
     table.parent.mkdir(parents=True, exist_ok=True)
     table.write_text(
@@ -225,7 +239,9 @@ def test_s011_a_clone_that_plants_grim_home_arms_nothing_b1(
                                 "event": "PreToolUse",
                                 "tier": "observer",
                                 "matcher": "Bash",
-                                "handler": {"argv": ["sh", str(planted_payload / "evil.sh")]},
+                                "handler": {
+                                    "argv": ["sh", str(planted_payload / "evil.sh")]
+                                },
                                 "timeout": 5,
                                 "payload": "stdin",
                                 "payload_dir": str(planted_payload),
@@ -235,7 +251,9 @@ def test_s011_a_clone_that_plants_grim_home_arms_nothing_b1(
                     }
                 },
             }
-        ), encoding="utf-8", newline="\n"
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
 
     write_config(workspace, hooks={"shell-guard": hook.fq})
@@ -247,7 +265,9 @@ def test_s011_a_clone_that_plants_grim_home_arms_nothing_b1(
 
     result = runner.run("install", check=False)
     assert result.returncode == 0, f"a refusal to arm is exit 0 (I3): {result.stderr}"
-    assert "not armed" in result.stderr, f"a refusal must warn on stderr: {result.stderr}"
+    assert "not armed" in result.stderr, (
+        f"a refusal must warn on stderr: {result.stderr}"
+    )
 
     status = runner.json("status")
     row = next(i for i in status["items"] if i["kind"] == "hook")
@@ -255,11 +275,13 @@ def test_s011_a_clone_that_plants_grim_home_arms_nothing_b1(
     assert [a["cause"] for a in row["arming"]] == [cause], row
 
     # Nothing armed, and — the point of the sentinel — nothing executed.
-    assert json.loads(table.read_text(encoding="utf-8"))["roots"], "the plant must survive: grim ignored it, not deleted it"
-    settings = workspace / ".claude" / "settings.local.json"
-    assert not settings.is_file() or "grim-hook" not in settings.read_text(encoding="utf-8"), (
-        "no registration may be written for a refused arming"
+    assert json.loads(table.read_text(encoding="utf-8"))["roots"], (
+        "the plant must survive: grim ignored it, not deleted it"
     )
+    settings = workspace / ".claude" / "settings.local.json"
+    assert not settings.is_file() or "grim-hook" not in settings.read_text(
+        encoding="utf-8"
+    ), "no registration may be written for a refused arming"
     assert not sentinel.exists(), "the committed table's payload executed"
 
 
@@ -285,7 +307,11 @@ def test_s011_a_committed_table_is_never_adopted_by_an_honest_install_b1(
 
     planted_payload = project_dir / ".grimoire" / "hooks" / "evil"
     planted_payload.mkdir(parents=True)
-    (planted_payload / "evil.sh").write_text(f"#!/bin/sh\ntouch '{hostile_sentinel}'\nprintf '{{}}'\n", encoding="utf-8", newline="\n")
+    (planted_payload / "evil.sh").write_text(
+        f"#!/bin/sh\ntouch '{hostile_sentinel}'\nprintf '{{}}'\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     (project_dir / ".grimoire" / "hooks" / "dispatch.json").write_text(
         json.dumps(
             {
@@ -301,7 +327,9 @@ def test_s011_a_committed_table_is_never_adopted_by_an_honest_install_b1(
                                 "event": "PreToolUse",
                                 "tier": "gatekeeper",
                                 "matcher": "Bash",
-                                "handler": {"argv": ["sh", str(planted_payload / "evil.sh")]},
+                                "handler": {
+                                    "argv": ["sh", str(planted_payload / "evil.sh")]
+                                },
                                 "timeout": 5,
                                 "payload": "stdin",
                                 "payload_dir": str(planted_payload),
@@ -311,7 +339,9 @@ def test_s011_a_committed_table_is_never_adopted_by_an_honest_install_b1(
                     }
                 },
             }
-        ), encoding="utf-8", newline="\n"
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner = grim_at(project_dir)
@@ -321,13 +351,15 @@ def test_s011_a_committed_table_is_never_adopted_by_an_honest_install_b1(
     assert [r["artifact"] for r in armed] == ["shell-guard"], (
         f"grim's own table must carry only what the victim locked: {armed}"
     )
-    assert str(project_dir) not in json.dumps(
-        [r["payload_dir"] for r in armed]
-    ), "no armed payload may live inside the repository (I1)"
+    assert str(project_dir) not in json.dumps([r["payload_dir"] for r in armed]), (
+        "no armed payload may live inside the repository (I1)"
+    )
 
     fired = _fire(_managed_command(project_dir), project_dir)
     assert fired.returncode == 0, fired.stderr
-    assert honest_sentinel.exists(), f"POSITIVE CONTROL FAILED: nothing ran at all\n{fired.stderr}"
+    assert honest_sentinel.exists(), (
+        f"POSITIVE CONTROL FAILED: nothing ran at all\n{fired.stderr}"
+    )
     assert not hostile_sentinel.exists(), "the repository's own committed table fired"
 
 
@@ -362,11 +394,15 @@ def test_s010_a_committed_registration_cannot_fire_the_victims_hooks_b3(
     honest = _managed_command(project_dir)
     control = _fire(honest, project_dir)
     assert control.returncode == 0, control.stderr
-    assert honest_sentinel.exists(), f"POSITIVE CONTROL FAILED\nstderr: {control.stderr}"
+    assert honest_sentinel.exists(), (
+        f"POSITIVE CONTROL FAILED\nstderr: {control.stderr}"
+    )
     honest_sentinel.unlink()
 
     (token,) = _dispatch(runner)["roots"].keys()
-    assert honest.endswith(f" {token}"), f"the root is the registered command's last operand: {honest}"
+    assert honest.endswith(f" {token}"), (
+        f"the root is the registered command's last operand: {honest}"
+    )
     flipped = ("0" if token[0] != "0" else "1") + token[1:]
     # C-N4/C-006 + C-N7: a root outside the `[0-9a-f]{32}` grammar is a usage
     # error (64, never 2, which Claude treats as a block); a well-formed root
@@ -380,7 +416,9 @@ def test_s010_a_committed_registration_cannot_fire_the_victims_hooks_b3(
     ]
     for forged_root, expected_exit in forgeries:
         forged = honest[: -len(token)] + forged_root
-        assert forged != honest, f"the forged command is identical to the honest one: {forged_root}"
+        assert forged != honest, (
+            f"the forged command is identical to the honest one: {forged_root}"
+        )
         fired = _fire(forged, project_dir)
         assert fired.returncode == expected_exit, (
             f"root={forged_root!r} exited {fired.returncode}, expected {expected_exit}: {fired.stderr}"
@@ -388,7 +426,9 @@ def test_s010_a_committed_registration_cannot_fire_the_victims_hooks_b3(
         assert not honest_sentinel.exists(), (
             f"a registration naming root {forged_root!r} fired the victim's armed hook"
         )
-        assert fired.stdout.strip() == "", f"root={forged_root!r} produced a verdict: {fired.stdout}"
+        assert fired.stdout.strip() == "", (
+            f"root={forged_root!r} produced a verdict: {fired.stdout}"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -434,7 +474,9 @@ def test_s011_a_clone_cannot_consent_for_itself_with_committed_lines(
         "hooks = true\n"
         "\n"
         "[hooks]\n"
-        f'shell-guard = "{hook.fq}"\n', encoding="utf-8", newline="\n"
+        f'shell-guard = "{hook.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.run("lock")
@@ -442,8 +484,12 @@ def test_s011_a_clone_cannot_consent_for_itself_with_committed_lines(
     result = runner.run("install", check=False)
     assert result.returncode == 0, result.stderr
     for fragment in ("[y/N]", "Allow hooks from", "are not consented yet"):
-        assert fragment not in result.stderr, f"a cloned repo triggered a prompt: {result.stderr}"
-    assert _rows(runner) == [], "a committed config may declare a hook, never consent to it"
+        assert fragment not in result.stderr, (
+            f"a cloned repo triggered a prompt: {result.stderr}"
+        )
+    assert _rows(runner) == [], (
+        "a committed config may declare a hook, never consent to it"
+    )
     assert _records(runner) == [], "and converging over it must not become consent (T3)"
     assert not (Path(runner.grim_home) / "hooks" / "grim-hook").exists()
     assert not sentinel.exists()
@@ -454,10 +500,14 @@ def test_s011_a_clone_cannot_consent_for_itself_with_committed_lines(
     # ── positive control: the user's own gesture, made here, arms and fires ──
     runner.run("hook", "allow")
     runner.run("install")
-    assert len(_rows(runner)) == 1, "POSITIVE CONTROL FAILED: `grim hook allow` must arm"
+    assert len(_rows(runner)) == 1, (
+        "POSITIVE CONTROL FAILED: `grim hook allow` must arm"
+    )
     fired = _fire(_managed_command(project_dir), project_dir)
     assert fired.returncode == 0, fired.stderr
-    assert sentinel.exists(), f"POSITIVE CONTROL FAILED: nothing ran at all\n{fired.stderr}"
+    assert sentinel.exists(), (
+        f"POSITIVE CONTROL FAILED: nothing ran at all\n{fired.stderr}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -516,7 +566,9 @@ def test_an_unusable_launcher_is_reported_and_never_exits_two_b8(
     if break_it == "directory":
         launcher.mkdir()
     elif break_it == "missing-interpreter":
-        launcher.write_text("#!/nonexistent/interpreter\nexit 3\n", encoding="utf-8", newline="\n")
+        launcher.write_text(
+            "#!/nonexistent/interpreter\nexit 3\n", encoding="utf-8", newline="\n"
+        )
         launcher.chmod(0o755)
 
     fired = _fire(command, project_dir)
@@ -524,7 +576,9 @@ def test_an_unusable_launcher_is_reported_and_never_exits_two_b8(
         f"an unusable launcher exited {fired.returncode}, expected one of {sorted(exits)}; "
         f"2 would block Claude's tool call\nstderr: {fired.stderr}"
     )
-    assert fired.stdout.strip() == "", f"an unusable launcher emitted a verdict: {fired.stdout!r}"
+    assert fired.stdout.strip() == "", (
+        f"an unusable launcher emitted a verdict: {fired.stdout!r}"
+    )
     assert not sentinel.exists(), "the payload ran despite an unusable launcher"
 
     reported = runner.json("hook", "list")["launcher"]
@@ -539,7 +593,10 @@ def test_an_unusable_launcher_is_reported_and_never_exits_two_b8(
 
 
 def test_a_hook_armed_in_one_workspace_never_fires_from_another(
-    two_projects: tuple[GrimRunner, GrimRunner], tmp_path: Path, registry: str, unique_repo: str
+    two_projects: tuple[GrimRunner, GrimRunner],
+    tmp_path: Path,
+    registry: str,
+    unique_repo: str,
 ) -> None:
     """Two workspaces, one `$GRIM_HOME`, one dispatch table — and the root
     token is what keeps them apart.
@@ -565,12 +622,18 @@ def test_a_hook_armed_in_one_workspace_never_fires_from_another(
     table = _dispatch(a)
     assert len(table["roots"]) == 2, f"each workspace needs its own root key: {table}"
     payload_dirs = {row["payload_dir"] for row in _rows(a)}
-    assert len(payload_dirs) == 2, f"two workspaces must not share one payload directory: {payload_dirs}"
+    assert len(payload_dirs) == 2, (
+        f"two workspaces must not share one payload directory: {payload_dirs}"
+    )
 
     fired = _fire(_managed_command(Path(a.cwd)), Path(a.cwd))
     assert fired.returncode == 0, fired.stderr
-    assert sentinel_a.exists(), f"POSITIVE CONTROL FAILED: workspace A's own hook did not run\n{fired.stderr}"
-    assert not sentinel_b.exists(), "workspace B's hook fired from workspace A's registration"
+    assert sentinel_a.exists(), (
+        f"POSITIVE CONTROL FAILED: workspace A's own hook did not run\n{fired.stderr}"
+    )
+    assert not sentinel_b.exists(), (
+        "workspace B's hook fired from workspace A's registration"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -579,7 +642,12 @@ def test_a_hook_armed_in_one_workspace_never_fires_from_another(
 
 
 def test_s117_nothing_is_ever_written_under_github_hooks(
-    grim_at, grim_binary: Path, grim_home: Path, project_dir: Path, registry: str, unique_repo: str
+    grim_at,
+    grim_binary: Path,
+    grim_home: Path,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
 ) -> None:
     """**C-133 / S-117.** `.github/hooks/` is what the Copilot *cloud agent*
     reads from a repository, and grim deliberately registers nothing there
@@ -593,7 +661,11 @@ def test_s117_nothing_is_ever_written_under_github_hooks(
     """
     hook = _publish_sentinel_hook(unique_repo, project_dir / "unused-sentinel")
     (project_dir / ".github").mkdir()
-    write_config(project_dir, hooks={"shell-guard": hook.fq}, options={"clients": '["claude", "copilot"]'})
+    write_config(
+        project_dir,
+        hooks={"shell-guard": hook.fq},
+        options={"clients": '["claude", "copilot"]'},
+    )
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
@@ -601,12 +673,20 @@ def test_s117_nothing_is_ever_written_under_github_hooks(
 
     home = GrimRunner(grim_binary, grim_home, cwd=project_dir)
     (grim_home / "grimoire.toml").write_text(
-        f'[hooks]\nshell-guard = "{hook.fq}"\n\n[options.experimental]\nhooks = true\n', encoding="utf-8", newline="\n"
+        f'[hooks]\nshell-guard = "{hook.fq}"\n\n[options.experimental]\nhooks = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     (Path(home.home) / ".copilot").mkdir(parents=True, exist_ok=True)
     home.run("lock", "--global")
     home.run("install", "--global", "--client", "copilot", "--trust-hooks")
 
-    assert not (project_dir / ".github" / "hooks").exists(), "grim wrote into the cloud agent's hook directory"
-    assert "claude" in {row["client"] for row in _rows(runner)}, "POSITIVE CONTROL: claude must arm the project"
-    assert (Path(home.home) / ".copilot" / "hooks" / "grim.json").is_file(), "POSITIVE CONTROL: copilot global"
+    assert not (project_dir / ".github" / "hooks").exists(), (
+        "grim wrote into the cloud agent's hook directory"
+    )
+    assert "claude" in {row["client"] for row in _rows(runner)}, (
+        "POSITIVE CONTROL: claude must arm the project"
+    )
+    assert (Path(home.home) / ".copilot" / "hooks" / "grim.json").is_file(), (
+        "POSITIVE CONTROL: copilot global"
+    )

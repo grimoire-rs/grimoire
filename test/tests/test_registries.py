@@ -30,6 +30,7 @@ on the same host and declare them as two ``[[registries]]`` entries:
 This mirrors real multi-registry usage (namespaced orgs on ghcr.io, etc.) and
 is the recommended pattern in ``test_search_namespaced.py``.
 """
+
 from __future__ import annotations
 
 import json
@@ -53,18 +54,18 @@ from src.runner import GrimRunner
 def _two_namespace_config(project_dir: Path, ns1: str, ns2: str) -> None:
     """Write a grimoire.toml with two ``[[registries]]`` entries (two namespaces)."""
     text = (
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "reg1"\n'
         f'oci = "{REGISTRY_HOST}/{ns1}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"default = true\n"
+        f"\n"
+        f"[[registries]]\n"
         f'alias = "reg2"\n'
         f'oci = "{REGISTRY_HOST}/{ns2}"\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n'
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n"
     )
     (project_dir / "grimoire.toml").write_text(text, encoding="utf-8", newline="\n")
 
@@ -94,7 +95,9 @@ def test_search_multi_registry_browses_all_declared(
     make_artifact(
         f"{ns1}/skill-in-ns1",
         "skill",
-        {"skill-in-ns1/SKILL.md": "---\nname: skill-in-ns1\ndescription: from ns1\n---\n# S1\n"},
+        {
+            "skill-in-ns1/SKILL.md": "---\nname: skill-in-ns1\ndescription: from ns1\n---\n# S1\n"
+        },
         tag="latest",
         annotations={
             "org.opencontainers.image.description": "Skill from namespace 1",
@@ -151,31 +154,39 @@ def test_search_json_carries_source_attribution(
     ns2 = f"grim-test/{uuid.uuid4().hex[:12]}"
     ns3 = f"grim-test/{uuid.uuid4().hex[:12]}"
 
-    for ns, name in ((ns1, "skill-in-ns1"), (ns2, "skill-in-ns2"), (ns3, "skill-in-ns3")):
+    for ns, name in (
+        (ns1, "skill-in-ns1"),
+        (ns2, "skill-in-ns2"),
+        (ns3, "skill-in-ns3"),
+    ):
         make_artifact(
             f"{ns}/{name}",
             "skill",
-            {f"{name}/SKILL.md": f"---\nname: {name}\ndescription: from {ns}\n---\n# S\n"},
+            {
+                f"{name}/SKILL.md": f"---\nname: {name}\ndescription: from {ns}\n---\n# S\n"
+            },
             tag="latest",
         )
 
     # Two aliased entries plus a third that declares no alias.
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "reg1"\n'
         f'oci = "{REGISTRY_HOST}/{ns1}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"default = true\n"
+        f"\n"
+        f"[[registries]]\n"
         f'alias = "reg2"\n'
         f'oci = "{REGISTRY_HOST}/{ns2}"\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"\n"
+        f"[[registries]]\n"
         f'oci = "{REGISTRY_HOST}/{ns3}"\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n', encoding="utf-8", newline="\n"
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -217,7 +228,9 @@ def test_search_multi_registry_flag_browses_all(
     make_artifact(
         f"{ns1}/flag-skill-ns1",
         "skill",
-        {"flag-skill-ns1/SKILL.md": "---\nname: flag-skill-ns1\ndescription: from ns1\n---\n# S1\n"},
+        {
+            "flag-skill-ns1/SKILL.md": "---\nname: flag-skill-ns1\ndescription: from ns1\n---\n# S1\n"
+        },
         tag="latest",
         annotations={"org.opencontainers.image.description": "Flag skill ns1"},
     )
@@ -231,7 +244,9 @@ def test_search_multi_registry_flag_browses_all(
 
     # Config declares only ns1; the flag must override and span both.
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\noci = "{REGISTRY_HOST}/{ns1}"\ndefault = true\n\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        f'[[registries]]\noci = "{REGISTRY_HOST}/{ns1}"\ndefault = true\n\n[skills]\n\n[rules]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -242,7 +257,9 @@ def test_search_multi_registry_flag_browses_all(
     else:
         flag_args = ["--registry", reg1, "--registry", reg2]
 
-    result = runner.run("--format", "json", "search", *flag_args, "--refresh", check=False)
+    result = runner.run(
+        "--format", "json", "search", *flag_args, "--refresh", check=False
+    )
     assert result.returncode == 0, (
         f"multi-registry --registry ({style}) must exit 0, got {result.returncode}; "
         f"stderr: {result.stderr}"
@@ -284,14 +301,14 @@ def test_add_qualified_alias_reference_resolves(
 
     # Config declares one registry with alias "reg1".
     cfg_text = (
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "reg1"\n'
         f'oci = "{REGISTRY_HOST}/{ns1}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n'
+        f"default = true\n"
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n"
     )
     (project_dir / "grimoire.toml").write_text(cfg_text, encoding="utf-8", newline="\n")
     runner = grim_at(project_dir)
@@ -319,8 +336,7 @@ def test_add_qualified_alias_reference_resolves(
 
     lock = (project_dir / "grimoire.lock").read_text(encoding="utf-8")
     assert REGISTRY_HOST in lock, (
-        f"grimoire.lock must contain the registry host '{REGISTRY_HOST}'; "
-        f"got:\n{lock}"
+        f"grimoire.lock must contain the registry host '{REGISTRY_HOST}'; got:\n{lock}"
     )
     assert f"{REGISTRY_HOST}/{ns1}/my-tool" in lock, (
         f"lock must carry the full expanded path '{REGISTRY_HOST}/{ns1}/my-tool'; "
@@ -350,7 +366,9 @@ def test_search_single_default_registry_cold_cache(
     make_artifact(
         f"{ns}/legacy-skill",
         "skill",
-        {"legacy-skill/SKILL.md": "---\nname: legacy-skill\ndescription: legacy\n---\n# L\n"},
+        {
+            "legacy-skill/SKILL.md": "---\nname: legacy-skill\ndescription: legacy\n---\n# L\n"
+        },
         tag="latest",
         annotations={
             "org.opencontainers.image.description": "Legacy single-registry skill",
@@ -359,12 +377,7 @@ def test_search_single_default_registry_cold_cache(
 
     # Legacy config: no [[registries]], only [options].default_registry.
     cfg_text = (
-        f'[options]\n'
-        f'default_registry = "{REGISTRY_HOST}/{ns}"\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n'
+        f'[options]\ndefault_registry = "{REGISTRY_HOST}/{ns}"\n\n[skills]\n\n[rules]\n'
     )
     (project_dir / "grimoire.toml").write_text(cfg_text, encoding="utf-8", newline="\n")
 
@@ -416,18 +429,18 @@ def test_search_partial_registry_failure_degrades_to_reachable(
     ns_good = f"grim-test/{uuid.uuid4().hex[:12]}"
 
     cfg_text = (
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "good"\n'
         f'oci = "{REGISTRY_HOST}/{ns_good}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"default = true\n"
+        f"\n"
+        f"[[registries]]\n"
         f'alias = "bad"\n'
         f'oci = "localhost:9999/grim-test/unreachable"\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n'
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n"
     )
     (project_dir / "grimoire.toml").write_text(cfg_text, encoding="utf-8", newline="\n")
     runner = grim_at(project_dir)
@@ -435,7 +448,9 @@ def test_search_partial_registry_failure_degrades_to_reachable(
     make_artifact(
         f"{ns_good}/reachable-skill",
         "skill",
-        {"reachable-skill/SKILL.md": "---\nname: reachable-skill\ndescription: works\n---\n# OK\n"},
+        {
+            "reachable-skill/SKILL.md": "---\nname: reachable-skill\ndescription: works\n---\n# OK\n"
+        },
         tag="latest",
         annotations={"org.opencontainers.image.description": "Reachable artifact"},
     )
@@ -479,14 +494,18 @@ def test_search_same_repo_in_two_registries_is_not_deduped(
     make_artifact(
         f"{ns1}/{shared}",
         "skill",
-        {f"{shared}/SKILL.md": f"---\nname: {shared}\ndescription: from reg1\n---\n# R1\n"},
+        {
+            f"{shared}/SKILL.md": f"---\nname: {shared}\ndescription: from reg1\n---\n# R1\n"
+        },
         tag="latest",
         annotations={"org.opencontainers.image.description": "Shared tool, registry 1"},
     )
     make_artifact(
         f"{ns2}/{shared}",
         "skill",
-        {f"{shared}/SKILL.md": f"---\nname: {shared}\ndescription: from reg2\n---\n# R2\n"},
+        {
+            f"{shared}/SKILL.md": f"---\nname: {shared}\ndescription: from reg2\n---\n# R2\n"
+        },
         tag="latest",
         annotations={"org.opencontainers.image.description": "Shared tool, registry 2"},
     )
@@ -541,7 +560,9 @@ def test_legacy_default_registry_still_resolves(
 
     # Hand-write the legacy config shape.
     (project_dir / "grimoire.toml").write_text(
-        f'[options]\ndefault_registry = "{REGISTRY_HOST}"\n\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        f'[options]\ndefault_registry = "{REGISTRY_HOST}"\n\n[skills]\n\n[rules]\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner = grim_at(project_dir)
@@ -590,23 +611,27 @@ def test_both_fields_array_wins(
     # If the resolver erroneously uses the legacy path, add would succeed.
     dead_host = "localhost:9999"
     (project_dir / "grimoire.toml").write_text(
-        f'[options]\n'
+        f"[options]\n"
         f'default_registry = "{REGISTRY_HOST}"\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"\n"
+        f"[[registries]]\n"
         f'oci = "{dead_host}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n', encoding="utf-8", newline="\n"
+        f"default = true\n"
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner = grim_at(project_dir)
     runner.env.pop("GRIM_DEFAULT_REGISTRY", None)
 
     # add must attempt the dead host (array wins), fail, and exit non-zero.
-    result = runner.run("--format", "json", "add", f"{unique_repo}/both-tool:1", check=False)
+    result = runner.run(
+        "--format", "json", "add", f"{unique_repo}/both-tool:1", check=False
+    )
     assert result.returncode != 0, (
         f"add must fail when [[registries]] points at an unreachable host; "
         f"if it succeeded, legacy default_registry was used instead of the array. "
@@ -619,25 +644,25 @@ def test_both_fields_array_wins(
 # ---------------------------------------------------------------------------
 
 
-def test_two_defaults_rejected(
-    grim_at, project_dir: Path
-) -> None:
+def test_two_defaults_rejected(grim_at, project_dir: Path) -> None:
     """A ``grimoire.toml`` with two ``[[registries]]`` entries both carrying
     ``default = true`` must be rejected at parse time with exit 78 (EX_CONFIG)
     and the error must mention "default".
     """
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\n'
+        "[[registries]]\n"
         'oci = "ghcr.io/acme"\n'
-        'default = true\n'
-        '\n'
-        '[[registries]]\n'
+        "default = true\n"
+        "\n"
+        "[[registries]]\n"
         'oci = "registry.corp/team"\n'
-        'default = true\n'
-        '\n'
-        '[skills]\n'
-        '\n'
-        '[rules]\n', encoding="utf-8", newline="\n"
+        "default = true\n"
+        "\n"
+        "[skills]\n"
+        "\n"
+        "[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner = grim_at(project_dir)
@@ -660,7 +685,7 @@ def test_two_defaults_rejected(
 # `validate_registries` rejects it (exit 78), the same class of fault Test 8
 # pins for the project config.
 _MALFORMED_GLOBAL_CONFIG = (
-    '[[registries]]\n'
+    "[[registries]]\n"
     'alias = "acme"\n'
     'oci = "ghcr.io/acme"\n'
     'include = ["acme{unclosed"]\n'
@@ -669,13 +694,15 @@ _MALFORMED_GLOBAL_CONFIG = (
 
 def _valid_project_config(project_dir: Path) -> None:
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'oci = "{REGISTRY_HOST}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n', encoding="utf-8", newline="\n"
+        f"default = true\n"
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -698,7 +725,9 @@ def test_malformed_global_config_is_fatal_at_project_scope(
     (Test 8): a config grim cannot parse is exit 78 (EX_CONFIG), and the
     diagnostic names the offending file.
     """
-    (grim_home / "grimoire.toml").write_text(_MALFORMED_GLOBAL_CONFIG, encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        _MALFORMED_GLOBAL_CONFIG, encoding="utf-8", newline="\n"
+    )
     _valid_project_config(project_dir)
 
     runner = grim_at(project_dir)
@@ -742,12 +771,19 @@ def test_search_registry_flag_survives_a_malformed_global_config(
     exiting 0 — otherwise a user locked out by a broken global config would
     have no way to search past it.
     """
-    (grim_home / "grimoire.toml").write_text(_MALFORMED_GLOBAL_CONFIG, encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        _MALFORMED_GLOBAL_CONFIG, encoding="utf-8", newline="\n"
+    )
     _valid_project_config(project_dir)
 
     runner = grim_at(project_dir)
     result = runner.run(
-        "--offline", "search", "--registry", f"{REGISTRY_HOST}/nothing-here", "foo", check=False
+        "--offline",
+        "search",
+        "--registry",
+        f"{REGISTRY_HOST}/nothing-here",
+        "foo",
+        check=False,
     )
     assert result.returncode == 0, (
         f"--registry must survive a broken global config; "
@@ -771,14 +807,26 @@ def test_search_registry_flag_outside_a_project_survives_a_malformed_global_conf
     runner = GrimRunner(grim_binary, grim_home, cwd=nowhere)
 
     result = runner.run(
-        "--format", "json", "search", "--refresh", "--registry", f"{REGISTRY_HOST}/{ns}", "zebrafinch",
+        "--format",
+        "json",
+        "search",
+        "--refresh",
+        "--registry",
+        f"{REGISTRY_HOST}/{ns}",
+        "zebrafinch",
         check=False,
     )
     assert result.returncode == 0, f"got {result.returncode}; stderr: {result.stderr}"
-    assert _repos_under(json.loads(result.stdout), ns) == ["zebrafinch"], "the default cutoff applies"
+    assert _repos_under(json.loads(result.stdout), ns) == ["zebrafinch"], (
+        "the default cutoff applies"
+    )
     assert "using the default cutoff (50)" in result.stderr, result.stderr
-    assert str(global_config) in result.stderr, f"the warning must name the file; got: {result.stderr!r}"
-    assert result.stderr.count("using the default cutoff") == 1, "one warning, not one per consumer"
+    assert str(global_config) in result.stderr, (
+        f"the warning must name the file; got: {result.stderr!r}"
+    )
+    assert result.stderr.count("using the default cutoff") == 1, (
+        "one warning, not one per consumer"
+    )
 
 
 def test_search_registry_flag_warns_on_an_invalid_project_cutoff(
@@ -789,17 +837,27 @@ def test_search_registry_flag_warns_on_an_invalid_project_cutoff(
     ns = f"grim-test/{uuid.uuid4().hex[:12]}"
     _publish_relevance_pair(ns)
     config = project_dir / "grimoire.toml"
-    config.write_text("[options]\nsearch_min_relevance = 101\n", encoding="utf-8", newline="\n")
+    config.write_text(
+        "[options]\nsearch_min_relevance = 101\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     result = runner.run(
-        "--format", "json", "search", "--refresh", "--registry", f"{REGISTRY_HOST}/{ns}", "zebrafinch",
+        "--format",
+        "json",
+        "search",
+        "--refresh",
+        "--registry",
+        f"{REGISTRY_HOST}/{ns}",
+        "zebrafinch",
         check=False,
     )
     assert result.returncode == 0, f"got {result.returncode}; stderr: {result.stderr}"
     assert _repos_under(json.loads(result.stdout), ns) == ["zebrafinch"]
     assert "using the default cutoff (50)" in result.stderr, result.stderr
-    assert str(config) in result.stderr, f"the warning must name the file; got: {result.stderr!r}"
+    assert str(config) in result.stderr, (
+        f"the warning must name the file; got: {result.stderr!r}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -822,7 +880,7 @@ _UNPARSEABLE_GLOBAL_CONFIG = "this is not toml at all\n[[[\n"
 # Valid TOML; `include` is not a compilable glob (same shape as
 # `_MALFORMED_GLOBAL_CONFIG` above, kept separate so the table reads whole).
 _UNCOMPILABLE_FILTER_GLOBAL_CONFIG = (
-    '[[registries]]\n'
+    "[[registries]]\n"
     'alias = "acme"\n'
     'oci = "ghcr.io/acme"\n'
     'include = ["acme{unclosed"]\n'
@@ -830,15 +888,15 @@ _UNCOMPILABLE_FILTER_GLOBAL_CONFIG = (
 
 # Valid TOML, compilable patterns, two entries claiming the default.
 _DUPLICATE_DEFAULT_GLOBAL_CONFIG = (
-    '[[registries]]\n'
+    "[[registries]]\n"
     'alias = "a"\n'
     'oci = "ghcr.io/a"\n'
-    'default = true\n'
-    '\n'
-    '[[registries]]\n'
+    "default = true\n"
+    "\n"
+    "[[registries]]\n"
     'alias = "b"\n'
     'oci = "ghcr.io/b"\n'
-    'default = true\n'
+    "default = true\n"
 )
 
 _BROKEN_GLOBAL_CONFIGS = [
@@ -848,7 +906,9 @@ _BROKEN_GLOBAL_CONFIGS = [
 ]
 
 
-def _closed_stdin_run(runner: GrimRunner, *args: str) -> subprocess.CompletedProcess[str]:
+def _closed_stdin_run(
+    runner: GrimRunner, *args: str
+) -> subprocess.CompletedProcess[str]:
     """``runner.run`` with stdin closed.
 
     `grim login` prompts for a password when stdin is a TTY. Under
@@ -879,15 +939,21 @@ def _closed_stdin_run(runner: GrimRunner, *args: str) -> subprocess.CompletedPro
         # registry set before it validates the package directory (measured
         # 65, "skill directory", with a healthy global config), so the test
         # needs no fixture on disk.
-        pytest.param(("release", "no-such-package-dir", "ghcr.io/acme/demo:1.0.0"), id="release"),
+        pytest.param(
+            ("release", "no-such-package-dir", "ghcr.io/acme/demo:1.0.0"), id="release"
+        ),
         # Without `-u` this is 64 on a healthy global config — never a
         # prompt, since `_closed_stdin_run` gives it no TTY.
         pytest.param(("login", "ghcr.io", "--no-verify"), id="login"),
     ],
 )
 def test_malformed_global_config_is_fatal_for_registry_resolving_commands(
-    grim_at, project_dir: Path, grim_home: Path, tmp_path: Path,
-    command: tuple[str, ...], broken: str,
+    grim_at,
+    project_dir: Path,
+    grim_home: Path,
+    tmp_path: Path,
+    command: tuple[str, ...],
+    broken: str,
 ) -> None:
     """`add` / `release` / `login` inherit test 9's contract, in all three shapes.
 
@@ -935,7 +1001,9 @@ def test_logout_removes_the_credential_despite_a_broken_global_config(
     docker_config = tmp_path / "docker"
     docker_config.mkdir()
     (docker_config / "config.json").write_text(
-        '{"auths": {"ghcr.io": {"auth": "dXNlcjpwYXNz"}}}', encoding="utf-8", newline="\n"
+        '{"auths": {"ghcr.io": {"auth": "dXNlcjpwYXNz"}}}',
+        encoding="utf-8",
+        newline="\n",
     )
     (grim_home / "grimoire.toml").write_text(broken, encoding="utf-8", newline="\n")
     _valid_project_config(project_dir)
@@ -948,7 +1016,9 @@ def test_logout_removes_the_credential_despite_a_broken_global_config(
         f"`grim logout <host>` must not be blocked by an unrelated global "
         f"config, got {result.returncode}; stderr: {result.stderr}"
     )
-    auths = json.loads((docker_config / "config.json").read_text(encoding="utf-8")).get("auths", {})
+    auths = json.loads((docker_config / "config.json").read_text(encoding="utf-8")).get(
+        "auths", {}
+    )
     assert "ghcr.io" not in auths, (
         f"the credential must actually be gone, not merely reported removed; "
         f"got: {auths}"
@@ -977,7 +1047,9 @@ def _publish_skill(repo: str, name: str) -> None:
     make_artifact(
         repo,
         "skill",
-        {f"{name}/SKILL.md": f"---\nname: {name}\ndescription: {name}\n---\n# {name}\n"},
+        {
+            f"{name}/SKILL.md": f"---\nname: {name}\ndescription: {name}\n---\n# {name}\n"
+        },
         tag="latest",
         annotations={"org.opencontainers.image.description": f"description of {name}"},
     )
@@ -1028,7 +1100,9 @@ def _filtered_config(
     if exclude:
         lines.append(f"exclude = {_toml_list(exclude)}")
     lines += ["default = true", "", "[skills]", "", "[rules]", ""]
-    (project_dir / "grimoire.toml").write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "\n".join(lines), encoding="utf-8", newline="\n"
+    )
 
 
 def _visible_candidates(runner, ns: str, *extra: str) -> set[str]:
@@ -1044,7 +1118,9 @@ def _visible_candidates(runner, ns: str, *extra: str) -> set[str]:
     """
     rows = runner.json("search", "--refresh", *extra)["items"]
     prefix = f"{REGISTRY_HOST}/{ns}/"
-    return {r["repo"].removeprefix(prefix) for r in rows if r["repo"].startswith(prefix)}
+    return {
+        r["repo"].removeprefix(prefix) for r in rows if r["repo"].startswith(prefix)
+    }
 
 
 @pytest.mark.parametrize(
@@ -1195,16 +1271,18 @@ def test_status_check_ignores_the_browse_filter(
 
     # S-006: an excluded reference still resolves, declares, locks, installs.
     added = runner.json("add", f"{REGISTRY_HOST}/{ns}/old-skill:latest")
-    assert added["status"] == "added", f"an excluded ref must still install; got {added!r}"
-    assert f"{REGISTRY_HOST}/{ns}/old-skill" in (project_dir / "grimoire.lock").read_text(encoding="utf-8"), (
-        "the excluded artifact must be pinned in the lock"
+    assert added["status"] == "added", (
+        f"an excluded ref must still install; got {added!r}"
     )
+    assert f"{REGISTRY_HOST}/{ns}/old-skill" in (
+        project_dir / "grimoire.lock"
+    ).read_text(encoding="utf-8"), "the excluded artifact must be pinned in the lock"
     assert_dir_exists(project_dir / ".claude" / "skills" / "old-skill")
     # `grim add` re-serializes grimoire.toml; the filter must survive that
     # round-trip, or the rest of this test would pass for the wrong reason.
-    assert f'exclude = ["{ns}/old-skill"]' in (project_dir / "grimoire.toml").read_text(encoding="utf-8"), (
-        "write_config must preserve the authored browse filter"
-    )
+    assert f'exclude = ["{ns}/old-skill"]' in (project_dir / "grimoire.toml").read_text(
+        encoding="utf-8"
+    ), "write_config must preserve the authored browse filter"
 
     # Browse: the excluded artifact is gone, the sibling is not.
     # `--show-deprecated` removes the unrelated deprecation-hiding rule from
@@ -1239,7 +1317,9 @@ def test_registry_flag_bypasses_the_configured_filter(
     _filtered_config(project_dir, ns, include=_ns_rel(ns, "nope/**"))
 
     runner = grim_at(project_dir)
-    rows = runner.json("search", "--registry", f"{REGISTRY_HOST}/{ns}", "--refresh")["items"]
+    rows = runner.json("search", "--registry", f"{REGISTRY_HOST}/{ns}", "--refresh")[
+        "items"
+    ]
     repos = [r["repo"] for r in rows]
 
     assert any(r.endswith("/platform/foo") for r in repos), (
@@ -1251,11 +1331,11 @@ def test_registry_flag_bypasses_the_configured_filter(
 
 
 MALFORMED_PROJECT_FILTER = (
-    '[[registries]]\n'
+    "[[registries]]\n"
     'alias = "acme"\n'
     'oci = "ghcr.io/acme"\n'
     'include = ["acme/["]\n'
-    'default = true\n'
+    "default = true\n"
 )
 """The review's Block reproduction: a project config whose only fault is an
 uncompilable browse pattern. Shared by the four tests below so the fix and
@@ -1282,7 +1362,9 @@ def test_malformed_project_filter_never_browses_the_fallback_set_b1(
     ns = f"grim-test/{uuid.uuid4().hex[:12]}"
     _publish_skill(f"{ns}/platform/foo", "foo")
     (grim_home / "grimoire.toml").write_text(
-        f'[[registries]]\nalias = "fallback"\noci = "{REGISTRY_HOST}/{ns}"\ndefault = true\n', encoding="utf-8", newline="\n"
+        f'[[registries]]\nalias = "fallback"\noci = "{REGISTRY_HOST}/{ns}"\ndefault = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -1296,7 +1378,9 @@ def test_malformed_project_filter_never_browses_the_fallback_set_b1(
         f"assertion below passes vacuously; got: {control.stdout!r}"
     )
 
-    (project_dir / "grimoire.toml").write_text(MALFORMED_PROJECT_FILTER, encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        MALFORMED_PROJECT_FILTER, encoding="utf-8", newline="\n"
+    )
     result = runner.run("search", "--refresh", check=False)
 
     assert result.returncode == 78, (
@@ -1334,10 +1418,14 @@ def test_registry_flag_still_browses_past_a_malformed_project_filter_s014(
     """
     ns = f"grim-test/{uuid.uuid4().hex[:12]}"
     _publish_skill(f"{ns}/platform/foo", "foo")
-    (project_dir / "grimoire.toml").write_text(MALFORMED_PROJECT_FILTER, encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        MALFORMED_PROJECT_FILTER, encoding="utf-8", newline="\n"
+    )
 
     runner = grim_at(project_dir)
-    result = runner.run("search", "--registry", f"{REGISTRY_HOST}/{ns}", "--refresh", check=False)
+    result = runner.run(
+        "search", "--registry", f"{REGISTRY_HOST}/{ns}", "--refresh", check=False
+    )
 
     assert result.returncode == 0, (
         f"--registry must bypass the project config entirely; "
@@ -1364,7 +1452,9 @@ def test_status_without_check_survives_a_malformed_global_config_s013(
     The `--check` half is the control: it proves the fixture really is
     malformed and really is read on the path that needs it.
     """
-    (grim_home / "grimoire.toml").write_text(_MALFORMED_GLOBAL_CONFIG, encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        _MALFORMED_GLOBAL_CONFIG, encoding="utf-8", newline="\n"
+    )
     _valid_project_config(project_dir)
 
     runner = grim_at(project_dir)
@@ -1413,7 +1503,9 @@ def test_malformed_global_config_is_fatal_at_global_scope_w17(
         f"`grim {' '.join(command)}`; got {absent.returncode}; stderr: {absent.stderr}"
     )
 
-    (grim_home / "grimoire.toml").write_text(_MALFORMED_GLOBAL_CONFIG, encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        _MALFORMED_GLOBAL_CONFIG, encoding="utf-8", newline="\n"
+    )
     result = runner.run("--global", *command, check=False)
     assert result.returncode == 78, (
         f"a malformed global config must exit 78 (EX_CONFIG) at global scope too; "
@@ -1464,7 +1556,9 @@ def test_zero_match_warning_never_pairs_with_the_catalog_gate_hint_h4(
         f"the registry-gate hint contradicts the line above it and must not "
         f"appear on the same run; got: {filtered.stderr!r}"
     )
-    assert "grimoire.rs/configuration.html#registry-compatibility" not in filtered.stderr, (
+    assert (
+        "grimoire.rs/configuration.html#registry-compatibility" not in filtered.stderr
+    ), (
         f"nor its doc link, which points at an unrelated subject; "
         f"got: {filtered.stderr!r}"
     )
@@ -1553,7 +1647,9 @@ def test_config_list_all_carries_the_browse_filter_rows_s012(
         'alias = "acme"\n'
         f'oci = "{REGISTRY_HOST}"\n'
         'include = ["platform/**"]\n'
-        "default = true\n", encoding="utf-8", newline="\n"
+        "default = true\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -1611,7 +1707,9 @@ def test_excluded_reference_still_locks_and_installs_s015(
         "default = true\n"
         "\n[skills]\n"
         f'secret-skill = "{REGISTRY_HOST}/{ns}/hidden/secret-skill:latest"\n'
-        "\n[rules]\n", encoding="utf-8", newline="\n"
+        "\n[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -1622,7 +1720,9 @@ def test_excluded_reference_still_locks_and_installs_s015(
     )
     assert f"{REGISTRY_HOST}/{ns}/hidden/secret-skill:latest@sha256:" in (
         project_dir / "grimoire.lock"
-    ).read_text(encoding="utf-8"), "the excluded artifact must be pinned by digest in the lock"
+    ).read_text(encoding="utf-8"), (
+        "the excluded artifact must be pinned by digest in the lock"
+    )
 
     installed = runner.run("install", check=False)
     assert installed.returncode == 0, (
@@ -1651,7 +1751,9 @@ def test_malformed_filter_pattern_in_project_config_exits_78(
         'alias = "acme"\n'
         f'oci = "{REGISTRY_HOST}"\n'
         'include = ["acme{unclosed"]\n'
-        "default = true\n", encoding="utf-8", newline="\n"
+        "default = true\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner = grim_at(project_dir)
@@ -1684,14 +1786,16 @@ def test_one_file_may_declare_a_locator_twice_as_two_views(
         "[[registries]]\n"
         'alias = "platform"\n'
         f'oci = "{REGISTRY_HOST}/{ns}"\n'
-        f'include = {_toml_list(_ns_rel(ns, "platform"))}\n'
+        f"include = {_toml_list(_ns_rel(ns, 'platform'))}\n"
         "default = true\n"
         "\n"
         "[[registries]]\n"
         'alias = "internal"\n'
         f'oci = "{REGISTRY_HOST}/{ns}"\n'
-        f'include = {_toml_list(_ns_rel(ns, "internal"))}\n'
-        "\n[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+        f"include = {_toml_list(_ns_rel(ns, 'internal'))}\n"
+        "\n[skills]\n\n[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -1734,13 +1838,15 @@ def test_one_file_may_declare_a_locator_twice_without_aliases(
     (project_dir / "grimoire.toml").write_text(
         "[[registries]]\n"
         f'oci = "{REGISTRY_HOST}/{ns}"\n'
-        f'include = {_toml_list(_ns_rel(ns, "platform"))}\n'
+        f"include = {_toml_list(_ns_rel(ns, 'platform'))}\n"
         "default = true\n"
         "\n"
         "[[registries]]\n"
         f'oci = "{REGISTRY_HOST}/{ns}"\n'
-        f'include = {_toml_list(_ns_rel(ns, "internal"))}\n'
-        "\n[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+        f"include = {_toml_list(_ns_rel(ns, 'internal'))}\n"
+        "\n[skills]\n\n[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -1788,25 +1894,29 @@ def test_search_json_reports_per_source_status(
     bad_locator = "localhost:9999/grim-test/unreachable"
 
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "good"\n'
         f'oci = "{good_locator}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"default = true\n"
+        f"\n"
+        f"[[registries]]\n"
         f'alias = "bad"\n'
         f'oci = "{bad_locator}"\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n', encoding="utf-8", newline="\n"
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
     make_artifact(
         f"{ns_good}/reachable-skill",
         "skill",
-        {"reachable-skill/SKILL.md": "---\nname: reachable-skill\ndescription: works\n---\n# OK\n"},
+        {
+            "reachable-skill/SKILL.md": "---\nname: reachable-skill\ndescription: works\n---\n# OK\n"
+        },
         tag="latest",
         annotations={"org.opencontainers.image.description": "Reachable artifact"},
     )
@@ -1864,18 +1974,20 @@ def test_search_json_marks_every_source_failed_when_none_load(
     truth is "nothing loaded". Every ``sources`` entry now says so.
     """
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\n'
+        "[[registries]]\n"
         'alias = "dead1"\n'
         'oci = "localhost:9999/grim-test/dead-one"\n'
-        'default = true\n'
-        '\n'
-        '[[registries]]\n'
+        "default = true\n"
+        "\n"
+        "[[registries]]\n"
         'alias = "dead2"\n'
         'oci = "localhost:9998/grim-test/dead-two"\n'
-        '\n'
-        '[skills]\n'
-        '\n'
-        '[rules]\n', encoding="utf-8", newline="\n"
+        "\n"
+        "[skills]\n"
+        "\n"
+        "[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -1893,7 +2005,9 @@ def test_search_json_marks_every_source_failed_when_none_load(
         f"an empty list caused by total failure must be distinguishable from an "
         f"empty catalog: {sources!r}"
     )
-    assert all(s["error"] for s in sources), f"each failure carries its cause: {sources!r}"
+    assert all(s["error"] for s in sources), (
+        f"each failure carries its cause: {sources!r}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1901,7 +2015,9 @@ def test_search_json_marks_every_source_failed_when_none_load(
 # ---------------------------------------------------------------------------
 
 _GATE_HINT = "gate the `_catalog` browse endpoint"
-_HIDDEN_NOTICE = "1 weaker match hidden; set options.search_min_relevance to 0 to list all"
+_HIDDEN_NOTICE = (
+    "1 weaker match hidden; set options.search_min_relevance to 0 to list all"
+)
 
 
 def _publish_relevance_pair(ns: str) -> None:
@@ -1914,14 +2030,20 @@ def _publish_relevance_pair(ns: str) -> None:
         make_artifact(
             f"{ns}/{name}",
             "skill",
-            {f"{name}/SKILL.md": f"---\nname: {name}\ndescription: {description}\n---\n# {name}\n"},
+            {
+                f"{name}/SKILL.md": f"---\nname: {name}\ndescription: {description}\n---\n# {name}\n"
+            },
             annotations={"org.opencontainers.image.description": description},
         )
 
 
 def _repos_under(doc: dict, ns: str) -> list[str]:
     prefix = f"{REGISTRY_HOST}/{ns}/"
-    return sorted(r["repo"].removeprefix(prefix) for r in doc["items"] if r["repo"].startswith(prefix))
+    return sorted(
+        r["repo"].removeprefix(prefix)
+        for r in doc["items"]
+        if r["repo"].startswith(prefix)
+    )
 
 
 def test_catalog_gate_hint_fires_under_a_query_but_not_on_a_populated_miss(
@@ -1962,10 +2084,14 @@ def test_relevance_cutoff_announces_hidden_rows_on_stderr_only(
     _filtered_config(project_dir, ns)
     runner = grim_at(project_dir)
 
-    result = runner.run("--format", "json", "search", "--refresh", "zebrafinch", check=False)
+    result = runner.run(
+        "--format", "json", "search", "--refresh", "zebrafinch", check=False
+    )
     assert result.returncode == 0, result.stderr
     assert _repos_under(json.loads(result.stdout), ns) == ["zebrafinch"]
-    assert _HIDDEN_NOTICE in result.stderr, f"the hidden row must be announced; got: {result.stderr!r}"
+    assert _HIDDEN_NOTICE in result.stderr, (
+        f"the hidden row must be announced; got: {result.stderr!r}"
+    )
     assert "hidden" not in result.stdout, "the notice must never reach stdout"
 
     runner.run("config", "set", "options.search_min_relevance", "0")
@@ -1987,27 +2113,40 @@ def test_global_min_relevance_applies_outside_a_project_and_under_registry_flag(
     nowhere.mkdir()
     runner = GrimRunner(grim_binary, grim_home, cwd=nowhere)
     (grim_home / "grimoire.toml").write_text(
-        f'[[registries]]\nalias = "acme"\noci = "{REGISTRY_HOST}/{ns}"\ndefault = true\n', encoding="utf-8", newline="\n"
+        f'[[registries]]\nalias = "acme"\noci = "{REGISTRY_HOST}/{ns}"\ndefault = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     fallback = runner.json("search", "--refresh", "zebrafinch")
-    assert _repos_under(fallback, ns) == ["zebrafinch"], "control: the default cutoff applies"
+    assert _repos_under(fallback, ns) == ["zebrafinch"], (
+        "control: the default cutoff applies"
+    )
 
     runner.run("config", "set", "--global", "options.search_min_relevance", "0")
-    assert _repos_under(runner.json("search", "zebrafinch"), ns) == ["aviary", "zebrafinch"]
+    assert _repos_under(runner.json("search", "zebrafinch"), ns) == [
+        "aviary",
+        "zebrafinch",
+    ]
     flagged = runner.json("search", "--registry", f"{REGISTRY_HOST}/{ns}", "zebrafinch")
     assert _repos_under(flagged, ns) == ["aviary", "zebrafinch"]
 
 
-def test_catalog_gate_hint_skips_a_source_that_failed_to_load(grim_at, project_dir: Path) -> None:
+def test_catalog_gate_hint_skips_a_source_that_failed_to_load(
+    grim_at, project_dir: Path
+) -> None:
     """A source that failed (unreachable, 401) already reports its own error;
     blaming `_catalog` gating on top of that is a misdiagnosis, so a browse
     whose only plain-OCI source failed stays quiet about it."""
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\nalias = "dead"\noci = "localhost:9999/grim-test/dead"\ndefault = true\n', encoding="utf-8", newline="\n"
+        '[[registries]]\nalias = "dead"\noci = "localhost:9999/grim-test/dead"\ndefault = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     for query in ((), ("anything",)):
         result = runner.run("search", "--refresh", *query, check=False)
         assert result.returncode == 0, result.stderr
-        assert _GATE_HINT not in result.stderr, f"query {query!r}; got: {result.stderr!r}"
+        assert _GATE_HINT not in result.stderr, (
+            f"query {query!r}; got: {result.stderr!r}"
+        )

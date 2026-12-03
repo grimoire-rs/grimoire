@@ -37,7 +37,10 @@ pytestmark = pytest.mark.skipif(
 
 PAGE = PROJECT_ROOT / "docs" / "src" / "content" / "docs" / "guides" / "agent-hooks.md"
 KEY = "guide-agent-hooks"
-PAGE_REFS = ("ghcr.io/acme/hooks/approve-safe-commands", "localhost:5000/hooks/approve-safe-commands")
+PAGE_REFS = (
+    "ghcr.io/acme/hooks/approve-safe-commands",
+    "localhost:5000/hooks/approve-safe-commands",
+)
 AUTHOR_HEADING = "## Author your own hook"
 REASON = "approve-safe-commands: on this project's safe list"
 
@@ -61,9 +64,13 @@ def _bound_fences(text: str) -> list[tuple[str, str]]:
     return fences
 
 
-def _fire(project_dir: Path, runner: GrimRunner, command: str) -> subprocess.CompletedProcess[str]:
+def _fire(
+    project_dir: Path, runner: GrimRunner, command: str
+) -> subprocess.CompletedProcess[str]:
     """Run Claude's registered PreToolUse command the way Claude runs it."""
-    settings = json.loads((project_dir / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+    settings = json.loads(
+        (project_dir / ".claude" / "settings.local.json").read_text(encoding="utf-8")
+    )
     (registered,) = [
         h["command"]
         for group in settings["hooks"]["PreToolUse"]
@@ -90,12 +97,16 @@ def _fire(project_dir: Path, runner: GrimRunner, command: str) -> subprocess.Com
     )
 
 
-def test_the_guide_runs_end_to_end(grim_at, project_dir: Path, registry: str, unique_repo: str) -> None:
+def test_the_guide_runs_end_to_end(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
     use_text, author_text = PAGE.read_text(encoding="utf-8").split(AUTHOR_HEADING, 1)
     author, use = _bound_fences(author_text), _bound_fences(use_text)
     files = {lang: body for lang, body in author if lang in ("toml", "python")}
     commands = [body.strip() for lang, body in author + use if lang == "bash-run"]
-    assert set(files) == {"toml", "python"}, f"the page lost a hook file fence: {sorted(files)}"
+    assert set(files) == {"toml", "python"}, (
+        f"the page lost a hook file fence: {sorted(files)}"
+    )
     assert len(commands) == 8, f"the page gained or lost a bound command: {commands}"
 
     source = project_dir / "approve-safe-commands"
@@ -150,5 +161,9 @@ def test_the_guide_runs_end_to_end(grim_at, project_dir: Path, registry: str, un
             assert "permissionDecision" not in unlisted.stdout, unlisted.stdout
         elif command.startswith("grim uninstall"):
             assert runner.json("hook", "list")["items"] == []
-            settings = json.loads((project_dir / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
+            settings = json.loads(
+                (project_dir / ".claude" / "settings.local.json").read_text(
+                    encoding="utf-8"
+                )
+            )
             assert settings.get("hooks", {}) == {}, settings

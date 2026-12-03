@@ -22,7 +22,9 @@ import pytest
 
 from src.helpers import PROJECT_ROOT
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="the page's fences are POSIX shell")
+pytestmark = pytest.mark.skipif(
+    os.name == "nt", reason="the page's fences are POSIX shell"
+)
 
 PAGE = PROJECT_ROOT / "docs" / "src" / "content" / "docs" / "settings.md"
 KEY = "settings-reference"
@@ -63,7 +65,13 @@ def _fence_marks(text: str) -> list[tuple[int, str, str]]:
             i += 1
             continue
         bound = i > 0 and _BINDING.match(lines[i - 1]) is not None
-        marks.append((i + 1, m.group("info"), "bound" if bound else "norun" if in_norun else "none"))
+        marks.append(
+            (
+                i + 1,
+                m.group("info"),
+                "bound" if bound else "norun" if in_norun else "none",
+            )
+        )
         i += 1
         while i < len(lines) and not _FENCE.match(lines[i]):
             i += 1
@@ -71,9 +79,13 @@ def _fence_marks(text: str) -> list[tuple[int, str, str]]:
     return marks
 
 
-def test_the_page_example_builds(grim_at, grim_binary: Path, project_dir: Path, tmp_path: Path) -> None:
+def test_the_page_example_builds(
+    grim_at, grim_binary: Path, project_dir: Path, tmp_path: Path
+) -> None:
     fences = _bound_fences(PAGE.read_text(encoding="utf-8"))
-    assert [lang for lang, _ in fences] == ["toml", "bash-run"], f"the page's bound fences changed: {fences}"
+    assert [lang for lang, _ in fences] == ["toml", "bash-run"], (
+        f"the page's bound fences changed: {fences}"
+    )
     (_, document), (_, command) = fences
     assert str(DOCUMENT_PATH) in command, command
 
@@ -103,7 +115,14 @@ def test_the_page_example_builds(grim_at, grim_binary: Path, project_dir: Path, 
 
 def test_every_unbound_fence_says_why_it_does_not_run() -> None:
     marks = _fence_marks(PAGE.read_text(encoding="utf-8"))
-    assert [info for _, info, mark in marks if mark == "bound"] == ["toml", "bash-run"], marks
+    assert [info for _, info, mark in marks if mark == "bound"] == [
+        "toml",
+        "bash-run",
+    ], marks
     unmarked = [(line, info) for line, info, mark in marks if mark == "none"]
-    assert not unmarked, f"fences with neither a binding nor a doc-norun reason: {unmarked}"
-    assert sum(1 for *_, mark in marks if mark == "norun") > 0, "the page shows no unrun example"
+    assert not unmarked, (
+        f"fences with neither a binding nor a doc-norun reason: {unmarked}"
+    )
+    assert sum(1 for *_, mark in marks if mark == "norun") > 0, (
+        "the page shows no unrun example"
+    )

@@ -14,6 +14,7 @@ honor, independent of Grimoire's domain features:
 They are intentionally lenient about exact wording so they keep passing
 against a minimal scaffold while still catching real regressions.
 """
+
 from __future__ import annotations
 
 import re
@@ -33,8 +34,7 @@ def test_version_prints_semver(grim: GrimRunner) -> None:
     # clap's default --version output is "<bin> <semver>"; just require a
     # semver-shaped token to appear somewhere in stdout.
     assert re.search(r"\d+\.\d+\.\d+", result.stdout), (
-        f"stdout should contain a MAJOR.MINOR.PATCH version, "
-        f"got {result.stdout!r}"
+        f"stdout should contain a MAJOR.MINOR.PATCH version, got {result.stdout!r}"
     )
 
 
@@ -47,8 +47,7 @@ def test_help_prints_usage(grim: GrimRunner) -> None:
         f"stderr={result.stderr!r}"
     )
     assert "Usage:" in result.stdout, (
-        f"`grim --help` should print a 'Usage:' section, "
-        f"got stdout={result.stdout!r}"
+        f"`grim --help` should print a 'Usage:' section, got stdout={result.stdout!r}"
     )
 
 
@@ -61,8 +60,7 @@ def test_help_subcommand_prints_usage(grim: GrimRunner) -> None:
         f"stderr={result.stderr!r}"
     )
     assert "Usage:" in result.stdout, (
-        f"`grim help` should print a 'Usage:' section, "
-        f"got stdout={result.stdout!r}"
+        f"`grim help` should print a 'Usage:' section, got stdout={result.stdout!r}"
     )
 
 

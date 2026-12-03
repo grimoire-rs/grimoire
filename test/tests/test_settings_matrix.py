@@ -47,7 +47,10 @@ def adr_rows() -> list[str]:
     text = ADR.read_text(encoding="utf-8")
     start = text.index("**The rule, per piece.**")
     end = text.index("A set element has no", start)
-    rows = [m.group(1) for m in re.finditer(r"^\| (\d[a-d]?) \|", text[start:end], re.MULTILINE)]
+    rows = [
+        m.group(1)
+        for m in re.finditer(r"^\| (\d[a-d]?) \|", text[start:end], re.MULTILINE)
+    ]
     assert rows, "the rule table moved: update the matcher"
     return rows
 
@@ -74,7 +77,12 @@ def toml_dumps(doc: dict, prefix: tuple[str, ...] = ()) -> str:
     text = "\n".join(out) + ("\n" if out else "")
     for key, value in tables:
         path = (*prefix, key)
-        text += "\n[" + ".".join(json.dumps(p) for p in path) + "]\n" + toml_dumps(value, path)
+        text += (
+            "\n["
+            + ".".join(json.dumps(p) for p in path)
+            + "]\n"
+            + toml_dumps(value, path)
+        )
     return text
 
 
@@ -88,7 +96,9 @@ class Fmt:
         text = path.read_text(encoding="utf-8")
         if self.name == "toml":
             return tomllib.loads(text)
-        lines = [line for line in text.splitlines() if not line.lstrip().startswith("//")]
+        lines = [
+            line for line in text.splitlines() if not line.lstrip().startswith("//")
+        ]
         return json.loads("\n".join(lines))
 
     def write(self, path: Path, doc: dict) -> None:
@@ -96,9 +106,15 @@ class Fmt:
         if self.name == "toml":
             path.write_text(toml_dumps(doc), encoding="utf-8", newline="\n")
         elif self.name == "jsonc":
-            path.write_text("// mine\n" + json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+            path.write_text(
+                "// mine\n" + json.dumps(doc, indent=2) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
         else:
-            path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+            path.write_text(
+                json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n"
+            )
 
 
 FORMATS = {
@@ -108,9 +124,17 @@ FORMATS = {
 }
 # One bool key per client that no cell uses: it rides in every package so a run
 # that writes something is told apart from a run that did not happen.
-SENTINEL = {"json": ("spinnerTipsEnabled",), "jsonc": ("askUser",), "toml": ("hide_agent_reasoning",)}
+SENTINEL = {
+    "json": ("spinnerTipsEnabled",),
+    "jsonc": ("askUser",),
+    "toml": ("hide_agent_reasoning",),
+}
 # What a package aimed at some other client declares, so it applies here to nothing.
-ELSEWHERE = {"json": {"codex": {"model": "gpt"}}, "jsonc": {"codex": {"model": "gpt"}}, "toml": {"claude": {"model": "x"}}}
+ELSEWHERE = {
+    "json": {"codex": {"model": "gpt"}},
+    "jsonc": {"codex": {"model": "gpt"}},
+    "toml": {"claude": {"model": "x"}},
+}
 
 
 def _sorted(node: object) -> object:
@@ -140,7 +164,11 @@ def merge(*docs: dict) -> dict:
 
 # ── Cells: what one (format, class) varies ───────────────────────────────
 
-SCALAR = {"json": ("model", "sonnet", "opus", "haiku"), "jsonc": ("model", "gpt-5", "gpt-4", "o3"), "toml": ("model", "gpt-5", "o4", "o3")}
+SCALAR = {
+    "json": ("model", "sonnet", "opus", "haiku"),
+    "jsonc": ("model", "gpt-5", "gpt-4", "o3"),
+    "toml": ("model", "gpt-5", "o4", "o3"),
+}
 SET = {
     "json": (("permissions", "deny"), "Bash(rm:*)", "Bash(ls:*)", "Bash(curl:*)"),
     "jsonc": (("deniedUrls",), "https://a.test", "https://b.test", "https://u.test"),
@@ -187,7 +215,11 @@ class Cell:
         return self.path[:-1] if self.cls in ("object",) else self.path
 
     def element(self, variant: str) -> str | None:
-        return {"a": self.a, "b": self.b, "u": self.u}[variant] if self.cls == "set" else None  # type: ignore[return-value]
+        return (
+            {"a": self.a, "b": self.b, "u": self.u}[variant]
+            if self.cls == "set"
+            else None
+        )  # type: ignore[return-value]
 
     @property
     def pointer(self) -> str:
@@ -253,13 +285,17 @@ def cell_for(cls: str, fmt: str) -> Cell:
 
 
 def _package(repo: str, name: str, tables: dict, tag: str = "1") -> PublishedArtifact:
-    return make_settings(f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables})
+    return make_settings(
+        f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables}
+    )
 
 
 class Rig:
     """A global scope naming one client, whose settings file the test controls."""
 
-    def __init__(self, grim: GrimRunner, home: Path, sandbox: Path, repo: str, cell: Cell) -> None:
+    def __init__(
+        self, grim: GrimRunner, home: Path, sandbox: Path, repo: str, cell: Cell
+    ) -> None:
         self.grim, self.home, self.repo, self.cell = grim, home, repo, cell
         env, roots = settings_sandbox(sandbox, grim.home)
         grim.env.update(env)
@@ -268,12 +304,21 @@ class Rig:
         self.sentinel = "/" + "/".join(SENTINEL[cell.fmt.name])
         self.tags: dict[str, int] = {}
 
-    def package(self, name: str, variant: str, tables: dict | None = None) -> PublishedArtifact:
+    def package(
+        self, name: str, variant: str, tables: dict | None = None
+    ) -> PublishedArtifact:
         """One more version of `name`: `variant` of the cell, plus the sentinel."""
         self.tags[name] = self.tags.get(name, 0) + 1
-        body = tables if tables is not None else {
-            self.cell.fmt.client: merge(self.cell.declared(variant), nest(SENTINEL[self.cell.fmt.name], True))
-        }
+        body = (
+            tables
+            if tables is not None
+            else {
+                self.cell.fmt.client: merge(
+                    self.cell.declared(variant),
+                    nest(SENTINEL[self.cell.fmt.name], True),
+                )
+            }
+        )
         return _package(self.repo, name, body, tag=str(self.tags[name]))
 
     def configure(self, packages: dict[str, PublishedArtifact]) -> None:
@@ -294,7 +339,9 @@ class Rig:
         lock = self.home / "grimoire.lock"
         text = lock.read_text(encoding="utf-8")
         assert old.digest in text
-        lock.write_text(text.replace(old.digest, new.digest), encoding="utf-8", newline="\n")
+        lock.write_text(
+            text.replace(old.digest, new.digest), encoding="utf-8", newline="\n"
+        )
 
     def read(self) -> dict:
         """The file, parsed, with string lists sorted: a set has no order to assert."""
@@ -310,14 +357,18 @@ class Rig:
         if not state.exists():
             return {}
         return {
-            (record["name"], output["entry"], output.get("element")): output.get("adopted", False)
+            (record["name"], output["entry"], output.get("element")): output.get(
+                "adopted", False
+            )
             for record in json.loads(state.read_text(encoding="utf-8"))["records"]
             if record["kind"] == "settings"
             for output in record["outputs"]
             if output["entry"] != self.sentinel
         }
 
-    def changes(self, result: CompletedProcess[str]) -> list[tuple[str, str, str | None, str]]:
+    def changes(
+        self, result: CompletedProcess[str]
+    ) -> list[tuple[str, str, str | None, str]]:
         """What the run listed, sentinel apart: a test names what the cell did."""
         rows = json.loads(result.stdout)["settings_changes"]
         return sorted(
@@ -327,7 +378,11 @@ class Rig:
         )
 
     def sentinel_rows(self, result: CompletedProcess[str]) -> list[str]:
-        return [row["action"] for row in json.loads(result.stdout)["settings_changes"] if row["key"] == self.sentinel]
+        return [
+            row["action"]
+            for row in json.loads(result.stdout)["settings_changes"]
+            if row["key"] == self.sentinel
+        ]
 
     def refusal(self, result: CompletedProcess[str], reason: str | None) -> dict:
         assert result.returncode == 65, result.stderr
@@ -339,15 +394,25 @@ class Rig:
         return error
 
 
-def rig(grim: GrimRunner, grim_home: Path, tmp_path: Path, repo: str, cell: Cell) -> Rig:
+def rig(
+    grim: GrimRunner, grim_home: Path, tmp_path: Path, repo: str, cell: Cell
+) -> Rig:
     return Rig(grim, grim_home, tmp_path / "sandbox", repo, cell)
 
 
-def _piece(cell: Cell, variant: str, package: str = "team") -> tuple[str, str, str | None]:
-    return (package, cell.pointer if cell.cls != "set" else "/" + "/".join(cell.path), cell.element(variant))
+def _piece(
+    cell: Cell, variant: str, package: str = "team"
+) -> tuple[str, str, str | None]:
+    return (
+        package,
+        cell.pointer if cell.cls != "set" else "/" + "/".join(cell.path),
+        cell.element(variant),
+    )
 
 
-def _listed(cell: Cell, variant: str, action: str, package: str = "team") -> tuple[str, str, str | None, str]:
+def _listed(
+    cell: Cell, variant: str, action: str, package: str = "team"
+) -> tuple[str, str, str | None, str]:
     return (*_piece(cell, variant, package), action)
 
 
@@ -378,7 +443,9 @@ def row_2a(r: Rig) -> None:
 
     result = r.install()
 
-    assert r.sentinel_rows(result) == ["added"], "the run happened and wrote the sentinel"
+    assert r.sentinel_rows(result) == ["added"], (
+        "the run happened and wrote the sentinel"
+    )
     assert r.changes(result) == []
     assert r.read() == cell.doc("a")
     assert r.records()[_piece(cell, "a")] is True
@@ -492,7 +559,11 @@ def row_4a(r: Rig) -> None:
     error = r.refusal(r.install(check=False), "untracked-destination")
 
     [piece] = error["pieces"]
-    assert (piece["pointer"], piece["marked"], piece["state"]) == (cell.pointer, "overwrite", "untracked-destination")
+    assert (piece["pointer"], piece["marked"], piece["state"]) == (
+        cell.pointer,
+        "overwrite",
+        "untracked-destination",
+    )
     assert r.path.read_bytes() == held
     assert r.records() == {}
     forced = r.install("--force")
@@ -534,7 +605,9 @@ def row_5(r: Rig) -> None:
 
     error = r.refusal(r.install(check=False), "untracked-destination")
 
-    assert cell.blocked_pointer in [piece["pointer"] for piece in error["pieces"]], error["pieces"]
+    assert cell.blocked_pointer in [piece["pointer"] for piece in error["pieces"]], (
+        error["pieces"]
+    )
     assert r.path.read_bytes() == held
     assert r.records() == {}
     forced = r.install("--force")
@@ -549,10 +622,14 @@ def row_6(r: Rig) -> None:
 
     result = r.install()
 
-    assert [row[1:] for row in r.changes(result)] == [_listed(cell, "a", "added")[1:]], "listed once"
+    assert [row[1:] for row in r.changes(result)] == [
+        _listed(cell, "a", "added")[1:]
+    ], "listed once"
     assert r.read() == cell.doc("a")
     both = {_piece(cell, "a", name): False for name in ("alpha", "beta")}
-    assert {k: v for k, v in r.records().items() if k[1] == _piece(cell, "a")[1]} == both
+    assert {
+        k: v for k, v in r.records().items() if k[1] == _piece(cell, "a")[1]
+    } == both
     # One declarer leaves: the survivor's record decides, and no layer is read.
     r.configure({"alpha": alpha})
     assert r.changes(r.install()) == []
@@ -560,7 +637,9 @@ def row_6(r: Rig) -> None:
     # The last one leaves: the piece goes.
     r.configure({})
     assert r.changes(r.install()) == [_listed(cell, "a", "removed", "alpha")]
-    assert r.read() == merge(USER, nest(SENTINEL[cell.fmt.name], True)) or r.read() == USER
+    assert (
+        r.read() == merge(USER, nest(SENTINEL[cell.fmt.name], True)) or r.read() == USER
+    )
 
 
 def row_7a(r: Rig) -> None:
@@ -606,7 +685,9 @@ def row_8(r: Rig) -> None:
     r.write(mine)
 
     assert r.changes(r.install()) == [_listed(cell, "a", "added")]
-    assert r.read() == merge(mine, cell.declared("a"), nest(SENTINEL[cell.fmt.name], True))
+    assert r.read() == merge(
+        mine, cell.declared("a"), nest(SENTINEL[cell.fmt.name], True)
+    )
     r.repin(first, second)
     assert r.changes(r.install()) == [_listed(cell, "a", "removed")]
     assert r.read() == merge(mine, nest(SENTINEL[cell.fmt.name], True))
@@ -627,8 +708,12 @@ def set_1(r: Rig) -> None:
 
     result = r.install()
 
-    assert r.changes(result) == [_listed(cell, "a", "added"), _listed(cell, "b", "added")] or r.changes(result) == sorted(
-        [_listed(cell, "a", "added"), _listed(cell, "b", "added")], key=lambda row: (row[1], row[2] or "")
+    assert r.changes(result) == [
+        _listed(cell, "a", "added"),
+        _listed(cell, "b", "added"),
+    ] or r.changes(result) == sorted(
+        [_listed(cell, "a", "added"), _listed(cell, "b", "added")],
+        key=lambda row: (row[1], row[2] or ""),
     )
     assert r.read() == _array(cell, "a", "b", user=True)
     assert r.records() == {_piece(cell, "a"): False, _piece(cell, "b"): False}
@@ -664,7 +749,11 @@ def set_2b(r: Rig) -> None:
 
 def set_3b(r: Rig) -> None:
     cell = r.cell
-    both, one, none = r.package("team", "ab"), r.package("team", "a"), r.package("team", "")
+    both, one, none = (
+        r.package("team", "ab"),
+        r.package("team", "a"),
+        r.package("team", ""),
+    )
     r.configure({"team": both})
     r.write(merge(USER, nest(cell.path, [cell.u])))
     r.install()
@@ -675,7 +764,9 @@ def set_3b(r: Rig) -> None:
     # The last of ours goes: the user's element stays, and so does the array.
     r.repin(one, none)
     assert r.changes(r.install()) == [_listed(cell, "a", "removed")]
-    assert r.read() == merge(USER, nest(cell.path, [cell.u]), nest(SENTINEL[cell.fmt.name], True))
+    assert r.read() == merge(
+        USER, nest(cell.path, [cell.u]), nest(SENTINEL[cell.fmt.name], True)
+    )
     assert r.records() == {}
 
 
@@ -804,7 +895,9 @@ def obj_3b(r: Rig) -> None:
     result = r.install()
 
     assert r.changes(result) == [_listed(cell, "a", "removed")]
-    assert r.read() == merge(USER, nest(SENTINEL[cell.fmt.name], True)), "the emptied container is pruned"
+    assert r.read() == merge(USER, nest(SENTINEL[cell.fmt.name], True)), (
+        "the emptied container is pruned"
+    )
     # Positive control: a container with a user's key beside ours is kept.
     third = r.package("team", "a")
     r.repin(second, third)
@@ -822,7 +915,9 @@ def obj_5(r: Rig) -> None:
 
     error = r.refusal(r.install(check=False), "untracked-destination")
 
-    assert cell.blocked_pointer in [piece["pointer"] for piece in error["pieces"]], error["pieces"]
+    assert cell.blocked_pointer in [piece["pointer"] for piece in error["pieces"]], (
+        error["pieces"]
+    )
     assert r.path.read_bytes() == held
     forced = r.install("--force")
     assert r.changes(forced) == [_listed(cell, "a", "overwritten")]
@@ -837,7 +932,9 @@ def obj_8(r: Rig) -> None:
     r.write(mine)
 
     r.install()
-    assert r.read() == merge(mine, cell.declared("a"), nest(SENTINEL[cell.fmt.name], True))
+    assert r.read() == merge(
+        mine, cell.declared("a"), nest(SENTINEL[cell.fmt.name], True)
+    )
     r.repin(first, second)
     r.install()
     assert r.read() == merge(mine, nest(SENTINEL[cell.fmt.name], True))
@@ -846,9 +943,13 @@ def obj_8(r: Rig) -> None:
 # ── The coverage table ───────────────────────────────────────────────────
 
 CLASSES = ("scalar", "set", "map", "object", "ownfile")
-SET_NO_DIFFERENT_VALUE = "a set element is present or absent, so it has no 'different value' to overwrite"
+SET_NO_DIFFERENT_VALUE = (
+    "a set element is present or absent, so it has no 'different value' to overwrite"
+)
 OBJECT_NO_PIECE = "an object container is no piece: the leaf's cases run this row"
-OWN_NO_PARSE = "an own file is judged by its bytes and never parsed, so it cannot be unparseable"
+OWN_NO_PARSE = (
+    "an own file is judged by its bytes and never parsed, so it cannot be unparseable"
+)
 
 Case = Callable[[Rig], None] | str
 COVERAGE: dict[tuple[str, str], Case] = {}
@@ -856,12 +957,34 @@ COVERAGE: dict[tuple[str, str], Case] = {}
 
 def _fill() -> None:
     valued = {
-        "1": row_1, "2a": row_2a, "2b": row_2b, "2c": row_2c, "3a": row_3a, "3b": row_3b, "3c": row_3c,
-        "3d": row_3d, "4a": row_4a, "4b": row_4b, "5": row_5, "6": row_6, "7a": row_7a, "7b": row_7b, "8": row_8,
+        "1": row_1,
+        "2a": row_2a,
+        "2b": row_2b,
+        "2c": row_2c,
+        "3a": row_3a,
+        "3b": row_3b,
+        "3c": row_3c,
+        "3d": row_3d,
+        "4a": row_4a,
+        "4b": row_4b,
+        "5": row_5,
+        "6": row_6,
+        "7a": row_7a,
+        "7b": row_7b,
+        "8": row_8,
     }
     sets: dict[str, Case] = {
-        "1": set_1, "2a": set_2a, "2b": set_2b, "3b": set_3b, "3c": set_3c, "3d": set_3d, "5": set_5, "6": set_6,
-        "7a": set_7a, "7b": set_7b, "8": set_8,
+        "1": set_1,
+        "2a": set_2a,
+        "2b": set_2b,
+        "3b": set_3b,
+        "3c": set_3c,
+        "3d": set_3d,
+        "5": set_5,
+        "6": set_6,
+        "7a": set_7a,
+        "7b": set_7b,
+        "8": set_8,
         "2c": "a present element always hashes as recorded, so no record can disagree with a matching file",
         "3a": "an element cannot change: a different element is one dropped and one added (rows 3b, 1)",
         "4a": SET_NO_DIFFERENT_VALUE,
@@ -936,19 +1059,33 @@ class Own:
         if not state.exists():
             return {}
         return {
-            (record["name"], output.get("entry", "/rules"), output.get("element")): output.get("adopted", False)
+            (
+                record["name"],
+                output.get("entry", "/rules"),
+                output.get("element"),
+            ): output.get("adopted", False)
             for record in json.loads(state.read_text(encoding="utf-8"))["records"]
             if record["kind"] == "settings"
             for output in record["outputs"]
             if output.get("entry", "/rules") == "/rules"
         }
 
-    def changes(self, result: CompletedProcess[str]) -> list[tuple[str, str, str | None, str]]:
+    def changes(
+        self, result: CompletedProcess[str]
+    ) -> list[tuple[str, str, str | None, str]]:
         rows = json.loads(result.stdout)["settings_changes"]
-        return sorted((r["package"], r["key"], r["element"], r["action"]) for r in rows if r["key"] == "/rules")
+        return sorted(
+            (r["package"], r["key"], r["element"], r["action"])
+            for r in rows
+            if r["key"] == "/rules"
+        )
 
     def sentinel_rows(self, result: CompletedProcess[str]) -> list[str]:
-        return [r["action"] for r in json.loads(result.stdout)["settings_changes"] if r["key"] == "/model"]
+        return [
+            r["action"]
+            for r in json.loads(result.stdout)["settings_changes"]
+            if r["key"] == "/model"
+        ]
 
 
 PIECE = ("team", "/rules", None)
@@ -1034,7 +1171,9 @@ def own_3c(o: Own) -> None:
     o.repin(first, o.package(None))
     result = o.install()
     assert o.changes(result) == []
-    assert o.file.read_text(encoding="utf-8") == RENDER["a"], "an adopted file is the user's and stays"
+    assert o.file.read_text(encoding="utf-8") == RENDER["a"], (
+        "an adopted file is the user's and stays"
+    )
     assert "rules" in result.stderr
     assert o.records() == {}
 
@@ -1088,7 +1227,9 @@ def own_5(o: Own) -> None:
     assert result.returncode == 65, result.stderr
     assert o.file.is_dir()
     assert o.records() == {}
-    assert not o.file.parent.parent.joinpath("config.toml").exists(), "a refusal writes nothing"
+    assert not o.file.parent.parent.joinpath("config.toml").exists(), (
+        "a refusal writes nothing"
+    )
     # Positive control: with the directory gone the same run writes.
     o.file.rmdir()
     assert o.changes(o.install()) == LISTED("added")
@@ -1100,12 +1241,24 @@ def own_8(o: Own) -> None:
     o.repin(first, o.package(None))
     o.install()
     assert not o.file.exists()
-    assert o.default.read_bytes() == USER_RULES, "Codex's own rules file is never compared"
+    assert o.default.read_bytes() == USER_RULES, (
+        "Codex's own rules file is never compared"
+    )
 
 
 OWN: dict[str, Case] = {
-    "1": own_1, "2a": own_2a, "2b": own_2b, "2c": own_2c, "3a": own_3a, "3b": own_3b, "3c": own_3c, "3d": own_3d,
-    "4a": own_4a, "4b": own_4b, "5": own_5, "8": own_8,
+    "1": own_1,
+    "2a": own_2a,
+    "2b": own_2b,
+    "2c": own_2c,
+    "3a": own_3a,
+    "3b": own_3b,
+    "3c": own_3c,
+    "3d": own_3d,
+    "4a": own_4a,
+    "4b": own_4b,
+    "5": own_5,
+    "8": own_8,
     "6": "each binding owns its own file name, so two packages can never declare one file",
     "7a": OWN_NO_PARSE,
     "7b": OWN_NO_PARSE,
@@ -1118,7 +1271,23 @@ _fill()
 
 def test_every_adr_row_has_an_entry_and_every_entry_a_row() -> None:
     rows = adr_rows()
-    assert rows == ["1", "2a", "2b", "2c", "3a", "3b", "3c", "3d", "4a", "4b", "5", "6", "7a", "7b", "8"]
+    assert rows == [
+        "1",
+        "2a",
+        "2b",
+        "2c",
+        "3a",
+        "3b",
+        "3c",
+        "3d",
+        "4a",
+        "4b",
+        "5",
+        "6",
+        "7a",
+        "7b",
+        "8",
+    ]
     assert {row for row, _ in COVERAGE} == set(rows)
     for row in rows:
         assert {cls for r, cls in COVERAGE if r == row} == set(CLASSES), row
@@ -1142,15 +1311,34 @@ def _cases(classes: tuple[str, ...]) -> list:
     return params
 
 
-@pytest.mark.parametrize(("row", "cls", "fmt"), _cases(("scalar", "set", "map", "object")))
-def test_rule_row(grim, grim_home: Path, tmp_path: Path, unique_repo: str, row: str, cls: str, fmt: str) -> None:
+@pytest.mark.parametrize(
+    ("row", "cls", "fmt"), _cases(("scalar", "set", "map", "object"))
+)
+def test_rule_row(
+    grim,
+    grim_home: Path,
+    tmp_path: Path,
+    unique_repo: str,
+    row: str,
+    cls: str,
+    fmt: str,
+) -> None:
     case = COVERAGE[(row, cls)]
     assert callable(case)
     case(rig(grim, grim_home, tmp_path, unique_repo, cell_for(cls, fmt)))
 
 
-@pytest.mark.parametrize("row", [row for (row, cls), case in COVERAGE.items() if cls == "ownfile" and callable(case)])
-def test_rule_row_own_file(grim, grim_home: Path, tmp_path: Path, unique_repo: str, row: str) -> None:
+@pytest.mark.parametrize(
+    "row",
+    [
+        row
+        for (row, cls), case in COVERAGE.items()
+        if cls == "ownfile" and callable(case)
+    ],
+)
+def test_rule_row_own_file(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str, row: str
+) -> None:
     case = COVERAGE[(row, "ownfile")]
     assert callable(case)
     case(Own(grim, grim_home, tmp_path, unique_repo))
@@ -1176,7 +1364,9 @@ def test_force_replaces_only_an_empty_directory_at_an_own_file(
 
     assert stopped.returncode == 74, stopped.stderr
     assert "only an empty directory" in stopped.stdout + stopped.stderr
-    assert str(o.file) in stopped.stdout + stopped.stderr, "the stop names what stands in the way"
+    assert str(o.file) in stopped.stdout + stopped.stderr, (
+        "the stop names what stands in the way"
+    )
     assert keep.read_text(encoding="utf-8") == "mine\n"
     assert o.records() == {}
     assert not config.exists(), "the stop comes before any write"

@@ -22,7 +22,9 @@ import pytest
 
 from src.helpers import PROJECT_ROOT
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="the page's fences are POSIX shell")
+pytestmark = pytest.mark.skipif(
+    os.name == "nt", reason="the page's fences are POSIX shell"
+)
 
 PAGE = PROJECT_ROOT / "docs" / "src" / "content" / "docs" / "guides" / "dependencies.md"
 KEY = "guide-dependencies"
@@ -41,16 +43,29 @@ def _bound_fences(text: str) -> list[tuple[str, str, str | None]]:
     for m in _BOUND_FENCE.finditer(text):
         lines = m.group("body").splitlines()
         indent = min((len(x) - len(x.lstrip()) for x in lines if x.strip()), default=0)
-        fences.append((m.group("lang"), "\n".join(x[indent:] for x in lines) + "\n", m.group("out")))
+        fences.append(
+            (
+                m.group("lang"),
+                "\n".join(x[indent:] for x in lines) + "\n",
+                m.group("out"),
+            )
+        )
     return fences
 
 
 def test_the_guide_runs_end_to_end(
-    grim_at, grim_binary: Path, project_dir: Path, registry: str, unique_repo: str, tmp_path: Path
+    grim_at,
+    grim_binary: Path,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    tmp_path: Path,
 ) -> None:
     fences = _bound_fences(PAGE.read_text(encoding="utf-8"))
     commands = [(body, out) for lang, body, out in fences if lang == "bash-run"]
-    assert len(commands) == 12, f"the page gained or lost a bound command: {[c for c, _ in commands]}"
+    assert len(commands) == 12, (
+        f"the page gained or lost a bound command: {[c for c, _ in commands]}"
+    )
     assert len(commands) == len(fences), "a bound fence is not a bash-run fence"
     assert sum(1 for c, _ in commands if "grim why" in c) == 3
 
@@ -67,18 +82,34 @@ def test_the_guide_runs_end_to_end(
     for body, shown in commands:
         command = body.replace(PAGE_REGISTRY, target)
         result = subprocess.run(
-            ["sh", "-ec", command], capture_output=True, text=True, env=env, cwd=project_dir, check=False
+            ["sh", "-ec", command],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=project_dir,
+            check=False,
         )
         assert result.returncode == 0, f"{body}\nstderr: {result.stderr}"
         if shown is not None:
             printed = [line.strip() for line in result.stdout.strip().splitlines()]
-            assert printed == [line.strip() for line in shown.splitlines()], result.stdout
+            assert printed == [line.strip() for line in shown.splitlines()], (
+                result.stdout
+            )
             compared += 1
     # A shown output that drifts away from its command is never compared.
     assert compared == 3, f"compared {compared} shown outputs, the page shows 3"
 
     # What the bundle and the requirement installed, read back from the lock.
     lock = (project_dir / "grimoire.lock").read_text(encoding="utf-8")
-    for name in ("plan", "design", "build", "test", "deploy", "maintain", "templates", "gdrive-sync"):
+    for name in (
+        "plan",
+        "design",
+        "build",
+        "test",
+        "deploy",
+        "maintain",
+        "templates",
+        "gdrive-sync",
+    ):
         assert f'name = "{name}"' in lock, name
     assert 'name = "security-reviewer"' in lock and 'name = "gdrive"' in lock

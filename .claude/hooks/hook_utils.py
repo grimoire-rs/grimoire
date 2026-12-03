@@ -195,9 +195,7 @@ class StateManager:
         except (json.JSONDecodeError, OSError):
             return None
 
-    def acquire_lock(
-        self, rel_path: str, session_id: str, tool_name: str
-    ) -> bool:
+    def acquire_lock(self, rel_path: str, session_id: str, tool_name: str) -> bool:
         """Acquire a file lock atomically using os.mkdir.
 
         Returns True if lock was acquired, False if contention.
@@ -244,18 +242,14 @@ class StateManager:
         with open(self.tracker_file, "a") as f:
             f.write(f"[{timestamp}] {tool_name}: {rel_path}\n")
 
-    def trim_tracker(
-        self, max_lines: int = 100, threshold: int = 110
-    ) -> None:
+    def trim_tracker(self, max_lines: int = 100, threshold: int = 110) -> None:
         """Trim tracker log to max_lines when it exceeds threshold."""
         if not self.tracker_file.exists():
             return
         try:
             lines = self.tracker_file.read_text().splitlines()
             if len(lines) > threshold:
-                self.tracker_file.write_text(
-                    "\n".join(lines[-max_lines:]) + "\n"
-                )
+                self.tracker_file.write_text("\n".join(lines[-max_lines:]) + "\n")
         except OSError:
             pass
 
@@ -348,10 +342,19 @@ class LearningsStore:
     """
 
     SCHEMA_VERSION = 1
-    VALID_CATEGORIES = frozenset({
-        "rust", "python", "ts", "oci", "test", "clippy",
-        "mirror", "build", "other",
-    })
+    VALID_CATEGORIES = frozenset(
+        {
+            "rust",
+            "python",
+            "ts",
+            "oci",
+            "test",
+            "clippy",
+            "mirror",
+            "build",
+            "other",
+        }
+    )
     SUMMARY_MAX_CHARS = 160
     CONFIDENCE_FLOOR = 0.3
     CONFIDENCE_DECAY_PER_DAY = 0.02
@@ -368,7 +371,11 @@ class LearningsStore:
         # Pending queue uses the existing hook-state dir for concurrency parity
         # with other hook ephemera.
         self.pending_path = (
-            self.project_dir / ".claude" / "hooks" / ".state" / "learnings-pending.jsonl"
+            self.project_dir
+            / ".claude"
+            / "hooks"
+            / ".state"
+            / "learnings-pending.jsonl"
         )
 
     def ensure_canonical_dir(self) -> None:
@@ -396,8 +403,14 @@ class LearningsStore:
     @classmethod
     def is_valid(cls, record: dict) -> bool:
         required = {
-            "schema_version", "id", "created_at", "source_agent",
-            "category", "summary", "confidence", "ttl_days",
+            "schema_version",
+            "id",
+            "created_at",
+            "source_agent",
+            "category",
+            "summary",
+            "confidence",
+            "ttl_days",
         }
         if not required.issubset(record.keys()):
             return False
@@ -429,7 +442,8 @@ class LearningsStore:
             "source_agent": raw.get("source_agent", "unknown"),
             "source_session": raw.get("source_session", source_session),
             "category": category,
-            "fingerprint": raw.get("fingerprint") or self.fingerprint(category, summary),
+            "fingerprint": raw.get("fingerprint")
+            or self.fingerprint(category, summary),
             "summary": summary,
             "evidence_ref": raw.get("evidence_ref", ""),
             "confidence": float(raw.get("confidence", 0.5)),

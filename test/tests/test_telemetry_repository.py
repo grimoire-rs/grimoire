@@ -7,6 +7,7 @@ repository to the resource. The tests read the `GRIM_LOG=debug` payload line,
 so no collector is involved: what matters is which attributes grim builds and
 whether it ran `git` at all.
 """
+
 from __future__ import annotations
 
 import os
@@ -28,7 +29,13 @@ ORIGIN = "https://user:tok@Host/O/R.git?x=1#f"
 
 def _git(cwd: Path, *args: str) -> None:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, env=env, timeout=10)
+    subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        check=True,
+        capture_output=True,
+        env=env,
+        timeout=10,
+    )
 
 
 def _repo(path: Path, origin: str | None = None) -> Path:
@@ -39,7 +46,9 @@ def _repo(path: Path, origin: str | None = None) -> Path:
     return path
 
 
-def _runner(grim_binary: Path, grim_home: Path, cwd: Path, *, repository: bool = True) -> GrimRunner:
+def _runner(
+    grim_binary: Path, grim_home: Path, cwd: Path, *, repository: bool = True
+) -> GrimRunner:
     """A runner armed for telemetry with a debug log and no endpoint."""
     runner = GrimRunner(grim_binary, grim_home, cwd=cwd)
     runner.env.update({"GRIM_LOG": "debug", "GRIM_TELEMETRY": "1"})
@@ -72,7 +81,9 @@ def _has_vcs(resource: dict) -> bool:
     return any(key.startswith("vcs.") for key in resource)
 
 
-def test_vcs_from_credentialed_origin(grim_binary: Path, grim_home: Path, tmp_path: Path) -> None:
+def test_vcs_from_credentialed_origin(
+    grim_binary: Path, grim_home: Path, tmp_path: Path
+) -> None:
     project = _repo(tmp_path / "project", ORIGIN)
     runner = _runner(grim_binary, grim_home, project)
     _init_project(runner)
@@ -91,7 +102,9 @@ def test_vcs_from_credentialed_origin(grim_binary: Path, grim_home: Path, tmp_pa
         assert secret not in result.stderr
 
 
-def test_no_vcs_without_the_repository_switch(grim_binary: Path, grim_home: Path, tmp_path: Path) -> None:
+def test_no_vcs_without_the_repository_switch(
+    grim_binary: Path, grim_home: Path, tmp_path: Path
+) -> None:
     project = _repo(tmp_path / "project", ORIGIN)
     runner = _runner(grim_binary, grim_home, project, repository=False)
     _init_project(runner)
@@ -108,7 +121,11 @@ def test_no_vcs_and_no_git_spawn_without_opt_in(
     shim_dir = tmp_path / "shim"
     shim_dir.mkdir()
     shim = shim_dir / "git"
-    shim.write_text(f'#!/bin/sh\necho spawned >> "{marker}"\nexec "{shutil.which("git")}" "$@"\n', encoding="utf-8", newline="\n")
+    shim.write_text(
+        f'#!/bin/sh\necho spawned >> "{marker}"\nexec "{shutil.which("git")}" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     shim.chmod(shim.stat().st_mode | stat.S_IXUSR)
 
     runner = _runner(grim_binary, grim_home, project, repository=False)
@@ -121,10 +138,14 @@ def test_no_vcs_and_no_git_spawn_without_opt_in(
     # Positive control: the same shim is reached once the opt-in is set.
     runner.env["GRIM_TELEMETRY_REPOSITORY"] = "1"
     assert _has_vcs(_resource(runner))
-    assert marker.exists(), "the shim was never reached, so the negative leg proved nothing"
+    assert marker.exists(), (
+        "the shim was never reached, so the negative leg proved nothing"
+    )
 
 
-def test_no_vcs_for_global_scope(grim_binary: Path, grim_home: Path, tmp_path: Path) -> None:
+def test_no_vcs_for_global_scope(
+    grim_binary: Path, grim_home: Path, tmp_path: Path
+) -> None:
     project = _repo(tmp_path / "project", ORIGIN)
     # A global run records `$GRIM_HOME` as its workspace; make that a
     # repository with an origin so only the project-scope gate can hide it.
@@ -142,7 +163,9 @@ def test_no_vcs_for_global_scope(grim_binary: Path, grim_home: Path, tmp_path: P
     assert resource["vcs.repository.url.full"] == "https://host/o/r"
 
 
-def test_no_vcs_for_home_repo(grim_binary: Path, grim_home: Path, tmp_path: Path) -> None:
+def test_no_vcs_for_home_repo(
+    grim_binary: Path, grim_home: Path, tmp_path: Path
+) -> None:
     probe = GrimRunner(grim_binary, grim_home)
     # HOME itself is the repository; the project lives inside it.
     _repo(probe.home, ORIGIN)
@@ -162,7 +185,9 @@ def test_no_vcs_for_home_repo(grim_binary: Path, grim_home: Path, tmp_path: Path
     assert resource["vcs.provider.name"] == "github"
 
 
-def test_no_vcs_without_git_on_path(grim_binary: Path, grim_home: Path, tmp_path: Path) -> None:
+def test_no_vcs_without_git_on_path(
+    grim_binary: Path, grim_home: Path, tmp_path: Path
+) -> None:
     project = _repo(tmp_path / "project", ORIGIN)
     empty = tmp_path / "empty-path"
     empty.mkdir()
@@ -188,7 +213,11 @@ def test_git_environment_does_not_redirect_the_lookup(
     project = _repo(tmp_path / "project", "https://github.com/real/repo.git")
     decoy = _repo(tmp_path / "decoy", "https://evil.example/decoy/repo.git")
     decoy_config = tmp_path / "decoy.config"
-    decoy_config.write_text('[remote "origin"]\n\turl = https://evil.example/decoy/repo.git\n', encoding="utf-8", newline="\n")
+    decoy_config.write_text(
+        '[remote "origin"]\n\turl = https://evil.example/decoy/repo.git\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = _runner(grim_binary, grim_home, project)
     _init_project(runner)
     # What a git hook exports: a lookup that trusted these would read the decoy.
@@ -209,7 +238,10 @@ def test_git_environment_does_not_redirect_the_lookup(
     assert resource["vcs.repository.url.full"] == "https://github.com/real/repo"
 
 
-@pytest.mark.parametrize("variable", ["GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT"])
+@pytest.mark.parametrize(
+    "variable",
+    ["GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_COUNT"],
+)
 def test_git_config_injection_cannot_supply_an_origin(
     variable: str, grim_binary: Path, grim_home: Path, tmp_path: Path
 ) -> None:
@@ -217,7 +249,11 @@ def test_git_config_injection_cannot_supply_an_origin(
     # an injected config source.
     project = _repo(tmp_path / "project")
     decoy_config = tmp_path / "decoy.config"
-    decoy_config.write_text('[remote "origin"]\n\turl = https://evil.example/decoy/repo.git\n', encoding="utf-8", newline="\n")
+    decoy_config.write_text(
+        '[remote "origin"]\n\turl = https://evil.example/decoy/repo.git\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = _runner(grim_binary, grim_home, project)
     _init_project(runner)
     if variable == "GIT_CONFIG_COUNT":
@@ -245,7 +281,9 @@ def test_slow_git_yields_no_vcs_and_is_killed(
     shim_dir.mkdir()
     shim = shim_dir / "git"
     shim.write_text(
-        f'#!/bin/sh\necho $$ > "{pid_file}"\nsleep 3\necho late >> "{late}"\nexec "{shutil.which("git")}" "$@"\n', encoding="utf-8", newline="\n"
+        f'#!/bin/sh\necho $$ > "{pid_file}"\nsleep 3\necho late >> "{late}"\nexec "{shutil.which("git")}" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     shim.chmod(shim.stat().st_mode | stat.S_IXUSR)
     runner = _runner(grim_binary, grim_home, project)

@@ -44,14 +44,24 @@ GLOBAL_GATED = (
 
 
 def _package(repo: str, name: str, tables: dict, tag: str = "1") -> PublishedArtifact:
-    return make_settings(f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables})
+    return make_settings(
+        f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables}
+    )
 
 
 def _workspace(
-    grim_at, workspace: Path, sandbox: Path, packages: dict[str, PublishedArtifact], **config: dict
+    grim_at,
+    workspace: Path,
+    sandbox: Path,
+    packages: dict[str, PublishedArtifact],
+    **config: dict,
 ) -> GrimRunner:
     """A Claude workspace locked with the flag off, whose flag then went on."""
-    write_config(workspace, settings={name: package.fq for name, package in packages.items()}, **config)
+    write_config(
+        workspace,
+        settings={name: package.fq for name, package in packages.items()},
+        **config,
+    )
     runner = grim_at(workspace)
     runner.env.update(settings_sandbox(sandbox, runner.home)[0])
     runner.run("lock")
@@ -61,14 +71,18 @@ def _workspace(
 
 def _changes(result: CompletedProcess[str]) -> list[tuple[str, str, str | None, str]]:
     rows = json.loads(result.stdout)["settings_changes"]
-    return sorted((row["package"], row["key"], row["element"], row["action"]) for row in rows)
+    return sorted(
+        (row["package"], row["key"], row["element"], row["action"]) for row in rows
+    )
 
 
 def _repin(workspace: Path, old: PublishedArtifact, new: PublishedArtifact) -> None:
     lock = workspace / "grimoire.lock"
     text = lock.read_text(encoding="utf-8")
     assert old.digest in text
-    lock.write_text(text.replace(old.digest, new.digest), encoding="utf-8", newline="\n")
+    lock.write_text(
+        text.replace(old.digest, new.digest), encoding="utf-8", newline="\n"
+    )
 
 
 def _file(path: Path) -> dict:
@@ -89,7 +103,9 @@ def _layer_cached(runner: GrimRunner, package: PublishedArtifact) -> bool:
     """Whether this machine fetched ``package``'s layer. Its manifest is the edge check's."""
     [layer] = fetch_manifest(package.repo, package.tag)["layers"]
     digest = layer["digest"].removeprefix("sha256:")
-    return any(digest in path.name for path in (Path(runner.grim_home) / "blobs").rglob("*"))
+    return any(
+        digest in path.name for path in (Path(runner.grim_home) / "blobs").rglob("*")
+    )
 
 
 def _seed_record(runner: GrimRunner, workspace: Path, keys: list[str]) -> None:
@@ -101,7 +117,12 @@ def _seed_record(runner: GrimRunner, workspace: Path, keys: list[str]) -> None:
     key = hashlib.sha256(str(workspace).encode()).hexdigest()
     path = Path(runner.grim_home) / "consent" / f"{key}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    record = {"v": 2, "workspace": str(workspace), "sources": keys, "consented_at": "2026-08-28T10:00:00Z"}
+    record = {
+        "v": 2,
+        "workspace": str(workspace),
+        "sources": keys,
+        "consented_at": "2026-08-28T10:00:00Z",
+    }
     path.write_text(json.dumps(record), encoding="utf-8", newline="\n")
 
 
@@ -109,11 +130,20 @@ def _key(binding: str, package: PublishedArtifact) -> str:
     return f"{binding}@{REGISTRY_HOST}/{package.repo}"
 
 
-def test_fresh_clone_writes_nothing(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_fresh_clone_writes_nothing(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A repository can turn the flag on for itself. That is not the workspace's answer."""
-    skill = make_artifact(f"{unique_repo}/good", "skill", {"good/SKILL.md": SKILL_DOC}, tag="1")
+    skill = make_artifact(
+        f"{unique_repo}/good", "skill", {"good/SKILL.md": SKILL_DOC}, tag="1"
+    )
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
-    write_config(project_dir, skills={"good": skill.fq}, settings={"team": team.fq}, experimental_settings=True)
+    write_config(
+        project_dir,
+        skills={"good": skill.fq},
+        settings={"team": team.fq},
+        experimental_settings=True,
+    )
     runner = grim_at(project_dir)
     runner.env.update(settings_sandbox(tmp_path / "s", runner.home)[0])
     runner.run("lock")
@@ -135,7 +165,9 @@ def test_fresh_clone_writes_nothing(grim_at, project_dir: Path, tmp_path: Path, 
     assert _layer_cached(runner, team)
 
 
-def test_trust_flag_applies(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_trust_flag_applies(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """The flag answers for one run: no question, and nothing later runs inherit."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     retuned = _package(unique_repo, "team", {"claude": {"model": "opus"}}, tag="2")
@@ -159,16 +191,25 @@ def test_trust_flag_applies(grim_at, project_dir: Path, tmp_path: Path, unique_r
 
 
 @pytest.mark.parametrize(
-    ("answer", "flags"), [("n", ()), (None, ("--no-trust-workspace",))], ids=["at-the-prompt", "by-flag"]
+    ("answer", "flags"),
+    [("n", ()), (None, ("--no-trust-workspace",))],
+    ids=["at-the-prompt", "by-flag"],
 )
 def test_declined_changes_no_file(
-    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str, answer: str | None, flags: tuple[str, ...]
+    grim_at,
+    project_dir: Path,
+    tmp_path: Path,
+    unique_repo: str,
+    answer: str | None,
+    flags: tuple[str, ...],
 ) -> None:
     """Told no, nothing moves, including an orphan the question never named."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     retuned = _package(unique_repo, "team", {"claude": {"model": "opus"}}, tag="2")
     gone = _package(unique_repo, "gone", {"claude": {"language": "en"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "gone": gone})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "gone": gone}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
     write_config(project_dir, settings={"team": team.fq}, experimental_settings=True)
@@ -223,10 +264,16 @@ def test_unattended_run_applies_what_the_workspace_consented_to(
     retuned = _package(unique_repo, "team", {"claude": {"model": "opus"}}, tag="2")
     gone = _package(unique_repo, "gone", {"claude": {"language": "en"}})
     waiting = _package(unique_repo, "waiting", {"claude": {"effortLevel": "high"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "gone": gone})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "gone": gone}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
-    write_config(project_dir, settings={"team": team.fq, "waiting": waiting.fq}, experimental_settings=True)
+    write_config(
+        project_dir,
+        settings={"team": team.fq, "waiting": waiting.fq},
+        experimental_settings=True,
+    )
     runner.run("lock")
     _repin(project_dir, team, retuned)
     _seed_record(runner, project_dir, [_key("team", team)])
@@ -234,7 +281,10 @@ def test_unattended_run_applies_what_the_workspace_consented_to(
     result = runner.run("install", format="json")
 
     assert result.returncode == 0, result.stderr
-    assert _changes(result) == [("gone", "/language", None, "removed"), ("team", "/model", None, "changed")]
+    assert _changes(result) == [
+        ("gone", "/language", None, "removed"),
+        ("team", "/model", None, "changed"),
+    ]
     assert _file(target) == {"model": "opus"}
 
     # Positive control: answered for the run, the waiting package lands.
@@ -248,7 +298,9 @@ def test_gated_package_keeps_its_piece_through_another_s_drop(
     """A gated package's record survives the run, so its piece is still held."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     other = _package(unique_repo, "other", {"claude": {"model": "sonnet"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
     write_config(project_dir, settings={"other": other.fq}, experimental_settings=True)
@@ -274,7 +326,9 @@ def test_grim_home_in_workspace_writes_nothing(
     """Stopped before the question and before the conflict check, and it exits 0."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     other = _package(unique_repo, "other", {"claude": {"model": "opus"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}
+    )
     nested = project_dir / ".grim-home"
     nested.mkdir()
     home = runner.env["GRIM_HOME"]
@@ -368,7 +422,9 @@ def test_records_it_cannot_read_stop_the_conflict_check_too(
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     other = _package(unique_repo, "other", {"claude": {"language": "en"}})
     clash = _package(unique_repo, "other", {"claude": {"model": "opus"}}, tag="2")
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
     held = target.read_bytes()
@@ -387,13 +443,17 @@ def test_records_it_cannot_read_stop_the_conflict_check_too(
     assert target.read_bytes() == held
 
 
-def test_flag_off_leaves_values(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_flag_off_leaves_values(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """Clearing the flag removes nothing, and no later run touches what stayed."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     retuned = _package(unique_repo, "team", {"claude": {"model": "opus"}}, tag="2")
     gone = _package(unique_repo, "gone", {"claude": {"language": "en"}})
     added = _package(unique_repo, "added", {"claude": {"effortLevel": "high"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "gone": gone})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "gone": gone}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
     [store] = _store_files(runner)
@@ -440,7 +500,9 @@ def test_a_global_add_under_the_project_flag_names_the_global_flag(
 
     assert result.returncode == 0, result.stderr
     assert team.repo in (grim_home / "grimoire.lock").read_text(encoding="utf-8")
-    assert not _layer_cached(runner, team), "with the global flag off nothing is fetched"
+    assert not _layer_cached(runner, team), (
+        "with the global flag off nothing is fetched"
+    )
     assert not target.exists()
     assert result.stderr.count(GLOBAL_GATED.format("team")) == 1, result.stderr
 
@@ -480,9 +542,13 @@ def test_a_flag_off_run_names_each_package_once(
     assert "not applied" not in applied.stderr, applied.stderr
 
 
-def test_no_line_without_a_settings_package(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_no_line_without_a_settings_package(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A project without the kind prints what it printed before the kind existed."""
-    skill = make_artifact(f"{unique_repo}/good", "skill", {"good/SKILL.md": SKILL_DOC}, tag="1")
+    skill = make_artifact(
+        f"{unique_repo}/good", "skill", {"good/SKILL.md": SKILL_DOC}, tag="1"
+    )
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     write_config(project_dir, skills={"good": skill.fq})
     runner = grim_at(project_dir)
@@ -506,7 +572,9 @@ def test_commands_that_apply_nothing_say_nothing_of_the_flag(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
     """`lock`, `status` and `uninstall` hold no settings policy, so the flag is not theirs to name."""
-    skill = make_artifact(f"{unique_repo}/good", "skill", {"good/SKILL.md": SKILL_DOC}, tag="1")
+    skill = make_artifact(
+        f"{unique_repo}/good", "skill", {"good/SKILL.md": SKILL_DOC}, tag="1"
+    )
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     write_config(project_dir, skills={"good": skill.fq}, settings={"team": team.fq})
     runner = grim_at(project_dir)

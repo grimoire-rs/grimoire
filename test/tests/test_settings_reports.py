@@ -31,12 +31,15 @@ CHANGED_MODEL = ("team", "/model", None, "changed")
 REMOVED_MODEL = ("team", "/model", None, "removed")
 
 needs_an_unwritable_directory = pytest.mark.skipif(
-    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a directory this process cannot write to"
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs a directory this process cannot write to",
 )
 
 
 def _package(repo: str, name: str, tables: dict, tag: str = "1") -> PublishedArtifact:
-    return make_settings(f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables})
+    return make_settings(
+        f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables}
+    )
 
 
 def _skill(repo: str) -> PublishedArtifact:
@@ -44,10 +47,18 @@ def _skill(repo: str) -> PublishedArtifact:
 
 
 def _workspace(
-    grim_at, workspace: Path, sandbox: Path, packages: dict[str, PublishedArtifact], **config: dict
+    grim_at,
+    workspace: Path,
+    sandbox: Path,
+    packages: dict[str, PublishedArtifact],
+    **config: dict,
 ) -> GrimRunner:
     """A Claude workspace locked with the flag off, whose flag then went on."""
-    write_config(workspace, settings={name: package.fq for name, package in packages.items()}, **config)
+    write_config(
+        workspace,
+        settings={name: package.fq for name, package in packages.items()},
+        **config,
+    )
     runner = grim_at(workspace)
     runner.env.update(settings_sandbox(sandbox, runner.home)[0])
     runner.run("lock")
@@ -57,12 +68,19 @@ def _workspace(
 
 def _declare(home: Path, team: PublishedArtifact, clients: list[str]) -> None:
     write_config(
-        home, settings={"team": team.fq}, options={"clients": json.dumps(clients)}, experimental_settings=True
+        home,
+        settings={"team": team.fq},
+        options={"clients": json.dumps(clients)},
+        experimental_settings=True,
     )
 
 
 def _global(
-    grim: GrimRunner, home: Path, sandbox: Path, team: PublishedArtifact, clients: list[str]
+    grim: GrimRunner,
+    home: Path,
+    sandbox: Path,
+    team: PublishedArtifact,
+    clients: list[str],
 ) -> dict[str, Path]:
     """A global scope naming `clients` and locking `team`, with nothing installed yet."""
     _declare(home, team, clients)
@@ -77,7 +95,9 @@ def _repin(workspace: Path, old: PublishedArtifact, new: PublishedArtifact) -> N
     lock = workspace / "grimoire.lock"
     text = lock.read_text(encoding="utf-8")
     assert old.digest in text
-    lock.write_text(text.replace(old.digest, new.digest), encoding="utf-8", newline="\n")
+    lock.write_text(
+        text.replace(old.digest, new.digest), encoding="utf-8", newline="\n"
+    )
 
 
 def _file(path: Path) -> dict:
@@ -91,7 +111,9 @@ def _put(path: Path, values: dict) -> None:
 
 def _listed(rows: list[dict]) -> list[tuple[str, str, str | None, str]]:
     """A change list by key: a test names what moved, not the phase's walk."""
-    listed = [(row["package"], row["key"], row["element"], row["action"]) for row in rows]
+    listed = [
+        (row["package"], row["key"], row["element"], row["action"]) for row in rows
+    ]
     return sorted(listed, key=lambda row: (row[0], row[1], row[2] or ""))
 
 
@@ -109,20 +131,28 @@ def _closes_the_list(result: CompletedProcess[str], *changes: str) -> None:
     notes = [index for index, line in enumerate(lines) if RESTART in line]
     assert len(notes) == 1, result.stderr
     for change in changes:
-        assert any(change in line for line in lines[: notes[0]]), (change, result.stderr)
+        assert any(change in line for line in lines[: notes[0]]), (
+            change,
+            result.stderr,
+        )
 
 
 def _conflicts(result: CompletedProcess[str]) -> list[tuple[str, str, str, str]]:
     """The conflict rows of a run that refused with 78, which name the package and its value."""
     assert result.returncode == 78, result.stderr
-    return [(row["package"], row["pointer"], row["marked"], row["wanted"]) for row in _error(result)["pieces"]]
+    return [
+        (row["package"], row["pointer"], row["marked"], row["wanted"])
+        for row in _error(result)["pieces"]
+    ]
 
 
 def _layer_cached(runner: GrimRunner, package: PublishedArtifact) -> bool:
     """Whether this machine fetched ``package``'s layer. Its manifest is the edge check's."""
     [layer] = fetch_manifest(package.repo, package.tag)["layers"]
     digest = layer["digest"].removeprefix("sha256:")
-    return any(digest in path.name for path in (Path(runner.grim_home) / "blobs").rglob("*"))
+    return any(
+        digest in path.name for path in (Path(runner.grim_home) / "blobs").rglob("*")
+    )
 
 
 def _store_text(runner: GrimRunner) -> str:
@@ -132,13 +162,20 @@ def _store_text(runner: GrimRunner) -> str:
     return "".join(path.read_text(encoding="utf-8") for path in files)
 
 
-def test_refusal_pieces_in_json_and_text(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_refusal_pieces_in_json_and_text(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """Every value the user moved refuses, one stderr line each, and a skill in the run lands."""
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}})
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}}
+    )
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     runner.run("install", TRUST)
     write_config(
-        project_dir, settings={"team": team.fq}, skills={"good": _skill(unique_repo).fq}, experimental_settings=True
+        project_dir,
+        settings={"team": team.fq},
+        skills={"good": _skill(unique_repo).fq},
+        experimental_settings=True,
     )
     runner.run("lock")
     target = project_dir / LOCAL
@@ -149,9 +186,22 @@ def test_refusal_pieces_in_json_and_text(grim_at, project_dir: Path, tmp_path: P
 
     assert result.returncode == 65, result.stderr
     error = _error(result)
-    assert (error["code"], error["exit"], error["reason"], error["forceable"]) == ("data", 65, "modified", True)
+    assert (error["code"], error["exit"], error["reason"], error["forceable"]) == (
+        "data",
+        65,
+        "modified",
+        True,
+    )
     pieces = [
-        (row["package"], row["client"], row["file"], row["pointer"], row["marked"], row["state"], row["current"])
+        (
+            row["package"],
+            row["client"],
+            row["file"],
+            row["pointer"],
+            row["marked"],
+            row["state"],
+            row["current"],
+        )
         for row in sorted(error["pieces"], key=lambda row: row["pointer"])
     ]
     assert pieces == [
@@ -170,29 +220,43 @@ def test_refusal_pieces_in_json_and_text(grim_at, project_dir: Path, tmp_path: P
     assert plain.stderr.count("overwrite claude") == 2
 
 
-def test_conflict_pieces_in_json_and_text(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_conflict_pieces_in_json_and_text(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A conflict has no file and no state, so its stderr line names neither."""
     alpha = _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}})
     beta = _package(unique_repo, "beta", {"claude": {"model": "opus"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"alpha": alpha, "beta": beta})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"alpha": alpha, "beta": beta}
+    )
 
     result = runner.run("install", TRUST, format="json", check=False)
 
     assert result.returncode == 78, result.stderr
-    pieces = [(row["package"], row["pointer"], row["marked"], row["wanted"]) for row in _error(result)["pieces"]]
-    assert pieces == [("alpha", "/model", "conflict", "sonnet"), ("beta", "/model", "conflict", "opus")]
+    pieces = [
+        (row["package"], row["pointer"], row["marked"], row["wanted"])
+        for row in _error(result)["pieces"]
+    ]
+    assert pieces == [
+        ("alpha", "/model", "conflict", "sonnet"),
+        ("beta", "/model", "conflict", "opus"),
+    ]
     assert "conflict claude /model (alpha)\n" in result.stderr
     assert "conflict claude /model (beta)\n" in result.stderr
     assert "overwrite claude" not in result.stderr
     assert not (project_dir / LOCAL).exists()
 
 
-def test_changes_survive_a_later_refusal(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_changes_survive_a_later_refusal(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A refused skill drops the report, so the error document carries the change list."""
     old = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     new = _package(unique_repo, "team", {"claude": {"model": "haiku"}}, tag="2")
     skill = _skill(unique_repo)
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": old}, skills={"good": skill.fq})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": old}, skills={"good": skill.fq}
+    )
     runner.run("install", TRUST)
     installed = project_dir / ".claude/skills/good/SKILL.md"
     installed.write_text(SKILL_DOC + "a local edit\n", encoding="utf-8", newline="\n")
@@ -209,10 +273,16 @@ def test_changes_survive_a_later_refusal(grim_at, project_dir: Path, tmp_path: P
     _closes_the_list(result, f"changed claude {LOCAL} /model (team)")
 
 
-def test_install_after_a_pull_lists_keys(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_install_after_a_pull_lists_keys(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A teammate's bump lands with no prompt, and the run names what moved."""
-    old = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}})
-    new = _package(unique_repo, "team", {"claude": {"model": "haiku", "language": "en"}}, tag="2")
+    old = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}}
+    )
+    new = _package(
+        unique_repo, "team", {"claude": {"model": "haiku", "language": "en"}}, tag="2"
+    )
     write_config(project_dir, experimental_settings=True)
     runner = grim_at(project_dir)
     runner.env.update(settings_sandbox(tmp_path / "s", runner.home)[0])
@@ -228,10 +298,18 @@ def test_install_after_a_pull_lists_keys(grim_at, project_dir: Path, tmp_path: P
     _closes_the_list(result, f"changed claude {LOCAL} /model (team)")
 
 
-def test_add_lists_changes(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_add_lists_changes(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """Project scope writes Claude's local file and declines the global-only client."""
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
-    write_config(project_dir, options={"clients": json.dumps(["claude", "codex"])}, experimental_settings=True)
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
+    write_config(
+        project_dir,
+        options={"clients": json.dumps(["claude", "codex"])},
+        experimental_settings=True,
+    )
     runner = grim_at(project_dir)
     runner.env.update(settings_sandbox(tmp_path / "s", runner.home)[0])
 
@@ -243,7 +321,9 @@ def test_add_lists_changes(grim_at, project_dir: Path, tmp_path: Path, unique_re
     _closes_the_list(result, f"added claude {LOCAL} /model (team)")
 
 
-def test_uninstall_lists_changes(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_uninstall_lists_changes(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     tables = {"claude": {"model": "sonnet", "permissions": {"deny": [DENY]}}}
     team = _package(unique_repo, "team", tables)
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
@@ -254,12 +334,19 @@ def test_uninstall_lists_changes(grim_at, project_dir: Path, tmp_path: Path, uni
     result = runner.run("uninstall", "settings", "team", format="json")
 
     assert "model" not in _file(target)
-    assert _changes(result) == [REMOVED_MODEL, ("team", "/permissions/deny", DENY, "removed")]
+    assert _changes(result) == [
+        REMOVED_MODEL,
+        ("team", "/permissions/deny", DENY, "removed"),
+    ]
     _closes_the_list(result, f"removed claude {LOCAL} /model (team)")
 
 
-def test_force_lists_overwritten(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}})
+def test_force_lists_overwritten(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}}
+    )
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     runner.run("install", TRUST)
     target = project_dir / LOCAL
@@ -272,15 +359,25 @@ def test_force_lists_overwritten(grim_at, project_dir: Path, tmp_path: Path, uni
     _closes_the_list(result, f"overwritten claude {LOCAL} /model (team)")
 
 
-def test_dropped_package_lists_removed(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_dropped_package_lists_removed(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """With no consent asked: what grim wrote goes, and a value it adopted stays."""
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}})
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}}
+    )
     other = _package(unique_repo, "other", {"claude": {"spinnerTipsEnabled": False}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}
+    )
     target = project_dir / LOCAL
     _put(target, {"model": "sonnet"})
     runner.run("install", TRUST)
-    assert _file(target) == {"model": "sonnet", "language": "en", "spinnerTipsEnabled": False}
+    assert _file(target) == {
+        "model": "sonnet",
+        "language": "en",
+        "spinnerTipsEnabled": False,
+    }
     write_config(project_dir, settings={"other": other.fq}, experimental_settings=True)
     runner.run("lock")
 
@@ -291,7 +388,9 @@ def test_dropped_package_lists_removed(grim_at, project_dir: Path, tmp_path: Pat
     _closes_the_list(result, f"removed claude {LOCAL} /language (team)")
 
 
-def test_old_value_only_in_the_error(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_old_value_only_in_the_error(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """Refuse, force, uninstall: the old value leaves one trace, the refusal's `current`."""
     sentinel = "the-users-own-model-3f9a"
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
@@ -324,9 +423,13 @@ def test_old_value_only_in_the_error(grim_at, project_dir: Path, tmp_path: Path,
     assert sentinel not in _store_text(runner)
 
 
-def test_current_is_bounded_and_masked(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_current_is_bounded_and_masked(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A long, hostile or credentialed value is safe to print, whole escapes only."""
-    tables = {"claude": {"model": "sonnet", "language": "en", "spinnerTipsEnabled": True}}
+    tables = {
+        "claude": {"model": "sonnet", "language": "en", "spinnerTipsEnabled": True}
+    }
     team = _package(unique_repo, "team", tables)
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     _put(
@@ -350,7 +453,9 @@ def test_current_is_bounded_and_masked(grim_at, project_dir: Path, tmp_path: Pat
     assert current["/spinnerTipsEnabled"] == "\\u{1b}" * 33
 
 
-def test_restart_note_follows_the_change_list(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_restart_note_follows_the_change_list(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """One note closes a run, after every line it lists, however many passes made them."""
     tables = {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
     team = _package(unique_repo, "team", tables, tag="stable")
@@ -366,7 +471,12 @@ def test_restart_note_follows_the_change_list(grim, grim_home: Path, tmp_path: P
     assert RESTART not in unchanged.stderr
 
     # The apply pass moves Codex's value, then the reap removes Claude's.
-    _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "o4"}}, tag="stable")
+    _package(
+        unique_repo,
+        "team",
+        {"claude": {"model": "sonnet"}, "codex": {"model": "o4"}},
+        tag="stable",
+    )
     _declare(grim_home, team, ["codex"])
 
     updated = grim.run("--global", "update", format="json")
@@ -375,7 +485,9 @@ def test_restart_note_follows_the_change_list(grim, grim_home: Path, tmp_path: P
     _closes_the_list(updated, "changed codex", "removed claude")
 
 
-def test_update_refusal_exits_65_with_pieces(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_update_refusal_exits_65_with_pieces(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}}, tag="stable")
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     runner.run("install", TRUST)
@@ -389,7 +501,10 @@ def test_update_refusal_exits_65_with_pieces(grim_at, project_dir: Path, tmp_pat
     report = json.loads(result.stdout)
     assert "error" not in report
     assert report["settings_changes"] == []
-    pieces = [(row["pointer"], row["marked"], row["state"], row["current"]) for row in report["pieces"]]
+    pieces = [
+        (row["pointer"], row["marked"], row["state"], row["current"])
+        for row in report["pieces"]
+    ]
     assert pieces == [("/model", "overwrite", "modified", "opus")]
     assert f"overwrite claude {LOCAL} /model (team): modified" in result.stderr
     assert RESTART not in result.stderr
@@ -406,7 +521,12 @@ def test_update_reap_refusal_keeps_what_apply_changed(
     grim.run("--global", "install")
     claude = roots["claude"] / "settings.json"
     _put(claude, {"model": "opus"})
-    _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "o4"}}, tag="stable")
+    _package(
+        unique_repo,
+        "team",
+        {"claude": {"model": "sonnet"}, "codex": {"model": "o4"}},
+        tag="stable",
+    )
     _declare(grim_home, team, ["codex"])
 
     result = grim.run("--global", "update", format="json", check=False)
@@ -415,13 +535,17 @@ def test_update_reap_refusal_keeps_what_apply_changed(
     report = json.loads(result.stdout)
     assert _listed(report["settings_changes"]) == [CHANGED_MODEL]
     assert [piece["pointer"] for piece in report["pieces"]] == ["/model"]
-    assert 'model = "o4"' in (roots["codex"] / "config.toml").read_text(encoding="utf-8")
+    assert 'model = "o4"' in (roots["codex"] / "config.toml").read_text(
+        encoding="utf-8"
+    )
     assert _file(claude) == {"model": "opus"}
     _closes_the_list(result, "changed codex")
 
 
 @needs_an_unwritable_directory
-def test_update_hard_error_keeps_changes(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_update_hard_error_keeps_changes(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """The values moved before the state write failed, so the error names them."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}}, tag="stable")
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
@@ -442,12 +566,19 @@ def test_update_hard_error_keeps_changes(grim_at, project_dir: Path, tmp_path: P
 
 
 @needs_an_unwritable_directory
-def test_update_stopped_reap_keeps_changes(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_update_stopped_reap_keeps_changes(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     tables = {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
     team = _package(unique_repo, "team", tables, tag="stable")
     roots = _global(grim, grim_home, tmp_path / "s", team, ["claude", "codex"])
     grim.run("--global", "install")
-    _package(unique_repo, "team", {"claude": {"model": "haiku"}, "codex": {"model": "gpt"}}, tag="stable")
+    _package(
+        unique_repo,
+        "team",
+        {"claude": {"model": "haiku"}, "codex": {"model": "gpt"}},
+        tag="stable",
+    )
     _declare(grim_home, team, ["claude"])
 
     roots["codex"].chmod(0o555)
@@ -458,13 +589,20 @@ def test_update_stopped_reap_keeps_changes(grim, grim_home: Path, tmp_path: Path
 
     assert failed.returncode == 77, failed.stderr
     assert _file(roots["claude"] / "settings.json") == {"model": "haiku"}
-    assert 'model = "gpt"' in (roots["codex"] / "config.toml").read_text(encoding="utf-8")
+    assert 'model = "gpt"' in (roots["codex"] / "config.toml").read_text(
+        encoding="utf-8"
+    )
     assert _listed(_error(failed)["settings_changes"]) == [CHANGED_MODEL]
     _closes_the_list(failed, "changed claude")
 
 
-def test_update_client_shrink_lists_removed(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
-    tables = {"claude": {"model": "sonnet", "permissions": {"deny": [DENY]}}, "codex": {"model": "gpt"}}
+def test_update_client_shrink_lists_removed(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    tables = {
+        "claude": {"model": "sonnet", "permissions": {"deny": [DENY]}},
+        "codex": {"model": "gpt"},
+    }
     team = _package(unique_repo, "team", tables)
     roots = _global(grim, grim_home, tmp_path / "s", team, ["claude", "codex"])
     grim.run("--global", "install")
@@ -475,12 +613,17 @@ def test_update_client_shrink_lists_removed(grim, grim_home: Path, tmp_path: Pat
     result = grim.run("--global", "update", format="json")
 
     assert "model" not in _file(claude)
-    assert _changes(result) == [REMOVED_MODEL, ("team", "/permissions/deny", DENY, "removed")]
+    assert _changes(result) == [
+        REMOVED_MODEL,
+        ("team", "/permissions/deny", DENY, "removed"),
+    ]
     _closes_the_list(result, "removed claude")
 
 
 @needs_an_unwritable_directory
-def test_install_state_failure_keeps_changes(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_install_state_failure_keeps_changes(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A failed state write comes after the values moved, and the error says which."""
     old = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     new = _package(unique_repo, "team", {"claude": {"model": "haiku"}}, tag="2")
@@ -502,7 +645,9 @@ def test_install_state_failure_keeps_changes(grim_at, project_dir: Path, tmp_pat
 
 
 @needs_an_unwritable_directory
-def test_add_state_failure_keeps_changes(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_add_state_failure_keeps_changes(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     runner.run("install", TRUST)
@@ -517,14 +662,20 @@ def test_add_state_failure_keeps_changes(grim_at, project_dir: Path, tmp_path: P
 
     assert failed.returncode == 77, failed.stderr
     assert _file(project_dir / LOCAL) == {"model": "sonnet", "language": "en"}
-    assert _listed(_error(failed)["settings_changes"]) == [("other", "/language", None, "added")]
+    assert _listed(_error(failed)["settings_changes"]) == [
+        ("other", "/language", None, "added")
+    ]
     _closes_the_list(failed, f"added claude {LOCAL} /language (other)")
 
 
 @needs_an_unwritable_directory
-def test_uninstall_stop_keeps_changes(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_uninstall_stop_keeps_changes(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """Files go in path order, so Claude's value left before Codex's write failed."""
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", team, ["claude", "codex"])
     grim.run("--global", "install")
     claude = roots["claude"] / "settings.json"
@@ -532,7 +683,9 @@ def test_uninstall_stop_keeps_changes(grim, grim_home: Path, tmp_path: Path, uni
 
     roots["codex"].chmod(0o555)
     try:
-        failed = grim.run("--global", "uninstall", "settings", "team", format="json", check=False)
+        failed = grim.run(
+            "--global", "uninstall", "settings", "team", format="json", check=False
+        )
     finally:
         roots["codex"].chmod(0o755)
 
@@ -548,7 +701,12 @@ def test_uninstall_refused_dependency_changes_nothing(
     """A dependency that refuses stops the run before the target's values leave."""
     _package(unique_repo, "base", {"claude": {"language": "en"}})
     document = {"description": "team defaults", "claude": {"model": "sonnet"}}
-    team = make_settings(f"{unique_repo}/team", "1", document, requires=[("settings", "base", "./base:1")])
+    team = make_settings(
+        f"{unique_repo}/team",
+        "1",
+        document,
+        requires=[("settings", "base", "./base:1")],
+    )
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     runner.run("install", TRUST)
     target = project_dir / LOCAL
@@ -565,7 +723,9 @@ def test_uninstall_refused_dependency_changes_nothing(
 
 
 @needs_an_unwritable_directory
-def test_uninstall_state_failure_keeps_changes(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_uninstall_state_failure_keeps_changes(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     runner.run("install", TRUST)
@@ -610,7 +770,9 @@ def test_uninstall_undeclare_failure_keeps_changes(
     _closes_the_list(failed, f"removed claude {LOCAL} /model (team)")
 
 
-def test_add_conflict_leaves_the_lock(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_add_conflict_leaves_the_lock(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """Both forms of ``add`` refuse before the save, with the rows an install would print."""
     alpha = _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}})
     beta = _package(unique_repo, "beta", {"claude": {"model": "opus"}})
@@ -625,7 +787,10 @@ def test_add_conflict_leaves_the_lock(grim_at, project_dir: Path, tmp_path: Path
     for flags in ((), ("--no-install",)):
         result = runner.run("add", *flags, beta.fq, format="json", check=False)
 
-        assert _conflicts(result) == [("alpha", "/model", "conflict", "sonnet"), ("beta", "/model", "conflict", "opus")]
+        assert _conflicts(result) == [
+            ("alpha", "/model", "conflict", "sonnet"),
+            ("beta", "/model", "conflict", "opus"),
+        ]
         assert "conflict claude /model (beta)\n" in result.stderr
         assert [path.read_bytes() for path in files] == held
 
@@ -635,26 +800,41 @@ def test_add_conflict_leaves_the_lock(grim_at, project_dir: Path, tmp_path: Path
     assert _file(project_dir / LOCAL) == {"model": "sonnet", "language": "en"}
 
 
-def test_lock_conflict_exits_78(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_lock_conflict_exits_78(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A consented workspace's ``lock`` refuses what it resolved, and keeps the lock it had."""
     alpha = _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}})
     beta = _package(unique_repo, "beta", {"claude": {"language": "en"}})
     agreed = _package(unique_repo, "beta", {"claude": {"language": "de"}}, tag="2")
     clash = _package(unique_repo, "beta", {"claude": {"model": "opus"}}, tag="3")
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"alpha": alpha, "beta": beta})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"alpha": alpha, "beta": beta}
+    )
     runner.run("consent", "allow")
     lock = project_dir / "grimoire.lock"
 
     # Positive control: past the check a package that agrees is saved.
-    write_config(project_dir, settings={"alpha": alpha.fq, "beta": agreed.fq}, experimental_settings=True)
+    write_config(
+        project_dir,
+        settings={"alpha": alpha.fq, "beta": agreed.fq},
+        experimental_settings=True,
+    )
     runner.run("lock")
     assert agreed.digest in lock.read_text(encoding="utf-8")
     held = lock.read_bytes()
 
-    write_config(project_dir, settings={"alpha": alpha.fq, "beta": clash.fq}, experimental_settings=True)
+    write_config(
+        project_dir,
+        settings={"alpha": alpha.fq, "beta": clash.fq},
+        experimental_settings=True,
+    )
     result = runner.run("lock", format="json", check=False)
 
-    assert _conflicts(result) == [("alpha", "/model", "conflict", "sonnet"), ("beta", "/model", "conflict", "opus")]
+    assert _conflicts(result) == [
+        ("alpha", "/model", "conflict", "sonnet"),
+        ("beta", "/model", "conflict", "opus"),
+    ]
     assert "conflict claude /model (alpha)\n" in result.stderr
     assert lock.read_bytes() == held
 
@@ -671,16 +851,26 @@ def test_a_relocked_edit_refuses_a_conflict_and_changes_nothing(
     clash = _package(unique_repo, "beta", {"claude": {"model": "opus"}}, tag="3")
     skill = _skill(unique_repo)
     packages = {"alpha": alpha, "beta": beta}
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", packages, skills={"good": skill.fq})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", packages, skills={"good": skill.fq}
+    )
     runner.run("consent", "allow")
     settings = {"alpha": alpha.fq, "beta": clash.fq}
-    write_config(project_dir, settings=settings, skills={"good": skill.fq}, experimental_settings=True)
+    write_config(
+        project_dir,
+        settings=settings,
+        skills={"good": skill.fq},
+        experimental_settings=True,
+    )
     files = [project_dir / name for name in ("grimoire.toml", "grimoire.lock")]
     held = [path.read_bytes() for path in files]
 
     result = runner.run(verb, "skill", "good", format="json", check=False)
 
-    assert _conflicts(result) == [("alpha", "/model", "conflict", "sonnet"), ("beta", "/model", "conflict", "opus")]
+    assert _conflicts(result) == [
+        ("alpha", "/model", "conflict", "sonnet"),
+        ("beta", "/model", "conflict", "opus"),
+    ]
     assert [path.read_bytes() for path in files] == held
     assert f"`grim {verb} --no-relock skill good`" in result.stderr, result.stderr
 
@@ -689,14 +879,27 @@ def test_a_relocked_edit_refuses_a_conflict_and_changes_nothing(
     assert "good" not in (project_dir / "grimoire.toml").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize(("flag", "consented"), [(False, True), (True, False)], ids=["flag-off", "fresh-clone"])
+@pytest.mark.parametrize(
+    ("flag", "consented"),
+    [(False, True), (True, False)],
+    ids=["flag-off", "fresh-clone"],
+)
 def test_lock_reads_no_layer_it_would_not_arm(
-    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str, flag: bool, consented: bool
+    grim_at,
+    project_dir: Path,
+    tmp_path: Path,
+    unique_repo: str,
+    flag: bool,
+    consented: bool,
 ) -> None:
     """Off, or on a clone nobody consented to, ``lock`` resolves as it did before the kind."""
     alpha = _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}})
     beta = _package(unique_repo, "beta", {"claude": {"model": "opus"}})
-    write_config(project_dir, settings={"alpha": alpha.fq, "beta": beta.fq}, experimental_settings=flag)
+    write_config(
+        project_dir,
+        settings={"alpha": alpha.fq, "beta": beta.fq},
+        experimental_settings=flag,
+    )
     runner = grim_at(project_dir)
     runner.env.update(settings_sandbox(tmp_path / "s", runner.home)[0])
     lock = project_dir / "grimoire.lock"
@@ -741,11 +944,15 @@ def test_lock_with_the_flag_off_reads_no_install_state(
     assert runner.run("lock", check=False).returncode == 74
 
 
-def test_update_conflict_saves_nothing(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_update_conflict_saves_nothing(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A floating tag that now clashes moves no pin and no value, and lists no change."""
     alpha = _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}})
     beta = _package(unique_repo, "beta", {"claude": {"language": "en"}}, tag="stable")
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"alpha": alpha, "beta": beta})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"alpha": alpha, "beta": beta}
+    )
     runner.run("install", TRUST)
     lock, local = project_dir / "grimoire.lock", project_dir / LOCAL
 
@@ -759,18 +966,29 @@ def test_update_conflict_saves_nothing(grim_at, project_dir: Path, tmp_path: Pat
     _package(unique_repo, "beta", {"claude": {"model": "opus"}}, tag="stable")
     result = runner.run("update", TRUST, format="json", check=False)
 
-    assert _conflicts(result) == [("alpha", "/model", "conflict", "sonnet"), ("beta", "/model", "conflict", "opus")]
+    assert _conflicts(result) == [
+        ("alpha", "/model", "conflict", "sonnet"),
+        ("beta", "/model", "conflict", "opus"),
+    ]
     assert (lock.read_bytes(), local.read_bytes()) == held
     assert RESTART not in result.stderr
 
 
-def test_hand_edited_lock_conflict_exits_78(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_hand_edited_lock_conflict_exits_78(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """``install`` meets a pulled lock's conflict first, so the skill beside it waits too."""
     alpha = _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}})
     beta = _package(unique_repo, "beta", {"claude": {"language": "en"}})
     clash = _package(unique_repo, "beta", {"claude": {"model": "opus"}}, tag="2")
     skill = _skill(unique_repo)
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"alpha": alpha, "beta": beta}, skills={"good": skill.fq})
+    runner = _workspace(
+        grim_at,
+        project_dir,
+        tmp_path / "s",
+        {"alpha": alpha, "beta": beta},
+        skills={"good": skill.fq},
+    )
     _repin(project_dir, beta, clash)
     lock, local = project_dir / "grimoire.lock", project_dir / LOCAL
     installed = project_dir / ".claude/skills/good/SKILL.md"
@@ -778,7 +996,10 @@ def test_hand_edited_lock_conflict_exits_78(grim_at, project_dir: Path, tmp_path
 
     result = runner.run("install", TRUST, format="json", check=False)
 
-    assert _conflicts(result) == [("alpha", "/model", "conflict", "sonnet"), ("beta", "/model", "conflict", "opus")]
+    assert _conflicts(result) == [
+        ("alpha", "/model", "conflict", "sonnet"),
+        ("beta", "/model", "conflict", "opus"),
+    ]
     assert not local.exists()
     assert not installed.exists()
     assert lock.read_bytes() == held
@@ -810,7 +1031,9 @@ def test_a_layer_naming_an_unknown_setting_carries_the_upgrade_hint(
 def test_a_layer_table_for_an_unknown_client_is_named_in_a_warning(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "newclient": {"a": 1}})
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "newclient": {"a": 1}}
+    )
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
 
     result = runner.run("install", TRUST)

@@ -55,7 +55,9 @@ def _move_tag(unique_repo: str, name: str, body: str = "v2") -> PublishedArtifac
 
 def _write_marketplace(work: Path, includes: list[str]) -> None:
     (work / "marketplace.toml").write_text(
-        f"[plugins.team]\ninclude = {json.dumps(includes)}\n", encoding="utf-8", newline="\n"
+        f"[plugins.team]\ninclude = {json.dumps(includes)}\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -84,7 +86,11 @@ def _pins(work: Path) -> dict[str, str]:
 def _forget_recorded_digests(work: Path) -> None:
     """Leave the stamps as a lock grim 0.15.1 wrote holds them."""
     lock = work / "marketplace.lock"
-    lock.write_text(_RECORDED_DIGEST.sub(r'\1"', lock.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    lock.write_text(
+        _RECORDED_DIGEST.sub(r'\1"', lock.read_text(encoding="utf-8")),
+        encoding="utf-8",
+        newline="\n",
+    )
 
 
 def test_export_keeps_unchanged_includes(
@@ -159,7 +165,9 @@ def test_tagless_part_resolves_an_unchanged_include_once_and_warns(
     unedited = _export(runner, "--force")
 
     assert unedited.returncode == 0, unedited.stderr
-    assert lock.read_text(encoding="utf-8") == tagless, "a fresh plugin resolves and rewrites nothing"
+    assert lock.read_text(encoding="utf-8") == tagless, (
+        "a fresh plugin resolves and rewrites nothing"
+    )
     assert "re-resolved" not in unedited.stderr
 
     _write_marketplace(work, [kept.fq, fresh.fq])
@@ -348,7 +356,9 @@ def test_no_json_output_echoes_a_recorded_digest(
     runner, pack, _held = _exported_pack(grim_at, work, unique_repo)
     (work / "marketplace.toml").write_text(
         '[marketplace]\nname = "acme"\n\n[marketplace.owner]\nname = "Acme"\n\n'
-        + (work / "marketplace.toml").read_text(encoding="utf-8"), encoding="utf-8", newline="\n"
+        + (work / "marketplace.toml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+        newline="\n",
     )
     stamp = f"1@{pack.digest}"
     assert stamp in (work / "marketplace.lock").read_text(encoding="utf-8")
@@ -375,7 +385,11 @@ def test_tagless_bundle_member_warns_naming_the_part(
     """S-036 error case: a tagless member has no recorded edge, so it resolves and warns."""
     runner, pack, held = _exported_pack(grim_at, work, unique_repo)
     lock = work / "marketplace.lock"
-    lock.write_text(_ADVISORY_TAG.sub(r"\1\2", lock.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    lock.write_text(
+        _ADVISORY_TAG.sub(r"\1\2", lock.read_text(encoding="utf-8")),
+        encoding="utf-8",
+        newline="\n",
+    )
     _forget_recorded_digests(work)
     moved, _ = _roll_pack(unique_repo, pack, held)
     extra = _skill(unique_repo, "extra")
@@ -423,7 +437,9 @@ def test_an_offline_relock_stops_at_a_recorded_bundle_this_machine_never_read(
     def manifest(directory: Path, plugin: str, includes: list[str]) -> None:
         directory.mkdir(exist_ok=True)
         (directory / "marketplace.toml").write_text(
-            f"{header}[plugins.{plugin}]\ninclude = {json.dumps(includes)}\n", encoding="utf-8", newline="\n"
+            f"{header}[plugins.{plugin}]\ninclude = {json.dumps(includes)}\n",
+            encoding="utf-8",
+            newline="\n",
         )
 
     origin = tmp_path / "origin"
@@ -476,7 +492,9 @@ def test_a_pick_refuses_a_moved_bundle_list_that_conflicts_with_a_direct_include
     _write_marketplace(work, [outer.fq, inner.fq, x2.fq])
     assert runner.run("update", "--marketplace", "marketplace.toml").returncode == 0
     lock = work / "marketplace.lock"
-    written = _RECORDED_DIGEST.sub(r'\1"', _ADVISORY_TAG.sub(r"\1\2", lock.read_text(encoding="utf-8")))
+    written = _RECORDED_DIGEST.sub(
+        r'\1"', _ADVISORY_TAG.sub(r"\1\2", lock.read_text(encoding="utf-8"))
+    )
     lock.write_text(written, encoding="utf-8", newline="\n")
     retag(f"{unique_repo}/inner", "keep", inner.digest)
     make_bundle(
@@ -578,7 +596,11 @@ def test_an_export_keeps_a_recorded_nested_bundle_below_a_parent_that_records_no
     _write_marketplace(work, [outer.fq, inner.fq])
     assert runner.run("update", "--marketplace", "marketplace.toml").returncode == 0
     lock = work / "marketplace.lock"
-    lock.write_text(lock.read_text(encoding="utf-8").replace(f"@{outer.digest}", ""), encoding="utf-8", newline="\n")
+    lock.write_text(
+        lock.read_text(encoding="utf-8").replace(f"@{outer.digest}", ""),
+        encoding="utf-8",
+        newline="\n",
+    )
     retag(f"{unique_repo}/inner", "keep", inner.digest)
     make_bundle(f"{unique_repo}/inner", [("skill", "z", z.fq)], tag="1")
     retag(f"{unique_repo}/outer", "keep", outer.digest)
@@ -740,7 +762,9 @@ def test_an_offline_pick_of_a_moved_recorded_bundle_needs_its_recorded_list(
     def manifest(directory: Path, plugin: str, includes: list[str]) -> None:
         directory.mkdir(exist_ok=True)
         (directory / "marketplace.toml").write_text(
-            f"{header}[plugins.{plugin}]\ninclude = {json.dumps(includes)}\n", encoding="utf-8", newline="\n"
+            f"{header}[plugins.{plugin}]\ninclude = {json.dumps(includes)}\n",
+            encoding="utf-8",
+            newline="\n",
         )
 
     origin = tmp_path / "origin"
@@ -878,7 +902,9 @@ def test_a_pick_refuses_a_dependent_beside_another_version_of_a_bundle_its_bundl
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", _files("y"), [("bundle", "outer", outer1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -952,7 +978,9 @@ def test_a_pick_judges_every_binding_a_nested_list_names_one_bundle_under(
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", _files("y"), [("bundle", "outer", outer1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1017,7 +1045,9 @@ def test_a_pick_refuses_a_dependent_requiring_the_moved_bundle_under_another_bin
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", _files("y"), [("bundle", "other", req1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1057,7 +1087,9 @@ def test_a_pick_refuses_a_dependent_requiring_the_moved_bundle_under_another_bin
         assert lock.read_text(encoding="utf-8") == written
 
 
-@pytest.mark.parametrize("listed", ["2", "1"], ids=["list-names-req-2", "list-names-req-1"])
+@pytest.mark.parametrize(
+    "listed", ["2", "1"], ids=["list-names-req-2", "list-names-req-1"]
+)
 def test_a_pick_refuses_a_dependent_whose_bundle_requirement_tag_was_republished_onto_the_moved_bundle(
     grim_at, work: Path, registry: str, unique_repo: str, listed: str
 ) -> None:
@@ -1079,7 +1111,9 @@ def test_a_pick_refuses_a_dependent_whose_bundle_requirement_tag_was_republished
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", _files("y"), [("bundle", "req", req1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1094,7 +1128,11 @@ def test_a_pick_refuses_a_dependent_whose_bundle_requirement_tag_was_republished
     if listed == "2":
         retag(f"{unique_repo}/y", "keep", y.digest)
         make_dependent(
-            f"{unique_repo}/y", "1", "skill", _files("y", "v2"), [("bundle", "req", req2.fq)]
+            f"{unique_repo}/y",
+            "1",
+            "skill",
+            _files("y", "v2"),
+            [("bundle", "req", req2.fq)],
         )
     retag(f"{unique_repo}/req", "keep", req1.digest)
     retag(f"{unique_repo}/req", "1", req2.digest)
@@ -1137,7 +1175,9 @@ def test_a_pick_refuses_a_dependent_beside_another_version_of_a_row_its_bundle_r
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", _files("y"), [("bundle", "outer", outer1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1188,7 +1228,11 @@ def _as_0_15_1_wrote(work: Path) -> None:
     """Leave the part as grim 0.15.1 wrote it: no digest, no tag and no requires row."""
     _as_c5e3824_wrote(work)
     lock = work / "marketplace.lock"
-    lock.write_text(_REQUIRES_ROWS.sub("", lock.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    lock.write_text(
+        _REQUIRES_ROWS.sub("", lock.read_text(encoding="utf-8")),
+        encoding="utf-8",
+        newline="\n",
+    )
 
 
 def _gone_requirement(
@@ -1256,7 +1300,9 @@ def test_a_gone_bundle_requirement_tag_refuses_a_pick_on_the_parts_stamps(
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", _files("y"), [("bundle", "req", req1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1336,7 +1382,11 @@ def test_an_offline_requirement_tag_miss_refuses_a_pick_only_on_recorded_evidenc
         _as_0_15_1_wrote(work)
     helper = tmp_path / "helper"
     helper.mkdir()
-    (helper / "marketplace.toml").write_text((work / "marketplace.toml").read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    (helper / "marketplace.toml").write_text(
+        (work / "marketplace.toml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+        newline="\n",
+    )
     warm = GrimRunner(grim_binary, tmp_path / "warm" / "grim-home", cwd=helper)
     assert warm.run("update", "--marketplace", "marketplace.toml").returncode == 0
     written = (work / "marketplace.lock").read_text(encoding="utf-8")
@@ -1416,7 +1466,9 @@ def test_an_unreadable_recorded_nested_bundle_stops_the_export(
     def manifest(directory: Path, includes: list[str]) -> None:
         directory.mkdir(exist_ok=True)
         (directory / "marketplace.toml").write_text(
-            f"{header}[plugins.team]\ninclude = {json.dumps(includes)}\n", encoding="utf-8", newline="\n"
+            f"{header}[plugins.team]\ninclude = {json.dumps(includes)}\n",
+            encoding="utf-8",
+            newline="\n",
         )
 
     origin = tmp_path / "origin"
@@ -1424,7 +1476,9 @@ def test_an_unreadable_recorded_nested_bundle_stops_the_export(
     writer = GrimRunner(grim_binary, tmp_path / "writer" / "grim-home", cwd=origin)
     writer.run("update", "--marketplace", "marketplace.toml")
     forgotten = (
-        (origin / "marketplace.lock").read_text(encoding="utf-8").replace(f"@{outer.digest}", "")
+        (origin / "marketplace.lock")
+        .read_text(encoding="utf-8")
+        .replace(f"@{outer.digest}", "")
     )
     make_bundle(f"{unique_repo}/inner", [("skill", "z", z.fq)], tag="1")
     retag(f"{unique_repo}/outer", "keep", outer.digest)
@@ -1480,7 +1534,11 @@ def test_a_pick_reads_a_recorded_nested_bundle_below_an_unrecorded_parent_at_its
     _write_marketplace(work, [outer.fq, x2.fq])
     assert runner.run("update", "--marketplace", "marketplace.toml").returncode == 0
     lock = work / "marketplace.lock"
-    lock.write_text(lock.read_text(encoding="utf-8").replace(f"@{outer.digest}", ""), encoding="utf-8", newline="\n")
+    lock.write_text(
+        lock.read_text(encoding="utf-8").replace(f"@{outer.digest}", ""),
+        encoding="utf-8",
+        newline="\n",
+    )
     written = lock.read_text(encoding="utf-8")
     retag(f"{unique_repo}/inner", "keep", inner.digest)
     make_bundle(
@@ -1615,9 +1673,8 @@ def test_a_restored_requirement_records_one_digest_for_the_bundle_that_dropped_i
     rows = _rows(work)
     assert "held" in rows, set(rows)
     digests = {
-        tag
-        for row in rows.values()
-        for tag in _stamps_of(row, "pack")
-        if "@" in tag
+        tag for row in rows.values() for tag in _stamps_of(row, "pack") if "@" in tag
     }
-    assert len(digests) == 1, {name: _stamps_of(row, "pack") for name, row in rows.items()}
+    assert len(digests) == 1, {
+        name: _stamps_of(row, "pack") for name, row in rows.items()
+    }

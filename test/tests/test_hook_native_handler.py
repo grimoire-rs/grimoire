@@ -45,17 +45,23 @@ def test_build_refuses_a_handler_at_schema_one(grim_at, project_dir: Path) -> No
     assert "schema = 2" in refused.stderr, refused.stderr
 
 
-def test_build_accepts_a_native_only_handler_at_schema_two(grim_at, project_dir: Path) -> None:
+def test_build_accepts_a_native_only_handler_at_schema_two(
+    grim_at, project_dir: Path
+) -> None:
     runner = grim_at(project_dir)
 
-    assert runner.json("build", str(_hook_dir(project_dir, 2, PROMPT)))["kind"] == "hook"
+    assert (
+        runner.json("build", str(_hook_dir(project_dir, 2, PROMPT)))["kind"] == "hook"
+    )
 
 
 def test_build_refuses_a_command_type_handler(grim_at, project_dir: Path) -> None:
     runner = grim_at(project_dir)
 
     refused = runner.run(
-        "build", str(_hook_dir(project_dir, 2, '{ type = "command", command = "x" }')), check=False
+        "build",
+        str(_hook_dir(project_dir, 2, '{ type = "command", command = "x" }')),
+        check=False,
     )
 
     assert refused.returncode == 65, refused.stderr

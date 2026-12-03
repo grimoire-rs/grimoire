@@ -13,6 +13,7 @@ A handle held without share-delete makes the rename fail with
 Short holds are retried; a hold that outlasts the retries refuses to arm and
 leaves the old launcher.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -31,7 +32,9 @@ from src.runner import GrimRunner
 
 pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows rename semantics")
 
-SESSION_START = json.dumps({"hook_event_name": "SessionStart", "cwd": "C:/repo", "session_id": "s-1"})
+SESSION_START = json.dumps(
+    {"hook_event_name": "SessionStart", "cwd": "C:/repo", "session_id": "s-1"}
+)
 
 
 def _hook_toml() -> str:
@@ -69,12 +72,17 @@ def armed(grim: GrimRunner, tmp_path: Path):
     hook = make_artifact(
         f"grim-test/replace-{os.getpid()}-{time.monotonic_ns()}",
         "hook",
-        {"slow-guard/hook.toml": _hook_toml(), "slow-guard/guard.py": _slow_guard(started, finished)},
+        {
+            "slow-guard/hook.toml": _hook_toml(),
+            "slow-guard/guard.py": _slow_guard(started, finished),
+        },
         tag="1",
     )
     (grim.home / ".claude").mkdir(parents=True, exist_ok=True)
     (grim.grim_home / "grimoire.toml").write_text(
-        f'[hooks]\nslow-guard = "{hook.fq}"\n\n[options.experimental]\nhooks = true\n', encoding="utf-8", newline="\n"
+        f'[hooks]\nslow-guard = "{hook.fq}"\n\n[options.experimental]\nhooks = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     grim.run("lock", "--global")
     grim.run("install", "--global", "--trust-hooks")
@@ -84,7 +92,9 @@ def armed(grim: GrimRunner, tmp_path: Path):
 
 
 def _registered_argv(grim: GrimRunner) -> list[str]:
-    settings = json.loads((grim.home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    settings = json.loads(
+        (grim.home / ".claude" / "settings.json").read_text(encoding="utf-8")
+    )
     commands: list[str] = []
 
     def walk(node) -> None:
@@ -110,14 +120,25 @@ def _launcher_report(grim: GrimRunner) -> dict:
     return grim.json("hook", "list", "--global")["launcher"]
 
 
-def test_a_running_launcher_is_replaced_by_rename_aside(grim: GrimRunner, armed) -> None:
+def test_a_running_launcher_is_replaced_by_rename_aside(
+    grim: GrimRunner, armed
+) -> None:
     launcher, started, finished = armed
     embedded = launcher.read_bytes()
-    launcher.write_bytes(embedded + b"\0")  # stale: not the embedded bytes, still a valid image
-    assert hashlib.sha256(launcher.read_bytes()).hexdigest() != hashlib.sha256(embedded).hexdigest()
+    launcher.write_bytes(
+        embedded + b"\0"
+    )  # stale: not the embedded bytes, still a valid image
+    assert (
+        hashlib.sha256(launcher.read_bytes()).hexdigest()
+        != hashlib.sha256(embedded).hexdigest()
+    )
 
     running = subprocess.Popen(
-        _registered_argv(grim), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        _registered_argv(grim),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
     )
     assert running.stdin
     running.stdin.write(SESSION_START)
@@ -125,22 +146,30 @@ def test_a_running_launcher_is_replaced_by_rename_aside(grim: GrimRunner, armed)
     deadline = time.monotonic() + 20
     while not started.exists() and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert started.exists(), "POSITIVE CONTROL: the slow payload never started, so nothing was in flight"
+    assert started.exists(), (
+        "POSITIVE CONTROL: the slow payload never started, so nothing was in flight"
+    )
 
     installed = grim.run("install", "--global", "--trust-hooks")
 
     assert "hooks not armed for claude" not in installed.stderr, installed.stderr
     assert launcher.read_bytes() == embedded, "the running launcher was not replaced"
     assert _launcher_report(grim)["state"] == "current"
-    assert _asides(launcher), "the running image should have been renamed aside, not deleted"
-    assert not finished.exists(), "install returned only after the hook finished, so nothing overlapped"
+    assert _asides(launcher), (
+        "the running image should have been renamed aside, not deleted"
+    )
+    assert not finished.exists(), (
+        "install returned only after the hook finished, so nothing overlapped"
+    )
 
     out, err = running.communicate(timeout=60)
     assert running.returncode == 0, (out, err)
     assert finished.exists(), "the in-flight hook did not run to completion"
 
     grim.run("install", "--global", "--trust-hooks")
-    assert _asides(launcher) == [], "the aside copy should be reaped once its process has exited"
+    assert _asides(launcher) == [], (
+        "the aside copy should be reaped once its process has exited"
+    )
     assert sorted(p.name for p in launcher.parent.glob("*.exe")) == ["grim-hook.exe"]
 
 
@@ -159,7 +188,9 @@ def _hold_open(path: Path, seconds: float) -> threading.Thread:
     return thread
 
 
-def test_a_sharing_violation_shorter_than_the_retries_still_replaces(grim: GrimRunner, armed) -> None:
+def test_a_sharing_violation_shorter_than_the_retries_still_replaces(
+    grim: GrimRunner, armed
+) -> None:
     launcher, _, _ = armed
     embedded = launcher.read_bytes()
     launcher.write_bytes(embedded + b"\0")
@@ -184,9 +215,13 @@ def test_a_sharing_violation_that_outlasts_the_retries_refuses_and_keeps_the_old
     hold = _hold_open(launcher, 8)
     refused = grim.run("install", "--global", "--trust-hooks")
     assert "hooks not armed for claude" in refused.stderr, refused.stderr
-    assert launcher.read_bytes() == stale, "a refused replace must leave the old launcher alone"
+    assert launcher.read_bytes() == stale, (
+        "a refused replace must leave the old launcher alone"
+    )
     hold.join()
 
     grim.run("install", "--global", "--trust-hooks")
     assert launcher.read_bytes() == embedded
-    assert "grim-hook" in (grim.home / ".claude" / "settings.json").read_text(encoding="utf-8")
+    assert "grim-hook" in (grim.home / ".claude" / "settings.json").read_text(
+        encoding="utf-8"
+    )

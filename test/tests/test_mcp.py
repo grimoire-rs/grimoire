@@ -8,6 +8,7 @@ that a read tool's payload matches the equivalent `grim ... --format json`
 output. The server ends the session on stdin EOF, so the driver holds stdin
 open until every request in the batch is answered.
 """
+
 from __future__ import annotations
 
 import json
@@ -31,7 +32,9 @@ from src.stdio_drivers import initialize as _initialize
 def test_mcp_initialize_and_lists_read_tools(
     grim_at: Callable[[Path], GrimRunner], project_dir: Path
 ) -> None:
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     responses = _drive(
@@ -55,7 +58,9 @@ def test_mcp_initialize_and_lists_read_tools(
 def test_mcp_search_tool_matches_cli_json(
     grim_at: Callable[[Path], GrimRunner], project_dir: Path
 ) -> None:
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     responses = _drive(
@@ -98,7 +103,9 @@ def test_mcp_status_tool_returns_payload(
     Both the MCP server and the CLI route through ``command::status::run``,
     so they are one source of truth.
     """
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     responses = _drive(
@@ -154,7 +161,9 @@ def test_mcp_describe_tool_matches_cli_json(
         tag="latest",
         annotations={"com.grimoire.replaced-by": "ghcr.io/acme/skills/mcp-desc-2"},
     )
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     ref = f"{registry}/{repo}:latest"
 
@@ -178,7 +187,9 @@ def test_mcp_describe_tool_matches_cli_json(
     assert call["isError"] is False, f"grim_describe must not error: {call!r}"
     mcp_payload = json.loads(call["content"][0]["text"])
     cli_payload = runner.json("describe", ref)
-    assert mcp_payload == cli_payload, "MCP grim_describe must equal CLI describe --format json"
+    assert mcp_payload == cli_payload, (
+        "MCP grim_describe must equal CLI describe --format json"
+    )
     assert mcp_payload["replaced_by"] == "ghcr.io/acme/skills/mcp-desc-2"
 
     # A gzip layer: MCP and CLI agree on `compression: "gzip"`.
@@ -224,11 +235,21 @@ def test_mcp_fetch_description_and_digest_only_match_cli(
     make_artifact(
         repo,
         "skill",
-        {"mcp-desc-fetch/SKILL.md": "---\nname: mcp-desc-fetch\ndescription: d\n---\n# d\n"},
+        {
+            "mcp-desc-fetch/SKILL.md": "---\nname: mcp-desc-fetch\ndescription: d\n---\n# d\n"
+        },
         tag="latest",
     )
-    make_description(repo, {"README.md": b"# Repo\n", "assets/logo.png": bytes([0x89, 0x50, 0x4E, 0x47, 0x00, 0xFF])})
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    make_description(
+        repo,
+        {
+            "README.md": b"# Repo\n",
+            "assets/logo.png": bytes([0x89, 0x50, 0x4E, 0x47, 0x00, 0xFF]),
+        },
+    )
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     ref = f"{registry}/{repo}:latest"
 
@@ -242,20 +263,28 @@ def test_mcp_fetch_description_and_digest_only_match_cli(
                 "jsonrpc": "2.0",
                 "id": 2,
                 "method": "tools/call",
-                "params": {"name": "grim_fetch", "arguments": {"ref": ref, "description": True}},
+                "params": {
+                    "name": "grim_fetch",
+                    "arguments": {"ref": ref, "description": True},
+                },
             },
             {
                 "jsonrpc": "2.0",
                 "id": 3,
                 "method": "tools/call",
-                "params": {"name": "grim_fetch", "arguments": {"ref": ref, "digest_only": True}},
+                "params": {
+                    "name": "grim_fetch",
+                    "arguments": {"ref": ref, "digest_only": True},
+                },
             },
         ],
         offline=False,
     )
 
     desc_call = responses[2]["result"]
-    assert desc_call["isError"] is False, f"grim_fetch --description must not error: {desc_call!r}"
+    assert desc_call["isError"] is False, (
+        f"grim_fetch --description must not error: {desc_call!r}"
+    )
     desc_payload = json.loads(desc_call["content"][0]["text"])
     assert desc_payload["kind"] == "desc"
     assert desc_payload == runner.json("fetch", ref, "--description"), (
@@ -263,7 +292,9 @@ def test_mcp_fetch_description_and_digest_only_match_cli(
     )
 
     probe_call = responses[3]["result"]
-    assert probe_call["isError"] is False, f"grim_fetch --digest-only must not error: {probe_call!r}"
+    assert probe_call["isError"] is False, (
+        f"grim_fetch --digest-only must not error: {probe_call!r}"
+    )
     probe_payload = json.loads(probe_call["content"][0]["text"])
     assert set(probe_payload) == {"ref", "digest"}
     assert probe_payload == runner.json("fetch", ref, "--digest-only"), (
@@ -282,7 +313,9 @@ def test_mcp_allow_writes_gates_grim_render(
     and enforcement cannot drift). When the tool surface changes again,
     update these sets deliberately.
     """
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     list_request = [
@@ -299,8 +332,12 @@ def test_mcp_allow_writes_gates_grim_render(
         f"read-only surface must be exactly {sorted(read_only)}, got {sorted(read_only_names)}"
     )
 
-    allow_writes_responses = _drive(runner, project_dir, list_request, allow_writes=True)
-    allow_writes_names = {t["name"] for t in allow_writes_responses[2]["result"]["tools"]}
+    allow_writes_responses = _drive(
+        runner, project_dir, list_request, allow_writes=True
+    )
+    allow_writes_names = {
+        t["name"] for t in allow_writes_responses[2]["result"]["tools"]
+    }
     assert allow_writes_names == read_only | {"grim_render"}, (
         f"--allow-writes must add exactly grim_render, got {sorted(allow_writes_names)}"
     )
@@ -316,7 +353,11 @@ def test_mcp_allow_writes_gates_grim_render(
             "method": "tools/call",
             "params": {
                 "name": "grim_render",
-                "arguments": {"ref": "skills/x", "vendor": "claude", "dest_dir": str(project_dir / "out")},
+                "arguments": {
+                    "ref": "skills/x",
+                    "vendor": "claude",
+                    "dest_dir": str(project_dir / "out"),
+                },
             },
         },
     ]
@@ -325,7 +366,9 @@ def test_mcp_allow_writes_gates_grim_render(
     assert "error" in msg or msg["result"].get("isError") is True, (
         f"grim_render without --allow-writes must be rejected, got: {msg!r}"
     )
-    assert not (project_dir / "out").exists(), "the gated call must not touch the filesystem"
+    assert not (project_dir / "out").exists(), (
+        "the gated call must not touch the filesystem"
+    )
 
 
 def test_mcp_search_ignores_agent_supplied_registry(
@@ -339,7 +382,9 @@ def test_mcp_search_ignores_agent_supplied_registry(
     to redirect the browse: the extra argument is harmlessly ignored, so the
     result is identical to a call without it.
     """
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     def _search(arguments: dict) -> dict:
@@ -381,7 +426,9 @@ def test_mcp_status_default_call_leaves_checked_false(
     off, so an existing harness that never sends it keeps behaving exactly
     as before.
     """
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     responses = _drive(
@@ -434,13 +481,15 @@ def test_mcp_status_check_true_forwards_to_command_status_run(
         },
     )
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "reg"\n'
         f'oci = "{REGISTRY_HOST}/{unique_repo}"\n'
-        f'default = true\n'
+        f"default = true\n"
         f"\n"
         f"[skills]\n"
-        f'old-skill = "{REGISTRY_HOST}/{repo}:stable"\n', encoding="utf-8", newline="\n"
+        f'old-skill = "{REGISTRY_HOST}/{repo}:stable"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
@@ -499,7 +548,9 @@ def _call_status(runner: GrimRunner, cwd: Path, arguments: dict) -> list:
     call = responses[2]["result"]
     assert call["isError"] is False, f"grim_status must not error, got: {call!r}"
     payload = json.loads(call["content"][0]["text"])["items"]
-    assert isinstance(payload, list), f"grim_status payload must be a JSON array, got {payload!r}"
+    assert isinstance(payload, list), (
+        f"grim_status payload must be a JSON array, got {payload!r}"
+    )
     return payload
 
 
@@ -513,11 +564,17 @@ def test_mcp_status_config_param_redirects_scope(
     CLI's ``grim status --config B/grimoire.toml`` output — B's declared
     skill, not A's empty set.
     """
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     other = tmp_path / "other-project"
     other.mkdir()
     other_cfg = other / "grimoire.toml"
-    other_cfg.write_text(f'[skills]\nredirected = "{REGISTRY_HOST}/grim-test/redirected:latest"\n', encoding="utf-8", newline="\n")
+    other_cfg.write_text(
+        f'[skills]\nredirected = "{REGISTRY_HOST}/grim-test/redirected:latest"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = grim_at(project_dir)
 
     payload = _call_status(runner, project_dir, {"config": str(other_cfg)})
@@ -528,7 +585,9 @@ def test_mcp_status_config_param_redirects_scope(
         f"  MCP: {payload!r}\n  CLI: {cli_payload!r}"
     )
     names = {row.get("name") for row in payload}
-    assert "redirected" in names, f"expected project B's declared skill, got: {payload!r}"
+    assert "redirected" in names, (
+        f"expected project B's declared skill, got: {payload!r}"
+    )
 
 
 def test_mcp_status_workspace_param_walks_up(
@@ -540,12 +599,16 @@ def test_mcp_status_workspace_param_walks_up(
     find B's config at the ancestor — while the server's own cwd (project A)
     declares nothing.
     """
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     other = tmp_path / "other-project"
     nested = other / "src" / "deep"
     nested.mkdir(parents=True)
     (other / "grimoire.toml").write_text(
-        f'[skills]\nwalked-up = "{REGISTRY_HOST}/grim-test/walked-up:latest"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nwalked-up = "{REGISTRY_HOST}/grim-test/walked-up:latest"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -561,9 +624,13 @@ def test_mcp_status_global_param_selects_global_scope(
     grim_at: Callable[[Path], GrimRunner], project_dir: Path, grim_home: Path
 ) -> None:
     """``{"global": true}`` selects the global scope, matching the CLI's ``--global``."""
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     (grim_home / "grimoire.toml").write_text(
-        f'[skills]\nglobal-skill = "{REGISTRY_HOST}/grim-test/global-skill:latest"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nglobal-skill = "{REGISTRY_HOST}/grim-test/global-skill:latest"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -587,7 +654,9 @@ def test_mcp_launch_scope_flags_removed(
     flags must fail parse so stale harness configs surface loudly instead of
     silently pinning a scope that no longer exists.
     """
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     for flag in (["--global"], ["--config", str(project_dir / "grimoire.toml")]):
@@ -606,24 +675,24 @@ def _two_registry_config(project_dir: Path, ns1: str, ns2: str) -> None:
     two distinct namespace prefixes declared as two ``[[registries]]`` entries.
     """
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "reg1"\n'
         f'oci = "{REGISTRY_HOST}/{ns1}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"default = true\n"
+        f"\n"
+        f"[[registries]]\n"
         f'alias = "reg2"\n'
         f'oci = "{REGISTRY_HOST}/{ns2}"\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n', encoding="utf-8", newline="\n"
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
-def _call_search(
-    runner: GrimRunner, project_dir: Path, arguments: dict
-) -> dict:
+def _call_search(runner: GrimRunner, project_dir: Path, arguments: dict) -> dict:
     """Drive a live (non-offline) ``grim_search`` tool call, return its result.
 
     Asserts that the MCP server emitted a response for the ``tools/call``
@@ -680,7 +749,9 @@ def test_mcp_search_browses_all_declared_registries(
     make_artifact(
         f"{ns1}/mcp-skill-ns1",
         "skill",
-        {"mcp-skill-ns1/SKILL.md": "---\nname: mcp-skill-ns1\ndescription: from ns1\n---\n# S1\n"},
+        {
+            "mcp-skill-ns1/SKILL.md": "---\nname: mcp-skill-ns1\ndescription: from ns1\n---\n# S1\n"
+        },
         tag="latest",
         annotations={"org.opencontainers.image.description": "Skill from namespace 1"},
     )
@@ -700,7 +771,9 @@ def test_mcp_search_browses_all_declared_registries(
         f"multi-registry grim_search must not error, got: {call!r}"
     )
     rows = json.loads(call["content"][0]["text"])["items"]
-    assert isinstance(rows, list), f"grim_search payload must be a JSON array, got {rows!r}"
+    assert isinstance(rows, list), (
+        f"grim_search payload must be a JSON array, got {rows!r}"
+    )
 
     repos = [r.get("repo", "") for r in rows]
     assert any("mcp-skill-ns1" in repo for repo in repos), (
@@ -725,25 +798,29 @@ def test_mcp_search_partial_registry_failure_degrades(
     ns_good = f"grim-test/{uuid.uuid4().hex[:12]}"
 
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "good"\n'
         f'oci = "{REGISTRY_HOST}/{ns_good}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"default = true\n"
+        f"\n"
+        f"[[registries]]\n"
         f'alias = "bad"\n'
         f'oci = "localhost:9999/grim-test/unreachable"\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n', encoding="utf-8", newline="\n"
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
     make_artifact(
         f"{ns_good}/mcp-reachable",
         "skill",
-        {"mcp-reachable/SKILL.md": "---\nname: mcp-reachable\ndescription: works\n---\n# OK\n"},
+        {
+            "mcp-reachable/SKILL.md": "---\nname: mcp-reachable\ndescription: works\n---\n# OK\n"
+        },
         tag="latest",
     )
 
@@ -752,7 +829,9 @@ def test_mcp_search_partial_registry_failure_degrades(
         f"grim_search must not error when one registry is unreachable, got: {call!r}"
     )
     rows = json.loads(call["content"][0]["text"])["items"]
-    assert isinstance(rows, list), f"grim_search payload must be a JSON array, got {rows!r}"
+    assert isinstance(rows, list), (
+        f"grim_search payload must be a JSON array, got {rows!r}"
+    )
 
     repos = [r.get("repo", "") for r in rows]
     assert any("mcp-reachable" in repo for repo in repos), (
@@ -777,10 +856,14 @@ def test_mcp_search_limit_matches_cli_json(
     runner = grim_at(project_dir)
 
     call = _call_search(runner, project_dir, {"refresh": True, "limit": 1})
-    assert call["isError"] is False, f"grim_search with a limit must not error, got: {call!r}"
+    assert call["isError"] is False, (
+        f"grim_search with a limit must not error, got: {call!r}"
+    )
     mcp_payload = json.loads(call["content"][0]["text"])
 
-    assert len(mcp_payload["items"]) == 1, f"limit must cap items; got {mcp_payload['items']}"
+    assert len(mcp_payload["items"]) == 1, (
+        f"limit must cap items; got {mcp_payload['items']}"
+    )
     assert mcp_payload["total"] == 3
     assert mcp_payload["truncated"] is True
     assert mcp_payload == runner.json("search", "--refresh", "--limit", "1")
@@ -803,7 +886,9 @@ def test_mcp_search_offset_matches_cli_json(
     runner = grim_at(project_dir)
 
     call = _call_search(runner, project_dir, {"refresh": True, "offset": 2, "limit": 2})
-    assert call["isError"] is False, f"grim_search with an offset must not error, got: {call!r}"
+    assert call["isError"] is False, (
+        f"grim_search with an offset must not error, got: {call!r}"
+    )
     mcp_payload = json.loads(call["content"][0]["text"])
 
     assert [r["repo"] for r in mcp_payload["items"]] == [
@@ -812,7 +897,9 @@ def test_mcp_search_offset_matches_cli_json(
     ]
     assert mcp_payload["total"] == 5
     assert mcp_payload["truncated"] is True
-    assert mcp_payload == runner.json("search", "--refresh", "--offset", "2", "--limit", "2")
+    assert mcp_payload == runner.json(
+        "search", "--refresh", "--offset", "2", "--limit", "2"
+    )
 
     past = _call_search(runner, project_dir, {"refresh": True, "offset": 99})
     assert past["isError"] is False
@@ -849,7 +936,9 @@ def test_mcp_search_rejects_a_negative_or_non_integer_offset(
         )
         reply = responses[2]
         failed = "error" in reply or reply.get("result", {}).get("isError") is True
-        assert failed, f"offset {bad!r} must be an invalid-params failure, got: {reply!r}"
+        assert failed, (
+            f"offset {bad!r} must be an invalid-params failure, got: {reply!r}"
+        )
 
 
 def test_grim_search_pages_an_oci_scope_like_the_cli(
@@ -859,7 +948,9 @@ def test_grim_search_pages_an_oci_scope_like_the_cli(
     index) return the CLI's pages byte for byte."""
     ns = paged_namespace(150)
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\nalias = "reg"\noci = "{REGISTRY_HOST}/{ns}"\n\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        f'[[registries]]\nalias = "reg"\noci = "{REGISTRY_HOST}/{ns}"\n\n[skills]\n\n[rules]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -889,7 +980,9 @@ def test_mcp_search_kind_argument_filters(
     make_artifact(
         f"{ns1}/mcp-kind-agent",
         "agent",
-        {"mcp-kind-agent.md": "---\nname: mcp-kind-agent\ndescription: An agent.\nmodel: sonnet\n---\n# A\n"},
+        {
+            "mcp-kind-agent.md": "---\nname: mcp-kind-agent\ndescription: An agent.\nmodel: sonnet\n---\n# A\n"
+        },
         tag="latest",
     )
     make_artifact(
@@ -903,7 +996,9 @@ def test_mcp_search_kind_argument_filters(
     runner = grim_at(project_dir)
 
     call = _call_search(runner, project_dir, {"kind": ["agent"], "refresh": True})
-    assert call["isError"] is False, f"kind-filtered grim_search must not error, got: {call!r}"
+    assert call["isError"] is False, (
+        f"kind-filtered grim_search must not error, got: {call!r}"
+    )
     rows = json.loads(call["content"][0]["text"])["items"]
     assert rows, "the agent must be returned"
     assert all(r["kind"] == "agent" for r in rows), rows
@@ -912,7 +1007,9 @@ def test_mcp_search_kind_argument_filters(
 def test_mcp_initialize_declares_the_tools_capability(
     grim_at: Callable[[Path], GrimRunner], project_dir: Path
 ) -> None:
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     responses = _drive(runner, project_dir, [_initialize(1)])

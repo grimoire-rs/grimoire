@@ -310,7 +310,9 @@ def test_release_content_change_with_compression_flip_is_tag_exists(
     runner = grim_at(project_dir)
 
     existing = runner.json("release", str(skill), ref)["manifest_digest"]
-    (skill / "scripts/run.sh").write_text("echo CHANGED\n", encoding="utf-8", newline="\n")
+    (skill / "scripts/run.sh").write_text(
+        "echo CHANGED\n", encoding="utf-8", newline="\n"
+    )
     result = runner.run(
         "release", str(skill), ref, "--compression", "gzip", check=False
     )
@@ -517,7 +519,9 @@ def test_release_skip_existing_gzip_on_gzip_does_not_move_the_tag(
     assert skipped["tags"] == []
     assert skipped["manifest_digest"] == existing
     assert tag_digest(repo_path, "1.0.0") == existing
-    assert _only_layer(repo_path, "1.0.0")["mediaType"] == GRIMOIRE_GZIP_LAYER_MEDIA_TYPE
+    assert (
+        _only_layer(repo_path, "1.0.0")["mediaType"] == GRIMOIRE_GZIP_LAYER_MEDIA_TYPE
+    )
 
 
 def test_release_compression_zstd_is_usage_error(
@@ -610,7 +614,11 @@ def _publish_tree(
         )
         tables += ["[mcp.demo-mcp]", "[bundles.demo-bundle]"]
     manifest = project_dir / "publish.toml"
-    manifest.write_text("\n".join(head) + "\n\n" + "\n\n".join(tables) + "\n", encoding="utf-8", newline="\n")
+    manifest.write_text(
+        "\n".join(head) + "\n\n" + "\n\n".join(tables) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     return manifest
 
 
@@ -834,7 +842,9 @@ def test_fetch_digest_only_shape_unchanged_for_gzip(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
     published = make_gzip_artifact(f"{unique_repo}/gz-demo", "skill", SKILL_FILES)
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     probe = grim_at(project_dir).json("fetch", published.fq, "--digest-only")
     assert set(probe) == {"ref", "digest"}, (
         f"no compression key on the digest probe: {probe}"
@@ -865,7 +875,9 @@ def test_fetch_zstd_layer_is_unsupported_media_type(
 def _assert_installed(project_dir: Path) -> None:
     root = project_dir / ".claude/skills/gz-demo"
     for rel, body in SKILL_FILES.items():
-        assert (root / rel.removeprefix("gz-demo/")).read_text(encoding="utf-8") == body, rel
+        assert (root / rel.removeprefix("gz-demo/")).read_text(
+            encoding="utf-8"
+        ) == body, rel
 
 
 @pytest.mark.parametrize(
@@ -951,7 +963,9 @@ def test_update_across_compression_installs_new_content(
         rows = runner.json("update", "--client", "claude")["items"]
         assert [r["action"] for r in rows] == ["updated"], rows
         assert installed.read_text(encoding="utf-8") == f"echo v{minor}\n"
-        assert report["manifest_digest"] in (project_dir / "grimoire.lock").read_text(encoding="utf-8")
+        assert report["manifest_digest"] in (project_dir / "grimoire.lock").read_text(
+            encoding="utf-8"
+        )
         assert runner.json("status")["items"][0]["state"] == "installed"
         previous = report["manifest_digest"]
 

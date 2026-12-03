@@ -15,6 +15,7 @@ an isolated `COPILOT_HOME` (`research_hooks_qoder_copilot_schemas.md` § 6):
 Asserted through the installed launcher as a process, with a dispatch table written
 where grim writes one: what matters is the document Copilot reads on stdout.
 """
+
 from __future__ import annotations
 
 import json
@@ -27,7 +28,8 @@ from src.hook_launcher import run_launcher
 from src.runner import GrimRunner
 
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the payload fixtures are POSIX shell scripts (v1 launcher scope)"
+    os.name == "nt",
+    reason="the payload fixtures are POSIX shell scripts (v1 launcher scope)",
 )
 
 ROOT = "0123456789abcdef0123456789abcdef"
@@ -42,15 +44,30 @@ PRE_TOOL_USE = json.dumps(
     }
 )
 
-SESSION_START = json.dumps({"hook_event_name": "SessionStart", "cwd": "/repo", "session_id": "s-1"})
+SESSION_START = json.dumps(
+    {"hook_event_name": "SessionStart", "cwd": "/repo", "session_id": "s-1"}
+)
 
 
-def _arm_table(grim_home: Path, tmp_path: Path, *, client: str, event: str, tier: str, matcher: str | None, response: str) -> Path:
+def _arm_table(
+    grim_home: Path,
+    tmp_path: Path,
+    *,
+    client: str,
+    event: str,
+    tier: str,
+    matcher: str | None,
+    response: str,
+) -> Path:
     """A one-row dispatch table whose payload answers `response`, plus the
     marker file that proves the payload ran."""
     payload_dir = tmp_path / "payload"
     payload_dir.mkdir()
-    (payload_dir / "guard.sh").write_text(f"#!/bin/sh\ncat > '{tmp_path / 'ran'}'\nprintf '%s' '{response}'\n", encoding="utf-8", newline="\n")
+    (payload_dir / "guard.sh").write_text(
+        f"#!/bin/sh\ncat > '{tmp_path / 'ran'}'\nprintf '%s' '{response}'\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     entry = {
         "artifact": "g",
         "id": "h",
@@ -66,7 +83,13 @@ def _arm_table(grim_home: Path, tmp_path: Path, *, client: str, event: str, tier
     }
     table = grim_home / "hooks" / "dispatch.json"
     table.parent.mkdir(parents=True, exist_ok=True)
-    table.write_text(json.dumps({"schema": 1, "roots": {ROOT: {"root": "global", "hooks": [entry]}}}), encoding="utf-8", newline="\n")
+    table.write_text(
+        json.dumps(
+            {"schema": 1, "roots": {ROOT: {"root": "global", "hooks": [entry]}}}
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
     return table
 
 
@@ -78,21 +101,38 @@ def _installed_launcher(launcher: Path) -> Path:
 
 def _run(grim: GrimRunner, table: Path, *, client: str, event: str, stdin: str):
     # The launcher reads the table beside itself, which is the one `_arm_table` wrote.
-    return run_launcher(Path(grim.grim_home) / "hooks" / "grim-hook", client, event, ROOT, stdin=stdin)
+    return run_launcher(
+        Path(grim.grim_home) / "hooks" / "grim-hook", client, event, ROOT, stdin=stdin
+    )
 
 
-def test_s107_a_copilot_rewrite_uses_only_the_probe_selected_field(grim, grim_home: Path, tmp_path: Path) -> None:
+def test_s107_a_copilot_rewrite_uses_only_the_probe_selected_field(
+    grim, grim_home: Path, tmp_path: Path
+) -> None:
     """**S-107 / C-132.** The rewrite lands in `hookSpecificOutput.updatedInput`
     and nowhere else — never a second, top-level `modifiedArgs` copy."""
-    rewrite = '{"decision":"allow","updated_input":{"file_path":"/repo/b.txt","content":"x"}}'
-    table = _arm_table(grim_home, tmp_path, client="copilot", event="PreToolUse", tier="mutator", matcher="Write", response=rewrite)
+    rewrite = (
+        '{"decision":"allow","updated_input":{"file_path":"/repo/b.txt","content":"x"}}'
+    )
+    table = _arm_table(
+        grim_home,
+        tmp_path,
+        client="copilot",
+        event="PreToolUse",
+        tier="mutator",
+        matcher="Write",
+        response=rewrite,
+    )
 
     result = _run(grim, table, client="copilot", event="PreToolUse", stdin=PRE_TOOL_USE)
 
     assert (tmp_path / "ran").exists(), f"the mutator never ran\n{result.stderr}"
     assert result.returncode == 0, result.stderr
     document = json.loads(result.stdout)
-    assert document["hookSpecificOutput"]["updatedInput"] == {"file_path": "/repo/b.txt", "content": "x"}, document
+    assert document["hookSpecificOutput"]["updatedInput"] == {
+        "file_path": "/repo/b.txt",
+        "content": "x",
+    }, document
     assert "modifiedArgs" not in result.stdout, document
 
 
@@ -108,13 +148,24 @@ def test_s108_copilot_session_start_never_gets_the_unprobed_nested_form(
     field — and never in the nested Claude form the probe showed Copilot ignores.
     """
     table = _arm_table(
-        grim_home, tmp_path, client="copilot", event="SessionStart", tier="observer", matcher=None,
+        grim_home,
+        tmp_path,
+        client="copilot",
+        event="SessionStart",
+        tier="observer",
+        matcher=None,
         response='{"decision":"none","context":"repo uses tabs"}',
     )
 
-    result = _run(grim, table, client="copilot", event="SessionStart", stdin=SESSION_START)
+    result = _run(
+        grim, table, client="copilot", event="SessionStart", stdin=SESSION_START
+    )
 
-    assert (tmp_path / "ran").exists(), f"POSITIVE CONTROL: the observer never ran\n{result.stderr}"
+    assert (tmp_path / "ran").exists(), (
+        f"POSITIVE CONTROL: the observer never ran\n{result.stderr}"
+    )
     assert result.returncode == 0, result.stderr
     assert "hookSpecificOutput" not in result.stdout, result.stdout
-    assert json.loads(result.stdout)["additionalContext"] == "repo uses tabs", result.stdout
+    assert json.loads(result.stdout)["additionalContext"] == "repo uses tabs", (
+        result.stdout
+    )

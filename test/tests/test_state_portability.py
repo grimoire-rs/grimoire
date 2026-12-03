@@ -26,6 +26,7 @@ Six test scenarios:
                    is unchanged; a second install does not overwrite a
                    hand-edited ``.grimoire/.gitignore``.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -83,7 +84,9 @@ def _install_rule(grim_at, project_dir: Path, art) -> GrimRunner:
     return runner
 
 
-def _install_multifile_rule(grim_at, project_dir: Path, art, name: str = "my-rule") -> GrimRunner:
+def _install_multifile_rule(
+    grim_at, project_dir: Path, art, name: str = "my-rule"
+) -> GrimRunner:
     runner = grim_at(project_dir)
     write_config(project_dir, rules={name: art.fq})
     runner.run("lock", check=False)
@@ -279,9 +282,7 @@ def test_corrupt_relative_traversal_exits_65_on_mutating_command(
 
     # Locate and corrupt the state file.
     state_path = project_dir / ".grimoire" / "state.json"
-    assert state_path.is_file(), (
-        f"state.json must exist after install at {state_path}"
-    )
+    assert state_path.is_file(), f"state.json must exist after install at {state_path}"
 
     raw = json.loads(state_path.read_text(encoding="utf-8"))
     # Find the first output and corrupt its relative with a traversal sequence.
@@ -438,8 +439,7 @@ def test_first_install_creates_grimoire_gitignore(
 
     gitignore_path = project_dir / ".grimoire" / ".gitignore"
     assert gitignore_path.is_file(), (
-        f".grimoire/.gitignore must be created on first install at "
-        f"{gitignore_path}"
+        f".grimoire/.gitignore must be created on first install at {gitignore_path}"
     )
     contents = gitignore_path.read_text(encoding="utf-8")
     assert contents.strip() == "*", (
@@ -529,9 +529,7 @@ def test_corrupt_relative_traversal_exits_65_on_uninstall(
     runner = _install_rule(grim_at, project_dir, art)
 
     state_path = project_dir / ".grimoire" / "state.json"
-    assert state_path.is_file(), (
-        f"state.json must exist after install at {state_path}"
-    )
+    assert state_path.is_file(), f"state.json must exist after install at {state_path}"
 
     raw = json.loads(state_path.read_text(encoding="utf-8"))
 
@@ -553,7 +551,9 @@ def test_corrupt_relative_traversal_exits_65_on_uninstall(
 
     # grim uninstall must exit 65 (DataError / TraversalAttempt) when the
     # stored relative contains a path-traversal sequence.
-    result = runner.run("--format", "json", "uninstall", "rule", "rust-style", check=False)
+    result = runner.run(
+        "--format", "json", "uninstall", "rule", "rust-style", check=False
+    )
     assert result.returncode == 65, (
         f"corrupt relative with ../ must cause grim uninstall to exit 65 "
         f"(DataError / TraversalAttempt), got {result.returncode}; "
@@ -566,7 +566,9 @@ def test_corrupt_relative_traversal_exits_65_on_uninstall(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="os.symlink to dirs requires elevation on Windows")
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="os.symlink to dirs requires elevation on Windows"
+)
 def test_status_resolves_through_symlinked_workspace(
     grim_at,
     project_dir: Path,
@@ -600,8 +602,10 @@ def test_status_resolves_through_symlinked_workspace(
     # Run grim status using --config pointing into the symlinked workspace.
     symlinked_config = symlink_path / "grimoire.toml"
     result = runner.run(
-        "--format", "json",
-        "--config", str(symlinked_config),
+        "--format",
+        "json",
+        "--config",
+        str(symlinked_config),
         "status",
         check=False,
     )
@@ -677,10 +681,12 @@ def test_no_collision_reaps_legacy_sha_file_on_install(
 
     # Seed a minimal V1 state file at the legacy path.  The content is a
     # placeholder record (the real install will overwrite via migrate+save).
-    v1_placeholder = json.dumps({
-        "version": 1,
-        "records": [],
-    })
+    v1_placeholder = json.dumps(
+        {
+            "version": 1,
+            "records": [],
+        }
+    )
     legacy_file.write_text(v1_placeholder, encoding="utf-8", newline="\n")
     assert legacy_file.is_file(), "legacy sha file must exist before install"
 

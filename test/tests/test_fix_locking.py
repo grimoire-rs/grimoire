@@ -13,6 +13,7 @@ the advisory lock from the test itself: grim locks a ``<file>.lock``
 sidecar with ``flock(2)`` (via fs4), the same lock space Python's
 ``fcntl.flock`` uses, so the assertion is deterministic instead of timed.
 """
+
 from __future__ import annotations
 
 import os
@@ -120,7 +121,7 @@ def test_parallel_first_run_global_adds_never_lose_a_declaration(
     assert 0 in codes, f"at least one add must succeed; got {codes}"
     for name, code in zip(names, codes, strict=True):
         if code == 0:
-            assert f'{name} = ' in declared, (
+            assert f"{name} = " in declared, (
                 f"'{name}' exited 0 but its declaration is missing — a concurrent "
                 f"writer overwrote it:\n{declared}"
             )
@@ -212,22 +213,40 @@ def test_symlinked_global_config_is_written_through_and_the_link_survives(
     dotfiles = tmp_path / "dotfiles"
     toml_link = _stow(grim_home, dotfiles, "grimoire.toml", "[skills]\n")
 
-    result = runner.run("add", "--global", str(_skill(tmp_path, "alpha")), "--no-install", check=False)
-    assert result.returncode == 0, f"add through a symlinked config must succeed: {result.stderr}"
+    result = runner.run(
+        "add", "--global", str(_skill(tmp_path, "alpha")), "--no-install", check=False
+    )
+    assert result.returncode == 0, (
+        f"add through a symlinked config must succeed: {result.stderr}"
+    )
     assert toml_link.is_symlink(), "the add must write through the link, not replace it"
-    assert "alpha = " in (dotfiles / "grimoire.toml").read_text(encoding="utf-8"), "the dotfiles copy must carry the declaration"
+    assert "alpha = " in (dotfiles / "grimoire.toml").read_text(encoding="utf-8"), (
+        "the dotfiles copy must carry the declaration"
+    )
 
     result = runner.run("install", "--global", check=False)
-    assert result.returncode == 0, f"install --global through a symlinked config must succeed: {result.stderr}"
+    assert result.returncode == 0, (
+        f"install --global through a symlinked config must succeed: {result.stderr}"
+    )
 
     # Now the lock is stowed too — the next relock must write through it.
     lock_link = _stow(grim_home, dotfiles, "grimoire.lock")
-    result = runner.run("add", "--global", str(_skill(tmp_path, "omega")), "--no-install", check=False)
-    assert result.returncode == 0, f"add through a symlinked lock must succeed: {result.stderr}"
-    assert toml_link.is_symlink() and lock_link.is_symlink(), "both links must survive the relock"
+    result = runner.run(
+        "add", "--global", str(_skill(tmp_path, "omega")), "--no-install", check=False
+    )
+    assert result.returncode == 0, (
+        f"add through a symlinked lock must succeed: {result.stderr}"
+    )
+    assert toml_link.is_symlink() and lock_link.is_symlink(), (
+        "both links must survive the relock"
+    )
     assert "omega = " in (dotfiles / "grimoire.toml").read_text(encoding="utf-8")
-    assert "omega" in (dotfiles / "grimoire.lock").read_text(encoding="utf-8"), "the dotfiles lock copy must carry the new pin"
-    assert not (grim_home / "grimoire.toml.lock").exists(), "no sidecar may linger beside the link"
+    assert "omega" in (dotfiles / "grimoire.lock").read_text(encoding="utf-8"), (
+        "the dotfiles lock copy must carry the new pin"
+    )
+    assert not (grim_home / "grimoire.toml.lock").exists(), (
+        "no sidecar may linger beside the link"
+    )
 
 
 @unix_only
@@ -248,10 +267,18 @@ def test_symlinked_config_contends_on_the_real_files_flock(
     _stow(grim_home, dotfiles, "grimoire.toml", "[skills]\n")
 
     with held_flock(dotfiles / "grimoire.toml.lock"):
-        result = runner.run("add", "--global", str(_skill(tmp_path, "alpha")), "--no-install", check=False)
+        result = runner.run(
+            "add",
+            "--global",
+            str(_skill(tmp_path, "alpha")),
+            "--no-install",
+            check=False,
+        )
 
     assert result.returncode == 75, (
         f"a mutation through the link must contend on the real file's flock (75), got {result.returncode}; {result.stderr}"
     )
-    assert not (grim_home / "grimoire.toml.lock").exists(), "the sidecar must not be placed beside the link"
+    assert not (grim_home / "grimoire.toml.lock").exists(), (
+        "the sidecar must not be placed beside the link"
+    )
     assert "alpha = " not in (dotfiles / "grimoire.toml").read_text(encoding="utf-8")

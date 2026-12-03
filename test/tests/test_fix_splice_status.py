@@ -26,6 +26,7 @@ user-owned config file, and grim reporting what it did:
   splice read past the mark, ``status`` still could not and called the entry
   ``missing``.
 """
+
 from __future__ import annotations
 
 import json
@@ -59,7 +60,9 @@ Body.
 """
 
 
-def _release_mcp(runner: GrimRunner, src_dir: Path, registry: str, unique_repo: str) -> str:
+def _release_mcp(
+    runner: GrimRunner, src_dir: Path, registry: str, unique_repo: str
+) -> str:
     """Publish the shared `grim-mcp` descriptor and return its reference."""
     descriptor = src_dir / "mcp" / "grim-mcp.toml"
     descriptor.parent.mkdir(parents=True, exist_ok=True)
@@ -86,13 +89,11 @@ def test_codex_config_toml_hand_authored_container_header_survives_install_and_u
     """
     runner = grim_at(project_dir)
     ref = _release_mcp(runner, project_dir / "src", registry, unique_repo)
-    (project_dir / ".codex").mkdir()  # detect Codex alongside the fixture's Claude marker
+    (
+        project_dir / ".codex"
+    ).mkdir()  # detect Codex alongside the fixture's Claude marker
     user_toml = (
-        "# --- My MCP servers ---\n"
-        "[mcp_servers]\n"
-        "\n"
-        '[mcp_servers.mine]\n'
-        'command = "x"\n'
+        '# --- My MCP servers ---\n[mcp_servers]\n\n[mcp_servers.mine]\ncommand = "x"\n'
     )
     cfg = project_dir / ".codex" / "config.toml"
     cfg.write_text(user_toml, encoding="utf-8", newline="\n")
@@ -103,15 +104,21 @@ def test_codex_config_toml_hand_authored_container_header_survives_install_and_u
     assert rows[0]["status"] == "installed", rows
 
     text = cfg.read_text(encoding="utf-8")
-    assert "# --- My MCP servers ---" in text, f"the comment on the user's header must survive: {text}"
-    assert "\n[mcp_servers]\n" in text, f"the user's bare container header must survive: {text}"
+    assert "# --- My MCP servers ---" in text, (
+        f"the comment on the user's header must survive: {text}"
+    )
+    assert "\n[mcp_servers]\n" in text, (
+        f"the user's bare container header must survive: {text}"
+    )
     doc = tomllib.loads(text)
     assert doc["mcp_servers"]["mine"]["command"] == "x", "foreign entry untouched"
     assert doc["mcp_servers"]["grim-mcp"]["command"] == "grim"
 
     out = runner.json("uninstall", "mcp", "grim-mcp")
     assert out["status"] in ("uninstalled", "removed"), out
-    assert cfg.read_text(encoding="utf-8") == user_toml, "uninstall must restore the original bytes exactly"
+    assert cfg.read_text(encoding="utf-8") == user_toml, (
+        "uninstall must restore the original bytes exactly"
+    )
 
 
 def test_codex_config_toml_repeat_install_leaves_status_not_modified(
@@ -122,16 +129,24 @@ def test_codex_config_toml_repeat_install_leaves_status_not_modified(
     `modified`."""
     runner = grim_at(project_dir)
     ref = _release_mcp(runner, project_dir / "src", registry, unique_repo)
-    (project_dir / ".codex").mkdir()  # detect Codex alongside the fixture's Claude marker
+    (
+        project_dir / ".codex"
+    ).mkdir()  # detect Codex alongside the fixture's Claude marker
     cfg = project_dir / ".codex" / "config.toml"
-    cfg.write_text("# keep me\n[mcp_servers]\n\n[mcp_servers.mine]\ncommand = \"x\"\n", encoding="utf-8", newline="\n")
+    cfg.write_text(
+        '# keep me\n[mcp_servers]\n\n[mcp_servers.mine]\ncommand = "x"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     write_config(project_dir)
     runner.json("add", ref)
 
     first = cfg.read_text(encoding="utf-8")
     second_rows = runner.json("install")["items"]
     assert second_rows[0]["status"] == "unchanged", second_rows
-    assert cfg.read_text(encoding="utf-8") == first, "a repeat install must be byte-stable"
+    assert cfg.read_text(encoding="utf-8") == first, (
+        "a repeat install must be byte-stable"
+    )
 
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
     assert row["state"] == "installed", row
@@ -140,9 +155,13 @@ def test_codex_config_toml_repeat_install_leaves_status_not_modified(
 # ── (b) OpenCode instructions splice: comments + key order survive ─────────
 
 
-def _opencode_project(project_dir: Path, registry: str, unique_repo: str, runner: GrimRunner) -> str:
+def _opencode_project(
+    project_dir: Path, registry: str, unique_repo: str, runner: GrimRunner
+) -> str:
     """Publish a rule and point a project at it with OpenCode detected."""
-    rule = make_artifact(f"{unique_repo}/rules/style", "rule", {"style.md": RULE_BODY}, tag="1.0.0")
+    rule = make_artifact(
+        f"{unique_repo}/rules/style", "rule", {"style.md": RULE_BODY}, tag="1.0.0"
+    )
     (project_dir / ".opencode").mkdir(exist_ok=True)
     write_config(project_dir, rules={"style": rule.fq})
     runner.json("lock")
@@ -183,14 +202,20 @@ def test_opencode_jsonc_comments_and_key_order_survive_rule_install_and_uninstal
 
     added = cfg.read_text(encoding="utf-8")
     assert "// which model to use" in added, f"JSONC comment must survive: {added}"
-    assert added.index('"zulu"') < added.index('"alpha"'), f"authored key order must survive: {added}"
+    assert added.index('"zulu"') < added.index('"alpha"'), (
+        f"authored key order must survive: {added}"
+    )
     assert '"model":   "anthropic/claude"' in added, f"formatting must survive: {added}"
-    assert '"CONTRIBUTING.md"' in added, "the user's own instructions entry must survive"
+    assert '"CONTRIBUTING.md"' in added, (
+        "the user's own instructions entry must survive"
+    )
     assert ".opencode/rules/*.md" in added, "the managed glob must be registered"
 
     out = runner.json("uninstall", "rule", "style")
     assert out["status"] in ("uninstalled", "removed"), out
-    assert cfg.read_text(encoding="utf-8") == original, "uninstall must restore the original bytes exactly"
+    assert cfg.read_text(encoding="utf-8") == original, (
+        "uninstall must restore the original bytes exactly"
+    )
 
 
 def test_opencode_repeat_rule_install_is_byte_stable_and_not_modified(
@@ -208,7 +233,9 @@ def test_opencode_repeat_rule_install_is_byte_stable_and_not_modified(
     assert json.loads(first)["instructions"] == [".opencode/rules/*.md"]
 
     runner.json("install", "--client", "opencode")
-    assert cfg.read_text(encoding="utf-8") == first, "a repeat install must not rewrite the vendor config"
+    assert cfg.read_text(encoding="utf-8") == first, (
+        "a repeat install must not rewrite the vendor config"
+    )
 
     row = next(r for r in runner.json("status")["items"] if r["name"] == "style")
     assert row["state"] == "installed", row
@@ -244,25 +271,35 @@ def test_global_opencode_mcp_installs_and_uninstalls_under_opencode_config_dir(
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text('{"model": "anthropic/claude"}\n', encoding="utf-8", newline="\n")
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "opencode")["items"]
     assert rows[0]["status"] == "installed", rows
-    assert rows[0]["target"] is not None, "the recorded target must resolve, not be skipped as unanchorable"
+    assert rows[0]["target"] is not None, (
+        "the recorded target must resolve, not be skipped as unanchorable"
+    )
 
     doc = json.loads(cfg.read_text(encoding="utf-8"))
     # OpenCode's stdio shape is a `command` array, not a bare string.
     assert doc["mcp"]["grim-mcp"]["command"] == ["grim", "mcp"], doc
     assert doc["model"] == "anthropic/claude", "foreign keys preserved"
 
-    row = next(r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp")
+    row = next(
+        r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp"
+    )
     assert row["state"] == "installed", row
 
     out = runner.json("uninstall", "--global", "mcp", "grim-mcp")
     assert out["status"] in ("uninstalled", "removed"), out
     doc = json.loads(cfg.read_text(encoding="utf-8"))
-    assert "grim-mcp" not in doc.get("mcp", {}), f"uninstall must remove the live entry, not orphan it: {doc}"
-    assert doc["model"] == "anthropic/claude", "the config file itself must survive uninstall"
+    assert "grim-mcp" not in doc.get("mcp", {}), (
+        f"uninstall must remove the live entry, not orphan it: {doc}"
+    )
+    assert doc["model"] == "anthropic/claude", (
+        "the config file itself must survive uninstall"
+    )
 
 
 def test_global_opencode_mcp_follows_opencode_config_file_override(
@@ -279,7 +316,9 @@ def test_global_opencode_mcp_follows_opencode_config_file_override(
     cfg.write_text('{"model": "anthropic/claude"}\n', encoding="utf-8", newline="\n")
     runner.env["OPENCODE_CONFIG"] = str(cfg)
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "opencode")["items"]
     assert rows[0]["status"] == "installed", rows
@@ -291,7 +330,9 @@ def test_global_opencode_mcp_follows_opencode_config_file_override(
 
     runner.json("uninstall", "--global", "mcp", "grim-mcp")
     doc = json.loads(cfg.read_text(encoding="utf-8"))
-    assert "grim-mcp" not in doc.get("mcp", {}), f"uninstall must remove the live entry: {doc}"
+    assert "grim-mcp" not in doc.get("mcp", {}), (
+        f"uninstall must remove the live entry: {doc}"
+    )
 
 
 def test_global_opencode_mcp_edits_an_existing_jsonc_instead_of_a_json_sibling(
@@ -310,9 +351,15 @@ def test_global_opencode_mcp_edits_an_existing_jsonc_instead_of_a_json_sibling(
     cfg_dir = Path(runner.env["XDG_CONFIG_HOME"]) / "opencode"
     cfg_dir.mkdir(parents=True, exist_ok=True)
     cfg = cfg_dir / "opencode.jsonc"
-    cfg.write_text('{\n  // which model to use\n  "model": "anthropic/claude"\n}\n', encoding="utf-8", newline="\n")
+    cfg.write_text(
+        '{\n  // which model to use\n  "model": "anthropic/claude"\n}\n',
+        encoding="utf-8",
+        newline="\n",
+    )
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "opencode")["items"]
     assert rows[0]["status"] == "installed", rows
@@ -320,15 +367,21 @@ def test_global_opencode_mcp_edits_an_existing_jsonc_instead_of_a_json_sibling(
     added = cfg.read_text(encoding="utf-8")
     assert '"grim-mcp"' in added, f"the entry must land in the .jsonc: {added}"
     assert "// which model to use" in added, f"JSONC comment must survive: {added}"
-    assert not (cfg_dir / "opencode.json").exists(), "no competing .json sibling may be created"
+    assert not (cfg_dir / "opencode.json").exists(), (
+        "no competing .json sibling may be created"
+    )
 
-    row = next(r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp")
+    row = next(
+        r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp"
+    )
     assert row["state"] == "installed", row
 
     runner.json("uninstall", "--global", "mcp", "grim-mcp")
     removed = cfg.read_text(encoding="utf-8")
     assert "grim-mcp" not in removed, f"uninstall must remove the live entry: {removed}"
-    assert "// which model to use" in removed, "the user's config must survive uninstall"
+    assert "// which model to use" in removed, (
+        "the user's config must survive uninstall"
+    )
 
 
 def test_global_opencode_mcp_installs_into_cr_only_jsonc(
@@ -349,7 +402,9 @@ def test_global_opencode_mcp_installs_into_cr_only_jsonc(
     cfg = cfg_dir / "opencode.jsonc"
     cfg.write_bytes(b'{\r  // which model to use\r  "model": "anthropic/claude"\r}\r')
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "opencode")["items"]
     assert rows[0]["status"] == "installed", rows
@@ -360,12 +415,18 @@ def test_global_opencode_mcp_installs_into_cr_only_jsonc(
     # The shared helper strips a comment to the next line feed, which a
     # CR-only file never has; strip to either line ending here.
     doc = json.loads(re.sub(r"//[^\r\n]*", "", added.decode("utf-8")))
-    assert doc["mcp"]["grim-mcp"]["command"] == ["grim", "mcp"], f"the file must still parse: {added}"
+    assert doc["mcp"]["grim-mcp"]["command"] == ["grim", "mcp"], (
+        f"the file must still parse: {added}"
+    )
 
     runner.json("uninstall", "--global", "mcp", "grim-mcp")
     removed = cfg.read_bytes()
-    assert b"grim-mcp" not in removed, f"uninstall must remove the live entry: {removed}"
-    assert b"// which model to use" in removed, "the user's config must survive uninstall"
+    assert b"grim-mcp" not in removed, (
+        f"uninstall must remove the live entry: {removed}"
+    )
+    assert b"// which model to use" in removed, (
+        "the user's config must survive uninstall"
+    )
 
 
 # ── (c2) OpenCode JSONC: a comment ending in a comma survives uninstall ────
@@ -390,7 +451,10 @@ def _loads_jsonc(text: str) -> dict:
                 "    {comment}\n"
                 '    "grim-mcp": {entry} }}\n}}\n'
             ),
-            {"model": "anthropic/claude", "mcp": {"keep": {"type": "local", "command": ["keep"]}}},
+            {
+                "model": "anthropic/claude",
+                "mcp": {"keep": {"type": "local", "command": ["keep"]}},
+            },
         ),
         # The only member takes its container, the only root member.
         (
@@ -401,7 +465,13 @@ def _loads_jsonc(text: str) -> dict:
     ids=["last-member", "only-member"],
 )
 def test_global_opencode_mcp_uninstall_keeps_a_comment_ending_in_a_comma(
-    grim_binary, grim_home: Path, registry: str, unique_repo: str, tmp_path: Path, layout: str, rest: dict
+    grim_binary,
+    grim_home: Path,
+    registry: str,
+    unique_repo: str,
+    tmp_path: Path,
+    layout: str,
+    rest: dict,
 ) -> None:
     """A line comment above the entry may end in ``,``. That comma is part of
     the comment, not the separator: uninstall must leave every byte of the
@@ -414,15 +484,23 @@ def test_global_opencode_mcp_uninstall_keeps_a_comment_ending_in_a_comma(
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text('{"model": "anthropic/claude"}\n', encoding="utf-8", newline="\n")
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "opencode")["items"]
     assert rows[0]["status"] == "installed", rows
 
     # The user reflows the file around grim's entry; its value is unchanged.
     entry = json.dumps(json.loads(cfg.read_text(encoding="utf-8"))["mcp"]["grim-mcp"])
-    cfg.write_text(layout.format(comment=COMMA_COMMENT, entry=entry), encoding="utf-8", newline="\n")
-    row = next(r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp")
+    cfg.write_text(
+        layout.format(comment=COMMA_COMMENT, entry=entry),
+        encoding="utf-8",
+        newline="\n",
+    )
+    row = next(
+        r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp"
+    )
     assert row["state"] == "installed", row
 
     runner.json("uninstall", "--global", "mcp", "grim-mcp")
@@ -438,11 +516,20 @@ def test_global_opencode_mcp_uninstall_keeps_a_comment_ending_in_a_comma(
     ("name", "body"),
     [
         ("opencode.json", '{"model": "anthropic/claude"}\n'),
-        ("opencode.jsonc", '{\n  // which model to use\n  "model": "anthropic/claude"\n}\n'),
+        (
+            "opencode.jsonc",
+            '{\n  // which model to use\n  "model": "anthropic/claude"\n}\n',
+        ),
     ],
 )
 def test_global_opencode_mcp_reads_past_a_byte_order_mark(
-    grim_binary, grim_home: Path, registry: str, unique_repo: str, tmp_path: Path, name: str, body: str
+    grim_binary,
+    grim_home: Path,
+    registry: str,
+    unique_repo: str,
+    tmp_path: Path,
+    name: str,
+    body: str,
 ) -> None:
     """Some editors write a byte-order mark first. Install, ``status``, a
     repeat install and uninstall all read past it, and it stays first."""
@@ -454,21 +541,29 @@ def test_global_opencode_mcp_reads_past_a_byte_order_mark(
     cfg.parent.mkdir(parents=True, exist_ok=True)
     cfg.write_text("\ufeff" + body, encoding="utf-8", newline="\n")
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "opencode")["items"]
     assert rows[0]["status"] == "installed", rows
     added = cfg.read_text(encoding="utf-8")
     assert added.startswith("\ufeff") and added.count("\ufeff") == 1, repr(added)
 
-    row = next(r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp")
+    row = next(
+        r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp"
+    )
     assert row["state"] == "installed", row
     again = runner.json("install", "--global", "--client", "opencode")["items"]
     assert again[0]["status"] == "unchanged", again
-    assert cfg.read_text(encoding="utf-8") == added, "a repeat install must leave the file alone"
+    assert cfg.read_text(encoding="utf-8") == added, (
+        "a repeat install must leave the file alone"
+    )
 
     runner.json("uninstall", "--global", "mcp", "grim-mcp")
-    assert cfg.read_text(encoding="utf-8") == "\ufeff" + body, "uninstall must restore the original bytes"
+    assert cfg.read_text(encoding="utf-8") == "\ufeff" + body, (
+        "uninstall must restore the original bytes"
+    )
 
 
 # ── (d) status: a client that declines the kind is not `clients_missing` ───
@@ -487,7 +582,9 @@ def test_clients_missing_skips_a_client_that_declines_the_kind(
     `clients_missing == []` failed permanently on a correct install.
     """
     runner = grim_at(project_dir)
-    rule = make_artifact(f"{unique_repo}/rules/style", "rule", {"style.md": RULE_BODY}, tag="1.0.0")
+    rule = make_artifact(
+        f"{unique_repo}/rules/style", "rule", {"style.md": RULE_BODY}, tag="1.0.0"
+    )
     skill = make_artifact(
         f"{unique_repo}/skills/helper",
         "skill",
@@ -503,7 +600,9 @@ def test_clients_missing_skips_a_client_that_declines_the_kind(
         f'style = "{rule.fq}"\n'
         "\n"
         "[skills]\n"
-        f'helper = "{skill.fq}"\n', encoding="utf-8", newline="\n"
+        f'helper = "{skill.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner.json("lock")
     runner.json("install")
@@ -537,7 +636,11 @@ def test_clients_missing_still_reports_a_genuinely_uninstalled_client(
         tag="1.0.0",
     )
     cfg = project_dir / "grimoire.toml"
-    cfg.write_text(f"[options]\nclients = [\"claude\"]\n\n[skills]\nhelper = \"{skill.fq}\"\n", encoding="utf-8", newline="\n")
+    cfg.write_text(
+        f'[options]\nclients = ["claude"]\n\n[skills]\nhelper = "{skill.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     runner.json("lock")
     runner.json("install")
 
@@ -548,7 +651,9 @@ def test_clients_missing_still_reports_a_genuinely_uninstalled_client(
         'clients = ["claude", "cursor"]\n'
         "\n"
         "[skills]\n"
-        f'helper = "{skill.fq}"\n', encoding="utf-8", newline="\n"
+        f'helper = "{skill.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     row = next(r for r in runner.json("status")["items"] if r["name"] == "helper")
     assert row["clients_missing"] == ["cursor"], row
@@ -601,7 +706,9 @@ def test_status_reports_installed_and_modified_for_a_client_that_does_not_detect
     assert row["state"] == "modified", row
     refused = runner.run("install", "--client", "copilot", check=False)
     assert refused.returncode == 65, refused.stderr
-    assert installed.read_text(encoding="utf-8") == "hand edited\n", "a refused install must not overwrite the edit"
+    assert installed.read_text(encoding="utf-8") == "hand edited\n", (
+        "a refused install must not overwrite the edit"
+    )
 
 
 def test_status_reports_missing_once_the_installed_files_are_gone(
@@ -663,7 +770,9 @@ def test_status_surfaces_an_unreadable_install_state_instead_of_reporting_missin
     assert result.returncode != 0, (
         f"a corrupt state file must not be reported as an exit-0 all-missing project: {result.stdout}"
     )
-    assert "state.json" in result.stderr, f"the failure must name the file: {result.stderr}"
+    assert "state.json" in result.stderr, (
+        f"the failure must name the file: {result.stderr}"
+    )
 
     # `grim install` fails on the same file, so the two commands agree.
     install = runner.run("install", check=False)

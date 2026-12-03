@@ -30,7 +30,14 @@ from src.helpers import (
     settings_sandbox,
     write_config,
 )
-from src.registry import REGISTRY_HOST, PublishedArtifact, fetch_manifest, push_manifest, retag, tag_digest
+from src.registry import (
+    REGISTRY_HOST,
+    PublishedArtifact,
+    fetch_manifest,
+    push_manifest,
+    retag,
+    tag_digest,
+)
 from src.runner import GrimRunner
 
 TRUST = "--trust-workspace"
@@ -42,14 +49,24 @@ USER_RULE = "Bash(curl:*)"
 
 
 def _package(repo: str, name: str, tables: dict, tag: str = "1") -> PublishedArtifact:
-    return make_settings(f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables})
+    return make_settings(
+        f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables}
+    )
 
 
 def _workspace(
-    grim_at, workspace: Path, sandbox: Path, packages: dict[str, PublishedArtifact], **config: dict
+    grim_at,
+    workspace: Path,
+    sandbox: Path,
+    packages: dict[str, PublishedArtifact],
+    **config: dict,
 ) -> GrimRunner:
     """A Claude workspace locked with the flag off, whose flag then went on."""
-    write_config(workspace, settings={name: package.fq for name, package in packages.items()}, **config)
+    write_config(
+        workspace,
+        settings={name: package.fq for name, package in packages.items()},
+        **config,
+    )
     runner = grim_at(workspace)
     runner.env.update(settings_sandbox(sandbox, runner.home)[0])
     runner.run("lock")
@@ -57,7 +74,9 @@ def _workspace(
     return runner
 
 
-def _offline(runner: GrimRunner, *flags: str, check: bool = True) -> CompletedProcess[str]:
+def _offline(
+    runner: GrimRunner, *flags: str, check: bool = True
+) -> CompletedProcess[str]:
     return runner.run("--offline", "install", TRUST, *flags, format="json", check=check)
 
 
@@ -75,7 +94,9 @@ def _repin(workspace: Path, old: PublishedArtifact, new: PublishedArtifact) -> N
     lock = workspace / "grimoire.lock"
     text = lock.read_text(encoding="utf-8")
     assert old.digest in text
-    lock.write_text(text.replace(old.digest, new.digest), encoding="utf-8", newline="\n")
+    lock.write_text(
+        text.replace(old.digest, new.digest), encoding="utf-8", newline="\n"
+    )
 
 
 def _file(path: Path) -> dict:
@@ -93,12 +114,16 @@ def _skill(repo: str) -> PublishedArtifact:
 
 def _listed(rows: list[dict]) -> list[tuple[str, str, str | None, str]]:
     """A change list by key: a test names what moved, not the phase's walk."""
-    listed = [(row["package"], row["key"], row["element"], row["action"]) for row in rows]
+    listed = [
+        (row["package"], row["key"], row["element"], row["action"]) for row in rows
+    ]
     return sorted(listed, key=lambda row: (row[0], row[1], row[2] or ""))
 
 
 def _abandoned(rows: list[dict]) -> list[tuple[Path, str, str | None]]:
-    return sorted((Path(row["path"]).resolve(), row["pointer"], row["element"]) for row in rows)
+    return sorted(
+        (Path(row["path"]).resolve(), row["pointer"], row["element"]) for row in rows
+    )
 
 
 def _row(report: dict, name: str) -> dict:
@@ -118,7 +143,12 @@ def _store_files(runner: GrimRunner) -> list[Path]:
 def _records(runner: GrimRunner) -> dict[tuple[str, str, str, str | None], bool]:
     """Each recorded piece, `(package, client, pointer, element)`, and its `adopted`."""
     return {
-        (record["name"], output["client"], output["entry"], output.get("element")): output.get("adopted", False)
+        (
+            record["name"],
+            output["client"],
+            output["entry"],
+            output.get("element"),
+        ): output.get("adopted", False)
         for path in _store_files(runner)
         for record in json.loads(path.read_text(encoding="utf-8"))["records"]
         if record["kind"] == "settings"
@@ -126,14 +156,23 @@ def _records(runner: GrimRunner) -> dict[tuple[str, str, str, str | None], bool]
     }
 
 
-def _declare(home: Path, team: PublishedArtifact, clients: list[str], flag: bool = True) -> None:
+def _declare(
+    home: Path, team: PublishedArtifact, clients: list[str], flag: bool = True
+) -> None:
     write_config(
-        home, settings={"team": team.fq}, options={"clients": json.dumps(clients)}, experimental_settings=flag
+        home,
+        settings={"team": team.fq},
+        options={"clients": json.dumps(clients)},
+        experimental_settings=flag,
     )
 
 
 def _global(
-    grim: GrimRunner, home: Path, sandbox: Path, team: PublishedArtifact, clients: list[str]
+    grim: GrimRunner,
+    home: Path,
+    sandbox: Path,
+    team: PublishedArtifact,
+    clients: list[str],
 ) -> dict[str, Path]:
     """A global scope naming `clients` and locking `team`, with nothing installed yet."""
     _declare(home, team, clients)
@@ -156,7 +195,9 @@ def _relative_home(grim: GrimRunner, home: Path) -> None:
     grim.env["GRIM_HOME"] = home.name
 
 
-def test_offline_intact_is_a_no_op(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_offline_intact_is_a_no_op(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     runner.run("install", TRUST)
@@ -177,7 +218,9 @@ def test_offline_intact_is_a_no_op(grim_at, project_dir: Path, tmp_path: Path, u
     assert _file(target) == {"model": "opus"}
 
 
-def test_offline_orphan_removal_needs_no_layer(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_offline_orphan_removal_needs_no_layer(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     runner.run("install", TRUST)
@@ -196,7 +239,9 @@ def test_offline_orphan_removal_needs_no_layer(grim_at, project_dir: Path, tmp_p
     assert _file(target) == {}
 
 
-def test_offline_new_client_uncached_warns_and_exits_0(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_offline_new_client_uncached_warns_and_exits_0(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     tables = {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
     team = _package(unique_repo, "team", tables)
     write_config(grim_home, settings={"team": team.fq}, experimental_settings=True)
@@ -209,7 +254,16 @@ def test_offline_new_client_uncached_warns_and_exits_0(grim, grim_home: Path, tm
     assert not codex.exists()
     _forget_cache(grim)
 
-    result = grim.run("--global", "--offline", "install", "--client", "claude", "--client", "codex", format="json")
+    result = grim.run(
+        "--global",
+        "--offline",
+        "install",
+        "--client",
+        "claude",
+        "--client",
+        "codex",
+        format="json",
+    )
 
     assert result.returncode == 0
     assert _changes(result) == []
@@ -245,7 +299,9 @@ def test_offline_changed_plan_with_cached_layers_is_a_normal_run(
     second = _package(unique_repo, "team", {"claude": {"model": "opus"}}, tag="2")
     other = _package(unique_repo, "other", {"claude": {"language": "en"}})
     clash = _package(unique_repo, "other", {"claude": {"model": "sonnet"}}, tag="2")
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": first, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": first, "other": other}
+    )
     target = project_dir / LOCAL
 
     # Three online runs put all four layers in the cache, none of them refused.
@@ -273,15 +329,23 @@ def test_offline_changed_plan_with_cached_layers_is_a_normal_run(
 def test_offline_uncached_layer_exits_81_for_settings_only(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    skill = make_artifact(f"{unique_repo}/good", "skill", {"good/SKILL.md": SKILL_DOC}, tag="1")
+    skill = make_artifact(
+        f"{unique_repo}/good", "skill", {"good/SKILL.md": SKILL_DOC}, tag="1"
+    )
     first = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": first}, skills={"good": skill.fq})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": first}, skills={"good": skill.fq}
+    )
     runner.run("install", TRUST)
     target, installed = project_dir / LOCAL, project_dir / ".claude/skills/good"
     held = target.read_bytes()
 
     # A pin this machine never fetched, with the skill to reinstall from cache.
-    _repin(project_dir, first, _package(unique_repo, "team", {"claude": {"model": "opus"}}, tag="2"))
+    _repin(
+        project_dir,
+        first,
+        _package(unique_repo, "team", {"claude": {"model": "opus"}}, tag="2"),
+    )
     shutil.rmtree(installed)
 
     result = _offline(runner, check=False)
@@ -325,7 +389,9 @@ def test_orphan_removal_is_listed_on_update_with_no_consent(
 ) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     other = _package(unique_repo, "other", {"claude": {"language": "en"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}
+    )
     runner.run("install", TRUST)
     write_config(project_dir, settings={"other": other.fq}, experimental_settings=True)
     runner.run("lock")
@@ -364,7 +430,9 @@ def test_a_named_update_leaves_an_orphan_outside_its_closure(
     """A named update prunes at the previous lock's closure, settings values included."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     good = _skill(unique_repo)
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team}, skills={"good": good.fq})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team}, skills={"good": good.fq}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
     assert _file(target) == {"model": "sonnet"}
@@ -383,11 +451,15 @@ def test_a_named_update_leaves_an_orphan_outside_its_closure(
     assert _listed(report["settings_changes"]) == [("team", "/model", None, "removed")]
 
 
-def _team_beside_good(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> tuple[GrimRunner, Path]:
+def _team_beside_good(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> tuple[GrimRunner, Path]:
     """`team` setting Claude's model beside the skill `good`, both installed."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     good = _skill(unique_repo)
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team}, skills={"good": good.fq})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team}, skills={"good": good.fq}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
     assert _file(target) == {"model": "sonnet"}
@@ -452,7 +524,9 @@ def test_a_named_update_writes_its_closure_beside_an_unnamed_edit(
 ) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}}, tag="stable")
     other = _package(unique_repo, "other", {"claude": {"language": "en"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
     _put(target, {"model": "sonnet", "language": "de"})
@@ -462,7 +536,9 @@ def test_a_named_update_writes_its_closure_beside_an_unnamed_edit(
 
     assert result.returncode == 0, result.stderr
     assert _file(target) == {"model": "opus", "language": "de"}
-    assert _listed(json.loads(result.stdout)["settings_changes"]) == [("team", "/model", None, "changed")]
+    assert _listed(json.loads(result.stdout)["settings_changes"]) == [
+        ("team", "/model", None, "changed")
+    ]
 
 
 def test_a_named_update_refuses_an_edit_inside_its_closure(
@@ -486,7 +562,9 @@ def test_a_named_update_refuses_an_edit_inside_its_closure(
     report = runner.json("update", TRUST, "--force", "team")
 
     assert _file(target) == {"model": "haiku"}
-    assert _listed(report["settings_changes"]) == [("team", "/model", None, "overwritten")]
+    assert _listed(report["settings_changes"]) == [
+        ("team", "/model", None, "overwritten")
+    ]
 
 
 def test_a_named_update_refuses_a_conflict_outside_its_closure(
@@ -494,7 +572,9 @@ def test_a_named_update_refuses_a_conflict_outside_its_closure(
 ) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}}, tag="stable")
     other = _package(unique_repo, "other", {"claude": {"language": "en"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}
+    )
     runner.run("install", TRUST)
     target, lock = project_dir / LOCAL, project_dir / "grimoire.lock"
     held = lock.read_bytes()
@@ -512,9 +592,13 @@ def test_a_named_update_keeps_an_element_a_package_outside_it_holds(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
     shared = {"permissions": {"deny": [DENY]}}
-    team = _package(unique_repo, "team", {"claude": {**shared, "model": "sonnet"}}, tag="stable")
+    team = _package(
+        unique_repo, "team", {"claude": {**shared, "model": "sonnet"}}, tag="stable"
+    )
     other = _package(unique_repo, "other", {"claude": shared})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
     _package(unique_repo, "team", {"claude": {"model": "sonnet"}}, tag="stable")
@@ -534,7 +618,12 @@ def _team_dropping_model_beside_other(
     model and no record, then `team`'s tag moved to a version without the model.
 
     ``consent`` is run after the install and before `other` is declared."""
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}}, tag="stable")
+    team = _package(
+        unique_repo,
+        "team",
+        {"claude": {"model": "sonnet", "language": "en"}},
+        tag="stable",
+    )
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     runner.run("install", TRUST)
     if consent:
@@ -548,7 +637,9 @@ def _team_dropping_model_beside_other(
 def test_a_named_update_keeps_a_value_an_armed_package_outside_it_declares(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    runner, target = _team_dropping_model_beside_other(grim_at, project_dir, tmp_path, unique_repo)
+    runner, target = _team_dropping_model_beside_other(
+        grim_at, project_dir, tmp_path, unique_repo
+    )
 
     result = runner.run("update", TRUST, "team", format="json")
 
@@ -604,13 +695,22 @@ def _pack_dropping_team(
     good = _skill(unique_repo)
     members = [("settings", "team", team.fq), ("skill", "good", good.fq)]
     pack = make_bundle(f"{unique_repo}/pack", members, tag="1")
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {}, bundles={"pack": pack.fq}, skills=skills or {})
+    runner = _workspace(
+        grim_at,
+        project_dir,
+        tmp_path / "s",
+        {},
+        bundles={"pack": pack.fq},
+        skills=skills or {},
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
     assert _file(target) == {"model": "sonnet"}
     if beside_other:
         other = _package(unique_repo, "other", {"claude": {"model": "sonnet"}})
-        runner.run("add", "--kind", "settings", "--name", "other", other.fq, "--no-install")
+        runner.run(
+            "add", "--kind", "settings", "--name", "other", other.fq, "--no-install"
+        )
     retag(f"{unique_repo}/pack", "kept", pack.digest)
     make_bundle(f"{unique_repo}/pack", [("skill", "good", good.fq)], tag="1")
     return runner, target
@@ -623,7 +723,9 @@ def test_a_named_update_keeps_a_value_the_one_armed_package_outside_it_declares(
     while the one other armed package, outside the update, declares it. The
     value stays until `grim install` hands it over, with no window where the
     file lacks it."""
-    runner, target = _pack_dropping_team(grim_at, project_dir, tmp_path, unique_repo, beside_other=True)
+    runner, target = _pack_dropping_team(
+        grim_at, project_dir, tmp_path, unique_repo, beside_other=True
+    )
 
     result = runner.run("update", TRUST, "pack", format="json")
 
@@ -646,7 +748,9 @@ def test_the_kept_value_remedy_repeats_the_answer_that_armed_the_package_outside
     """No consent record and no terminal: only `--trust-workspace` armed `other`.
     The printed install has to carry that answer, or it applies nothing for
     `other` and removes the value the warning said stays."""
-    runner, target = _pack_dropping_team(grim_at, project_dir, tmp_path, unique_repo, beside_other=True)
+    runner, target = _pack_dropping_team(
+        grim_at, project_dir, tmp_path, unique_repo, beside_other=True
+    )
 
     result = runner.run("update", TRUST, "pack", format="json")
 
@@ -666,18 +770,34 @@ def test_the_kept_value_remedy_clears_a_value_changed_outside_grim_first(
     `u`. The warning names `--force` as the other route, with all it reaches.
     Found by review: it printed `--force` alone, which also removes the edited
     values of packages that left the lock."""
-    u = make_artifact(f"{unique_repo}/u", "skill", {"u/SKILL.md": "---\nname: u\ndescription: d\n---\n# U\n"}, tag="1")
+    u = make_artifact(
+        f"{unique_repo}/u",
+        "skill",
+        {"u/SKILL.md": "---\nname: u\ndescription: d\n---\n# U\n"},
+        tag="1",
+    )
     runner, target = _pack_dropping_team(
-        grim_at, project_dir, tmp_path, unique_repo, beside_other=True, skills={"u": u.fq}
+        grim_at,
+        project_dir,
+        tmp_path,
+        unique_repo,
+        beside_other=True,
+        skills={"u": u.fq},
     )
     skill = project_dir / ".claude" / "skills" / "u" / "SKILL.md"
-    skill.write_text(skill.read_text(encoding="utf-8") + "\nmy edit\n", encoding="utf-8", newline="\n")
+    skill.write_text(
+        skill.read_text(encoding="utf-8") + "\nmy edit\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     target.write_text(json.dumps({"model": "opus"}), encoding="utf-8", newline="\n")
 
     result = runner.run("update", TRUST, "pack", format="json")
 
     assert _file(target) == {"model": "opus"}
-    [warning] = [line for line in result.stderr.splitlines() if "to apply 'other'" in line]
+    [warning] = [
+        line for line in result.stderr.splitlines() if "to apply 'other'" in line
+    ]
     assert "delete or restore it to the value grim wrote, then run" in warning, warning
     assert "removes those of artifacts that left the lock" in warning, warning
     printed = _printed(result.stderr, "to apply 'other'")
@@ -688,7 +808,9 @@ def test_the_kept_value_remedy_clears_a_value_changed_outside_grim_first(
     assert "skill 'u'" in followed.stderr or "/u" in followed.stderr, followed.stderr
     assert _file(target) == {"model": "sonnet"}
     assert _records(runner) == {("other", "claude", "/model", None): False}
-    assert skill.read_text(encoding="utf-8").endswith("my edit\n"), "the printed step overwrote another edit"
+    assert skill.read_text(encoding="utf-8").endswith("my edit\n"), (
+        "the printed step overwrote another edit"
+    )
 
 
 @pytest.mark.parametrize("left", [False, True], ids=["in-lock", "left-the-lock"])
@@ -703,27 +825,44 @@ def test_the_kept_value_remedy_says_another_edited_value_holds_the_install_back(
     the user deleted was not replaced."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     good = _skill(unique_repo)
-    pack = make_bundle(f"{unique_repo}/pack", [("settings", "team", team.fq), ("skill", "good", good.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack",
+        [("settings", "team", team.fq), ("skill", "good", good.fq)],
+        tag="1",
+    )
     x = _package(unique_repo, "x", {"claude": {"language": "en"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"x": x}, bundles={"pack": pack.fq})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"x": x}, bundles={"pack": pack.fq}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
     assert _file(target) == {"model": "sonnet", "language": "en"}
     if left:
         config = project_dir / "grimoire.toml"
-        config.write_text(re.sub(r"(?m)^x\s*=.*\n", "", config.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+        config.write_text(
+            re.sub(r"(?m)^x\s*=.*\n", "", config.read_text(encoding="utf-8")),
+            encoding="utf-8",
+            newline="\n",
+        )
         runner.run("lock")
     other = _package(unique_repo, "other", {"claude": {"model": "haiku"}})
     runner.run("add", "--kind", "settings", "--name", "other", other.fq, "--no-install")
     retag(f"{unique_repo}/pack", "kept", pack.digest)
     make_bundle(f"{unique_repo}/pack", [("skill", "good", good.fq)], tag="1")
-    target.write_text(json.dumps({"model": "opus", "language": "fr"}), encoding="utf-8", newline="\n")
+    target.write_text(
+        json.dumps({"model": "opus", "language": "fr"}), encoding="utf-8", newline="\n"
+    )
 
     result = runner.run("update", TRUST, "pack", format="json")
 
-    [warning] = [line for line in result.stderr.splitlines() if "to apply 'other'" in line]
+    [warning] = [
+        line for line in result.stderr.splitlines() if "to apply 'other'" in line
+    ]
     assert "restore it to the value grim wrote" in warning, warning
-    assert "writes no settings while it refuses any other settings value at this scope" in warning, warning
+    assert (
+        "writes no settings while it refuses any other settings value at this scope"
+        in warning
+    ), warning
     printed = _printed(result.stderr, "to apply 'other'")
     target.write_text(json.dumps({"language": "fr"}), encoding="utf-8", newline="\n")
     held = runner.run(*printed, check=False)
@@ -731,7 +870,9 @@ def test_the_kept_value_remedy_says_another_edited_value_holds_the_install_back(
     assert _file(target) == {"language": "fr"}
     target.write_text(json.dumps({"language": "en"}), encoding="utf-8", newline="\n")
     runner.run(*printed)
-    assert _file(target) == ({"model": "haiku"} if left else {"model": "haiku", "language": "en"})
+    assert _file(target) == (
+        {"model": "haiku"} if left else {"model": "haiku", "language": "en"}
+    )
 
 
 def _drop_stored_layer(runner: GrimRunner, repo: str, tag: str) -> None:
@@ -749,7 +890,9 @@ def test_an_offline_named_update_keeps_a_value_an_unread_package_outside_it_may_
     """Offline, the one armed package outside the update has no stored layer, so
     nothing says whether it sets the value the dropped member held. The run
     stops with 81 and keeps the value, where it used to remove it at exit 0."""
-    runner, target = _pack_dropping_team(grim_at, project_dir, tmp_path, unique_repo, beside_other=True)
+    runner, target = _pack_dropping_team(
+        grim_at, project_dir, tmp_path, unique_repo, beside_other=True
+    )
     # Another project on the same home reads the moved tag, so the offline run follows it.
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
@@ -757,13 +900,20 @@ def test_an_offline_named_update_keeps_a_value_an_unread_package_outside_it_may_
     GrimRunner(runner.binary, Path(runner.grim_home), cwd=elsewhere).run("lock")
     _drop_stored_layer(runner, f"{unique_repo}/other", "1")
 
-    result = runner.run("--offline", "update", TRUST, "pack", format="json", check=False)
+    result = runner.run(
+        "--offline", "update", TRUST, "pack", format="json", check=False
+    )
 
     assert result.returncode == 81, result.stderr
     assert _file(target) == {"model": "sonnet"}
-    assert "settings package 'team' keeps /model: 'other' outside this update" in result.stderr, result.stderr
+    assert (
+        "settings package 'team' keeps /model: 'other' outside this update"
+        in result.stderr
+    ), result.stderr
     # One remedy for the kept record: uninstalling it would remove what `other` may set.
-    assert _printed(result.stderr, "once its layer can be") == ["install", TRUST], result.stderr
+    assert _printed(result.stderr, "once its layer can be") == ["install", TRUST], (
+        result.stderr
+    )
     assert "uninstall settings team" not in result.stderr, result.stderr
 
     # Positive control: online, the install reads the layer and hands the value over.
@@ -779,7 +929,9 @@ def test_a_named_update_keeps_a_value_a_package_outside_it_with_an_unreadable_la
     """Online, the registry serves `other`'s manifest but no reader accepts its
     layer. The run stops on that layer's own error and keeps the value, as the
     whole-lock run does, where it used to remove it at exit 0."""
-    runner, target = _pack_dropping_team(grim_at, project_dir, tmp_path, unique_repo, beside_other=True)
+    runner, target = _pack_dropping_team(
+        grim_at, project_dir, tmp_path, unique_repo, beside_other=True
+    )
     unreadable = push_manifest(
         f"{unique_repo}/other",
         "broken",
@@ -797,7 +949,10 @@ def test_a_named_update_keeps_a_value_a_package_outside_it_with_an_unreadable_la
     assert result.returncode == 65, result.stderr
     assert "other" in json.loads(result.stdout)["error"]["message"]
     assert _file(target) == {"model": "sonnet"}
-    assert "settings package 'team' keeps /model: 'other' outside this update" in result.stderr, result.stderr
+    assert (
+        "settings package 'team' keeps /model: 'other' outside this update"
+        in result.stderr
+    ), result.stderr
     assert "uninstall settings team" not in result.stderr, result.stderr
 
 
@@ -806,14 +961,18 @@ def test_a_named_force_removes_an_edited_value_its_bundle_dropped(
 ) -> None:
     """A named `--force` reaches the values the run prunes, as it reaches the
     files it prunes: an edited value of a dropped member goes on the first run."""
-    runner, target = _pack_dropping_team(grim_at, project_dir, tmp_path, unique_repo, beside_other=False)
+    runner, target = _pack_dropping_team(
+        grim_at, project_dir, tmp_path, unique_repo, beside_other=False
+    )
     _put(target, {"model": "opus"})
 
     result = runner.run("update", TRUST, "--force", "pack", format="json", check=False)
 
     assert result.returncode == 0, result.stderr
     assert _file(target) == {}
-    assert _listed(json.loads(result.stdout)["settings_changes"]) == [("team", "/model", None, "removed")]
+    assert _listed(json.loads(result.stdout)["settings_changes"]) == [
+        ("team", "/model", None, "removed")
+    ]
     assert _records(runner) == {}
 
 
@@ -822,7 +981,9 @@ def test_a_named_refusal_names_the_uninstall_that_clears_a_dropped_value(
 ) -> None:
     """The run saved the lock without the member, so a named rerun cannot reach
     the refused value; the warning names the command that can."""
-    runner, target = _pack_dropping_team(grim_at, project_dir, tmp_path, unique_repo, beside_other=False)
+    runner, target = _pack_dropping_team(
+        grim_at, project_dir, tmp_path, unique_repo, beside_other=False
+    )
     _put(target, {"model": "opus"})
 
     result = runner.run("update", TRUST, "pack", format="json", check=False)
@@ -869,7 +1030,9 @@ def test_a_projected_install_leaves_other_packages_alone(
     assert _file(target) == {"model": "sonnet", "language": "en"}
 
 
-def test_dev_refresh_never_plans_settings(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_dev_refresh_never_plans_settings(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A dev seat works from a one-entry lock, so a plan would read every package as an orphan."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
@@ -879,7 +1042,11 @@ def test_dev_refresh_never_plans_settings(grim_at, project_dir: Path, tmp_path: 
     recorded = _records(runner)
     source = project_dir / "dev-skill" / "SKILL.md"
     source.parent.mkdir()
-    source.write_text("---\nname: dev-skill\ndescription: d\n---\n# One\n", encoding="utf-8", newline="\n")
+    source.write_text(
+        "---\nname: dev-skill\ndescription: d\n---\n# One\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
     runner.run("install", "./dev-skill", "--client", "claude")
 
@@ -888,7 +1055,11 @@ def test_dev_refresh_never_plans_settings(grim_at, project_dir: Path, tmp_path: 
     assert target.read_bytes() == held
     assert _records(runner) == recorded
 
-    source.write_text("---\nname: dev-skill\ndescription: d\n---\n# Two\n", encoding="utf-8", newline="\n")
+    source.write_text(
+        "---\nname: dev-skill\ndescription: d\n---\n# Two\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     report = runner.json("update", "--client", "claude")
 
     assert "# Two" in rendered.read_text(encoding="utf-8")
@@ -897,8 +1068,12 @@ def test_dev_refresh_never_plans_settings(grim_at, project_dir: Path, tmp_path: 
     assert _records(runner) == recorded
 
 
-def test_adopted_value_survives_uninstall(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}})
+def test_adopted_value_survives_uninstall(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}}
+    )
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     target = project_dir / LOCAL
     _put(target, {"model": "sonnet"})
@@ -909,15 +1084,23 @@ def test_adopted_value_survives_uninstall(grim_at, project_dir: Path, tmp_path: 
 
     assert report["status"] == "uninstalled"
     # Positive control: the piece grim wrote left, in the same run.
-    assert _listed(report["settings_changes"]) == [("team", "/language", None, "removed")]
+    assert _listed(report["settings_changes"]) == [
+        ("team", "/language", None, "removed")
+    ]
     assert _file(target) == {"model": "sonnet"}
-    assert _abandoned(report["abandoned_entries"]) == [(target.resolve(), "/model", None)]
+    assert _abandoned(report["abandoned_entries"]) == [
+        (target.resolve(), "/model", None)
+    ]
     assert _records(runner) == {}
     assert "team" not in (project_dir / "grimoire.toml").read_text(encoding="utf-8")
 
 
-def test_force_leaves_an_intact_adopted_value(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}})
+def test_force_leaves_an_intact_adopted_value(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}}
+    )
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     target = project_dir / LOCAL
     _put(target, {"model": "sonnet"})
@@ -926,12 +1109,18 @@ def test_force_leaves_an_intact_adopted_value(grim_at, project_dir: Path, tmp_pa
     report = runner.json("uninstall", "settings", "team", "--force")
 
     # Positive control: the piece grim wrote left, in the same run.
-    assert _listed(report["settings_changes"]) == [("team", "/language", None, "removed")]
+    assert _listed(report["settings_changes"]) == [
+        ("team", "/language", None, "removed")
+    ]
     assert _file(target) == {"model": "sonnet"}
-    assert _abandoned(report["abandoned_entries"]) == [(target.resolve(), "/model", None)]
+    assert _abandoned(report["abandoned_entries"]) == [
+        (target.resolve(), "/model", None)
+    ]
 
 
-def test_forced_piece_is_removed_on_uninstall(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_forced_piece_is_removed_on_uninstall(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     target = project_dir / LOCAL
@@ -950,7 +1139,9 @@ def test_forced_piece_is_removed_on_uninstall(grim_at, project_dir: Path, tmp_pa
 def test_uninstall_drifted_refuses_and_force_removes(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    tables = {"claude": {"model": "sonnet", "language": "en", "spinnerTipsEnabled": True}}
+    tables = {
+        "claude": {"model": "sonnet", "language": "en", "spinnerTipsEnabled": True}
+    }
     team = _package(unique_repo, "team", tables)
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     runner.run("install", TRUST)
@@ -965,7 +1156,10 @@ def test_uninstall_drifted_refuses_and_force_removes(
     assert result.returncode == 65, result.stderr
     error = json.loads(result.stdout)["error"]
     assert (error["reason"], error["forceable"]) == ("modified", True)
-    assert sorted(piece["pointer"] for piece in error["pieces"]) == ["/language", "/model"]
+    assert sorted(piece["pointer"] for piece in error["pieces"]) == [
+        "/language",
+        "/model",
+    ]
     # All of it refuses together, the intact piece included.
     assert _file(target) == drifted
     assert _records(runner) == recorded
@@ -974,7 +1168,11 @@ def test_uninstall_drifted_refuses_and_force_removes(
     report = runner.json("uninstall", "settings", "team", "--force")
 
     assert _file(target) == {}
-    assert [row[1] for row in _listed(report["settings_changes"])] == ["/language", "/model", "/spinnerTipsEnabled"]
+    assert [row[1] for row in _listed(report["settings_changes"])] == [
+        "/language",
+        "/model",
+        "/spinnerTipsEnabled",
+    ]
     assert _records(runner) == {}
 
 
@@ -991,7 +1189,9 @@ def test_uninstall_refuses_a_drifted_adopted_piece(
     result = runner.run("uninstall", "settings", "team", format="json", check=False)
 
     assert result.returncode == 65, result.stderr
-    assert [piece["pointer"] for piece in json.loads(result.stdout)["error"]["pieces"]] == ["/model"]
+    assert [
+        piece["pointer"] for piece in json.loads(result.stdout)["error"]["pieces"]
+    ] == ["/model"]
     assert _file(target) == {"model": "opus"}
 
     report = runner.json("uninstall", "settings", "team", "--force")
@@ -1001,10 +1201,14 @@ def test_uninstall_refuses_a_drifted_adopted_piece(
     assert report["abandoned_entries"] == []
 
 
-def test_uninstall_works_with_the_flag_off(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_uninstall_works_with_the_flag_off(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     other = _package(unique_repo, "other", {"claude": {"language": "en"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
 
@@ -1020,8 +1224,15 @@ def test_uninstall_works_with_the_flag_off(grim_at, project_dir: Path, tmp_path:
     assert _listed(report["settings_changes"]) == [("team", "/model", None, "removed")]
 
 
-def test_uninstall_deep_pointer_and_element(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
-    tables = {"claude": {"permissions": {"deny": [DENY], "ask": [ASK]}, "sandbox": {"enabled": True}}}
+def test_uninstall_deep_pointer_and_element(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    tables = {
+        "claude": {
+            "permissions": {"deny": [DENY], "ask": [ASK]},
+            "sandbox": {"enabled": True},
+        }
+    }
     team = _package(unique_repo, "team", tables)
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
     target = project_dir / LOCAL
@@ -1042,11 +1253,15 @@ def test_uninstall_deep_pointer_and_element(grim_at, project_dir: Path, tmp_path
     ]
 
 
-def test_shared_element_survives_one_uninstall(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_shared_element_survives_one_uninstall(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     shared = {"language": "en", "permissions": {"deny": [DENY]}}
     alpha = _package(unique_repo, "alpha", {"claude": {**shared, "model": "sonnet"}})
     beta = _package(unique_repo, "beta", {"claude": shared})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"alpha": alpha, "beta": beta})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"alpha": alpha, "beta": beta}
+    )
     runner.run("install", TRUST)
     target = project_dir / LOCAL
 
@@ -1060,7 +1275,10 @@ def test_shared_element_survives_one_uninstall(grim_at, project_dir: Path, tmp_p
     # Positive control: the last declarer takes the shared pieces with it.
     report = runner.json("uninstall", "settings", "beta")
     assert _file(target) == {}
-    assert [row[1] for row in _listed(report["settings_changes"])] == ["/language", "/permissions/deny"]
+    assert [row[1] for row in _listed(report["settings_changes"])] == [
+        "/language",
+        "/permissions/deny",
+    ]
 
 
 def test_uninstall_of_an_unreadable_file_drops_the_record(
@@ -1075,7 +1293,9 @@ def test_uninstall_of_an_unreadable_file_drops_the_record(
     report = runner.json("uninstall", "settings", "team")
 
     assert target.read_text(encoding="utf-8") == "{ not json"
-    assert _abandoned(report["abandoned_entries"]) == [(target.resolve(), "/model", None)]
+    assert _abandoned(report["abandoned_entries"]) == [
+        (target.resolve(), "/model", None)
+    ]
     assert _records(runner) == {}
 
 
@@ -1107,14 +1327,21 @@ def test_global_uninstall_under_a_refused_home_keeps_the_record(
     assert _records(grim) == {}
 
 
-def test_client_added_later_gets_its_pieces(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
-    tables = {"claude": {"model": "sonnet"}, "codex": {"model": "gpt", "model_reasoning_effort": "high"}}
+def test_client_added_later_gets_its_pieces(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    tables = {
+        "claude": {"model": "sonnet"},
+        "codex": {"model": "gpt", "model_reasoning_effort": "high"},
+    }
     team = _package(unique_repo, "team", tables)
     roots = _global(grim, grim_home, tmp_path / "s", team, ["claude"])
     grim.run("--global", "install")
     codex = roots["codex"] / "config.toml"
     assert not codex.exists()
-    codex.write_text('model_reasoning_effort = "high"\n', encoding="utf-8", newline="\n")
+    codex.write_text(
+        'model_reasoning_effort = "high"\n', encoding="utf-8", newline="\n"
+    )
     _declare(grim_home, team, ["claude", "codex"])
 
     result = grim.run("--global", "install", format="json")
@@ -1126,7 +1353,9 @@ def test_client_added_later_gets_its_pieces(grim, grim_home: Path, tmp_path: Pat
     assert recorded[("team", "codex", "/model_reasoning_effort", None)] is True
 
 
-def test_dropped_client_keeps_user_elements(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_dropped_client_keeps_user_elements(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     tables = {
         "claude": {"model": "sonnet", "permissions": {"deny": [DENY]}},
         "codex": {"model": "gpt"},
@@ -1153,8 +1382,12 @@ def test_dropped_client_keeps_user_elements(grim, grim_home: Path, tmp_path: Pat
     assert {key[1] for key in _records(grim)} == {"codex"}
 
 
-def test_dropped_client_reports_its_adopted_value(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+def test_dropped_client_reports_its_adopted_value(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", team, ["claude", "codex"])
     codex = roots["codex"] / "config.toml"
     codex.write_text('model = "gpt"\n', encoding="utf-8", newline="\n")
@@ -1171,8 +1404,12 @@ def test_dropped_client_reports_its_adopted_value(grim, grim_home: Path, tmp_pat
     assert {key[1] for key in _records(grim)} == {"claude"}
 
 
-def test_dropped_client_refuses_a_drifted_piece(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+def test_dropped_client_refuses_a_drifted_piece(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", team, ["claude", "codex"])
     grim.run("--global", "install")
     claude = roots["claude"] / "settings.json"
@@ -1185,7 +1422,11 @@ def test_dropped_client_refuses_a_drifted_piece(grim, grim_home: Path, tmp_path:
     report = json.loads(result.stdout)
     assert [piece["pointer"] for piece in report["pieces"]] == ["/model"]
     row = _row(report, "team")
-    assert (row["reaped_clients"], row["kept_modified_clients"], row["refused"]) == ([], ["claude"], True)
+    assert (row["reaped_clients"], row["kept_modified_clients"], row["refused"]) == (
+        [],
+        ["claude"],
+        True,
+    )
     assert _file(claude) == {"model": "opus"}
 
     report = grim.json("--global", "update", "--force")
@@ -1194,8 +1435,12 @@ def test_dropped_client_refuses_a_drifted_piece(grim, grim_home: Path, tmp_path:
     assert _row(report, "team")["reaped_clients"] == ["claude"]
 
 
-def test_flag_off_client_shrink_touches_nothing(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+def test_flag_off_client_shrink_touches_nothing(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", team, ["claude", "codex"])
     grim.run("--global", "install")
     claude = roots["claude"] / "settings.json"
@@ -1214,8 +1459,12 @@ def test_flag_off_client_shrink_touches_nothing(grim, grim_home: Path, tmp_path:
     assert _file(claude) == {}
 
 
-def test_a_refused_home_reaps_no_client(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+def test_a_refused_home_reaps_no_client(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", team, ["claude", "codex"])
     grim.run("--global", "install")
     claude = roots["claude"] / "settings.json"
@@ -1234,7 +1483,9 @@ def test_a_refused_home_reaps_no_client(grim, grim_home: Path, tmp_path: Path, u
     assert _file(claude) == {}
 
 
-def test_a_relocated_root_leaves_the_old_value_named(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_a_relocated_root_leaves_the_old_value_named(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"cursor": {"approvalMode": "allowlist"}})
     roots = _global(grim, grim_home, tmp_path / "s", team, ["cursor"])
     value = {"approvalMode": "allowlist"}
@@ -1254,8 +1505,12 @@ def test_a_relocated_root_leaves_the_old_value_named(grim, grim_home: Path, tmp_
 
     assert _file(new) == value
     assert _file(old) == value
-    assert _listed(report["settings_changes"]) == [("team", "/approvalMode", None, "added")]
-    assert _abandoned(_row(report, "team")["abandoned_entries"]) == [(old.resolve(), "/approvalMode", None)]
+    assert _listed(report["settings_changes"]) == [
+        ("team", "/approvalMode", None, "added")
+    ]
+    assert _abandoned(_row(report, "team")["abandoned_entries"]) == [
+        (old.resolve(), "/approvalMode", None)
+    ]
     assert len(_records(grim)) == 1
 
     # Once named it is the user's: the next run has nothing left to say.
@@ -1267,11 +1522,18 @@ def test_a_relocated_root_leaves_the_old_value_named(grim, grim_home: Path, tmp_
 def test_a_narrowed_install_after_a_pin_roll_keeps_the_record_on_the_old_pin(
     grim, grim_home: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    first = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+    first = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", first, ["claude", "codex"])
     grim.run("--global", "install")
     claude, codex = roots["claude"] / "settings.json", roots["codex"] / "config.toml"
-    second = _package(unique_repo, "team", {"claude": {"model": "opus"}, "codex": {"model": "gpt-5"}}, tag="2")
+    second = _package(
+        unique_repo,
+        "team",
+        {"claude": {"model": "opus"}, "codex": {"model": "gpt-5"}},
+        tag="2",
+    )
     _repin(grim_home, first, second)
 
     result = grim.run("--global", "install", "--client", "claude", format="json")
@@ -1281,7 +1543,10 @@ def test_a_narrowed_install_after_a_pin_roll_keeps_the_record_on_the_old_pin(
     assert codex.read_text(encoding="utf-8") == 'model = "gpt"\n'
     # Codex still holds the old pin's value, so the row cannot read as current.
     assert _row(grim.json("--global", "status"), "team")["state"] == "outdated"
-    assert "settings package 'team': codex still holds the previous version's values" in result.stderr
+    assert (
+        "settings package 'team': codex still holds the previous version's values"
+        in result.stderr
+    )
     remedy = _printed(result.stderr, "to move them")
     assert remedy == ["--global", "install", "--client", "codex"]
 
@@ -1297,17 +1562,28 @@ def test_a_narrowed_install_after_a_pin_roll_keeps_the_record_on_the_old_pin(
 def test_a_narrowed_install_names_every_client_left_behind_in_one_step(
     grim, grim_home: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    tables = {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}, "copilot": {"model": "m1"}}
+    tables = {
+        "claude": {"model": "sonnet"},
+        "codex": {"model": "gpt"},
+        "copilot": {"model": "m1"},
+    }
     first = _package(unique_repo, "team", tables)
     _global(grim, grim_home, tmp_path / "s", first, ["claude", "codex", "copilot"])
     grim.run("--global", "install")
-    tables = {"claude": {"model": "opus"}, "codex": {"model": "gpt-5"}, "copilot": {"model": "m2"}}
+    tables = {
+        "claude": {"model": "opus"},
+        "codex": {"model": "gpt-5"},
+        "copilot": {"model": "m2"},
+    }
     second = _package(unique_repo, "team", tables, tag="2")
     _repin(grim_home, first, second)
 
     result = grim.run("--global", "install", "--client", "claude")
 
-    assert "settings package 'team': codex, copilot still hold the previous version's values" in result.stderr
+    assert (
+        "settings package 'team': codex, copilot still hold the previous version's values"
+        in result.stderr
+    )
     remedy = _printed(result.stderr, "to move them")
     assert remedy == ["--global", "install", "--client", "codex", "--client", "copilot"]
 
@@ -1315,17 +1591,26 @@ def test_a_narrowed_install_names_every_client_left_behind_in_one_step(
 def test_a_narrowed_install_moves_the_record_when_the_others_keep_their_values(
     grim, grim_home: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    first = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+    first = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", first, ["claude", "codex"])
     grim.run("--global", "install")
-    second = _package(unique_repo, "team", {"claude": {"model": "opus"}, "codex": {"model": "gpt"}}, tag="2")
+    second = _package(
+        unique_repo,
+        "team",
+        {"claude": {"model": "opus"}, "codex": {"model": "gpt"}},
+        tag="2",
+    )
     _repin(grim_home, first, second)
 
     result = grim.run("--global", "install", "--client", "claude")
 
     # Codex already holds what the new pin writes, so nothing is left to move.
     assert "still hold" not in result.stderr
-    assert (roots["codex"] / "config.toml").read_text(encoding="utf-8") == 'model = "gpt"\n'
+    assert (roots["codex"] / "config.toml").read_text(
+        encoding="utf-8"
+    ) == 'model = "gpt"\n'
     assert _row(grim.json("--global", "status"), "team")["state"] == "installed"
     assert grim.json("--global", "install")["settings_changes"] == []
 
@@ -1333,11 +1618,15 @@ def test_a_narrowed_install_moves_the_record_when_the_others_keep_their_values(
 def test_a_client_dropped_from_the_config_is_sent_to_update(
     grim, grim_home: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    first = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+    first = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", first, ["claude", "codex"])
     grim.run("--global", "install")
     # The same tag, so the update the warning names resolves to the same pin.
-    second = _package(unique_repo, "team", {"claude": {"model": "opus"}, "codex": {"model": "gpt-5"}})
+    second = _package(
+        unique_repo, "team", {"claude": {"model": "opus"}, "codex": {"model": "gpt-5"}}
+    )
     _declare(grim_home, first, ["claude"])
     _repin(grim_home, first, second)
 
@@ -1362,7 +1651,9 @@ def test_a_client_dropped_from_the_config_is_sent_to_update(
 def test_an_undetected_client_with_unchanged_values_does_not_hold_the_pin(
     grim, grim_home: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    first = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+    first = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     write_config(grim_home, settings={"team": first.fq}, experimental_settings=True)
     env, roots = settings_sandbox(tmp_path / "s", grim.home)
     grim.env.update(env)
@@ -1371,7 +1662,12 @@ def test_an_undetected_client_with_unchanged_values_does_not_hold_the_pin(
     assert (roots["codex"] / "config.toml").exists()
     # Autodetect: codex's root is gone, so this run no longer selects codex.
     shutil.rmtree(roots["codex"])
-    second = _package(unique_repo, "team", {"claude": {"model": "opus"}, "codex": {"model": "gpt"}}, tag="2")
+    second = _package(
+        unique_repo,
+        "team",
+        {"claude": {"model": "opus"}, "codex": {"model": "gpt"}},
+        tag="2",
+    )
     _repin(grim_home, first, second)
 
     result = grim.run("--global", "install")
@@ -1384,10 +1680,17 @@ def test_an_undetected_client_with_unchanged_values_does_not_hold_the_pin(
 def test_a_pin_roll_that_drops_a_client_moves_the_record(
     grim, grim_home: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    first = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+    first = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", first, ["claude", "codex"])
     grim.run("--global", "install")
-    second = _package(unique_repo, "team", {"claude": {"model": "opus"}, "codex": {"model": "gpt-5"}}, tag="2")
+    second = _package(
+        unique_repo,
+        "team",
+        {"claude": {"model": "opus"}, "codex": {"model": "gpt-5"}},
+        tag="2",
+    )
     _declare(grim_home, second, ["claude"])
 
     result = grim.run("--global", "update", format="json")
@@ -1402,12 +1705,16 @@ def test_a_pin_roll_that_drops_a_client_moves_the_record(
 def test_a_named_update_keeps_the_pin_a_dropped_client_holds(
     grim, grim_home: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    first = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+    first = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", first, ["claude", "codex"])
     grim.run("--global", "install")
     codex = roots["codex"] / "config.toml"
     # The same tag, so the declaration still matches the lock a named run refreshes.
-    _package(unique_repo, "team", {"claude": {"model": "opus"}, "codex": {"model": "gpt-5"}})
+    _package(
+        unique_repo, "team", {"claude": {"model": "opus"}, "codex": {"model": "gpt-5"}}
+    )
     _declare(grim_home, first, ["claude"])
 
     result = grim.run("--global", "update", "team", format="json")
@@ -1415,7 +1722,10 @@ def test_a_named_update_keeps_the_pin_a_dropped_client_holds(
     # A named run reaps nothing, so codex keeps the old value and the record its pin.
     assert _row(json.loads(result.stdout), "team")["reaped_clients"] == []
     assert codex.read_text(encoding="utf-8") == 'model = "gpt"\n'
-    assert "codex still holds the previous version's values but is no longer in" in result.stderr
+    assert (
+        "codex still holds the previous version's values but is no longer in"
+        in result.stderr
+    )
     assert _row(grim.json("--global", "status"), "team")["state"] == "outdated"
 
     # Positive control: with codex selected again, the record's old pin moves codex too.
@@ -1443,11 +1753,15 @@ def test_zero_output_record_converges_when_the_cursor_file_appears(
 
     assert _file(target) == {"version": 1, "approvalMode": "allowlist"}
     assert _row(report, "team")["status"] == "installed"
-    assert _listed(report["settings_changes"]) == [("team", "/approvalMode", None, "added")]
+    assert _listed(report["settings_changes"]) == [
+        ("team", "/approvalMode", None, "added")
+    ]
     assert len(_records(grim)) == 1
 
 
-def test_add_refuses_a_conflict_before_it_saves(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_add_refuses_a_conflict_before_it_saves(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     clash = _package(unique_repo, "clash", {"claude": {"model": "opus"}})
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
@@ -1457,7 +1771,10 @@ def test_add_refuses_a_conflict_before_it_saves(grim_at, project_dir: Path, tmp_
     held = target.read_bytes()
     config, lock = project_dir / "grimoire.toml", project_dir / "grimoire.lock"
     config_before, lock_before = config.read_bytes(), lock.read_bytes()
-    consent = sorted(path.read_bytes() for path in (Path(runner.grim_home) / "consent").glob("*.json"))
+    consent = sorted(
+        path.read_bytes()
+        for path in (Path(runner.grim_home) / "consent").glob("*.json")
+    )
 
     result = runner.run("add", clash.fq, format="json", check=False)
 
@@ -1466,7 +1783,10 @@ def test_add_refuses_a_conflict_before_it_saves(grim_at, project_dir: Path, tmp_
     assert config.read_bytes() == config_before
     assert lock.read_bytes() == lock_before
     assert target.read_bytes() == held
-    after = sorted(path.read_bytes() for path in (Path(runner.grim_home) / "consent").glob("*.json"))
+    after = sorted(
+        path.read_bytes()
+        for path in (Path(runner.grim_home) / "consent").glob("*.json")
+    )
     assert after == consent
 
     # Positive control: declined, nothing is armed, so the same add declares it.
@@ -1481,9 +1801,18 @@ def test_update_refuses_a_conflict_before_it_saves_or_prunes(
     skill = _skill(unique_repo)
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     other = _package(unique_repo, "other", {"claude": {"language": "en"}}, tag="stable")
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}, skills={"good": skill.fq})
+    runner = _workspace(
+        grim_at,
+        project_dir,
+        tmp_path / "s",
+        {"team": team, "other": other},
+        skills={"good": skill.fq},
+    )
     runner.run("install", TRUST)
-    target, installed = project_dir / LOCAL, project_dir / ".claude/skills/good/SKILL.md"
+    target, installed = (
+        project_dir / LOCAL,
+        project_dir / ".claude/skills/good/SKILL.md",
+    )
     assert installed.is_file()
     settings = {"team": team.fq, "other": other.fq}
     write_config(project_dir, settings=settings, experimental_settings=True)
@@ -1528,7 +1857,9 @@ def test_update_refusal_marks_the_row_and_exits_65(
     report = runner.json("update", TRUST, "--force")
 
     assert _file(target) == {"model": "haiku"}
-    assert _listed(report["settings_changes"]) == [("team", "/model", None, "overwritten")]
+    assert _listed(report["settings_changes"]) == [
+        ("team", "/model", None, "overwritten")
+    ]
 
 
 def test_update_names_the_value_a_new_version_stops_tracking(
@@ -1545,14 +1876,20 @@ def test_update_names_the_value_a_new_version_stops_tracking(
     report = runner.json("update", TRUST)
 
     assert _file(target) == {"model": "sonnet", "language": "en"}
-    assert _abandoned(_row(report, "team")["abandoned_entries"]) == [(target.resolve(), "/model", None)]
+    assert _abandoned(_row(report, "team")["abandoned_entries"]) == [
+        (target.resolve(), "/model", None)
+    ]
     assert list(_records(runner)) == [("team", "claude", "/language", None)]
 
 
-def test_update_names_the_value_an_orphan_leaves(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_update_names_the_value_an_orphan_leaves(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     other = _package(unique_repo, "other", {"claude": {"language": "en"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team, "other": other})
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}
+    )
     target = project_dir / LOCAL
     _put(target, {"model": "sonnet"})
     runner.run("install", TRUST)
@@ -1570,10 +1907,15 @@ def test_update_names_the_value_an_orphan_leaves(grim_at, project_dir: Path, tmp
 
 
 @pytest.mark.skipif(
-    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a directory this process cannot write to"
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs a directory this process cannot write to",
 )
-def test_retry_after_partial_failure_converges(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
+def test_retry_after_partial_failure_converges(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    team = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
     roots = _global(grim, grim_home, tmp_path / "s", team, ["claude", "codex"])
     claude, codex = roots["claude"] / "settings.json", roots["codex"] / "config.toml"
 
@@ -1608,7 +1950,9 @@ def test_crash_between_write_and_record_reads_as_adoption(
     [store] = _store_files(runner)
     before = store.read_bytes()
     _repin(project_dir, first, second)
-    assert _changes(runner.run("install", TRUST, format="json")) == [("team", "/model", None, "changed")]
+    assert _changes(runner.run("install", TRUST, format="json")) == [
+        ("team", "/model", None, "changed")
+    ]
 
     # The process died here: the file holds the new value, the record the old one.
     store.write_bytes(before)

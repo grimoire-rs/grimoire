@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim install --client` multi-client acceptance tests."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -22,7 +23,9 @@ def _setup(project_dir: Path, unique_repo: str):
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
     write_config(
@@ -45,9 +48,7 @@ def test_install_claude_and_copilot_layouts(
 
     # Claude: canonical skill + rule.
     assert_path_exists(project_dir / ".claude/skills/code-review/SKILL.md")
-    assert_path_exists(
-        project_dir / ".claude/skills/code-review/scripts/run.sh"
-    )
+    assert_path_exists(project_dir / ".claude/skills/code-review/scripts/run.sh")
     assert_path_exists(project_dir / ".claude/rules/rust-style.md")
 
     # Copilot: canonical skill, transformed rule.
@@ -89,8 +90,7 @@ def test_editing_generated_copilot_file_is_detected_as_drift(
     rows = runner.json("status")["items"]
     rule_row = next(r for r in rows if r["name"] == "rust-style")
     assert rule_row["state"] == "modified", (
-        f"editing a generated copilot file must report modified, got "
-        f"{rule_row}"
+        f"editing a generated copilot file must report modified, got {rule_row}"
     )
 
     # A plain `install` (no --force) refuses the generated-file drift.
@@ -106,8 +106,7 @@ def test_editing_generated_copilot_file_is_detected_as_drift(
     # `--force` regenerates the deterministic transform output.
     forced = runner.run("install", "--client", "copilot", "--force", check=False)
     assert forced.returncode == 0, (
-        f"forced install must succeed, got {forced.returncode}; "
-        f"{forced.stderr}"
+        f"forced install must succeed, got {forced.returncode}; {forced.stderr}"
     )
     restored = instr.read_text(encoding="utf-8")
     # The regenerated file starts with applyTo frontmatter (paths→applyTo

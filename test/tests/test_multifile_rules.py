@@ -10,6 +10,7 @@ published before that still carry a support directory (`<name>.md` plus
 warning. The consume-side tests push such an old-format artifact with
 `make_artifact`, because `grim release` can no longer produce one.
 """
+
 from __future__ import annotations
 
 import json
@@ -66,7 +67,11 @@ def _tag_exists(repo_path: str, tag: str) -> bool:
 def _assert_refused(result) -> None:
     assert result.returncode == 65, f"got {result.returncode}; stderr: {result.stderr}"
     assert REFUSAL in result.stderr, result.stderr
-    found = [ln.strip() for ln in result.stderr.splitlines() if ln.strip().startswith("found in")]
+    found = [
+        ln.strip()
+        for ln in result.stderr.splitlines()
+        if ln.strip().startswith("found in")
+    ]
     assert len(found) == 1 and found[0].endswith(": examples.md"), result.stderr
     assert UPGRADING in result.stderr, result.stderr
 
@@ -92,7 +97,9 @@ def test_install_lands_index_and_support_dir(
     assert (rules / "my-rule.md").is_file()
     assert (rules / "my-rule/examples.md").is_file()
     assert (rules / "my-rule/schema.json").is_file()
-    assert (rules / "my-rule/examples.md").read_text(encoding="utf-8") == "# Examples\nworked example\n"
+    assert (rules / "my-rule/examples.md").read_text(
+        encoding="utf-8"
+    ) == "# Examples\nworked example\n"
 
     # A no-op reinstall: intact footprint ⇒ nothing to do.
     again = consumer.json("install")["items"]
@@ -111,7 +118,9 @@ def test_support_file_edit_is_detected_as_drift(
     runner.json("install")
 
     # Hand-edit a *support* file (not the index): status must flag drift.
-    (project_dir / ".claude/rules/my-rule/examples.md").write_text("tampered\n", encoding="utf-8", newline="\n")
+    (project_dir / ".claude/rules/my-rule/examples.md").write_text(
+        "tampered\n", encoding="utf-8", newline="\n"
+    )
     status = runner.json("status")["items"]
     by_name = {r["name"]: r for r in status}
     assert by_name["my-rule"]["state"] == "modified", (
@@ -226,7 +235,9 @@ def test_release_refuses_a_rule_with_support_files(
     index = _local_rule_with_support_file(project_dir)
     repo = f"{unique_repo}/my-rule"
 
-    result = grim_at(project_dir).run("release", str(index), f"{registry}/{repo}:1.0.0", check=False)
+    result = grim_at(project_dir).run(
+        "release", str(index), f"{registry}/{repo}:1.0.0", check=False
+    )
 
     _assert_refused(result)
     assert not _tag_exists(repo, "1.0.0"), "a refused release must push nothing"
@@ -238,7 +249,9 @@ def test_build_refuses_a_rule_with_support_files(grim_at, project_dir: Path) -> 
     _assert_refused(grim_at(project_dir).run("build", str(index), check=False))
 
 
-def test_build_accepts_readme_and_logo_in_the_rule_directory(grim_at, project_dir: Path) -> None:
+def test_build_accepts_readme_and_logo_in_the_rule_directory(
+    grim_at, project_dir: Path
+) -> None:
     index = project_dir / "rules" / "my-rule.md"
     _write(index, "---\npaths: ['**/*.rs']\n---\n# my-rule\n")
     _write(project_dir / "rules" / "my-rule" / "README.md", "# my-rule\n")
@@ -300,7 +313,12 @@ def test_update_to_single_file_rule_removes_support_dir_and_exclusion(
     assert (rules / "my-rule").is_dir()
     assert "claudeMdExcludes" in json.loads(settings.read_text(encoding="utf-8"))
 
-    make_artifact(repo_path, "rule", {"my-rule.md": "---\npaths: ['**/*.rs']\n---\n# single file\n"}, tag="stable")
+    make_artifact(
+        repo_path,
+        "rule",
+        {"my-rule.md": "---\npaths: ['**/*.rs']\n---\n# single file\n"},
+        tag="stable",
+    )
     runner.json("update")
 
     assert (rules / "my-rule.md").is_file()

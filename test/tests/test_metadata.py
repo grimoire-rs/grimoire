@@ -22,6 +22,7 @@ An authored `repository` HTTPS URL becomes `org.opencontainers.image.source`
 (spec-correct), winning over the tagless release-ref fallback; a non-HTTPS
 value hard-fails the release (exit 65).
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -119,7 +120,8 @@ def test_bundle_metadata_becomes_annotations(
     assert ann["com.grimoire.summary"] == "Python dev stack"
     assert ann["com.grimoire.keywords"] == "python,lint,test"
     assert (
-        ann["org.opencontainers.image.description"] == "Skills and rules for Python work"
+        ann["org.opencontainers.image.description"]
+        == "Skills and rules for Python work"
     )
 
 
@@ -175,7 +177,9 @@ def test_agent_repository_becomes_source_annotation(
     )
     repo_path = f"{unique_repo}/reviewer"
     runner = grim_at(project_dir)
-    runner.json("release", "--kind", "agent", str(agent), f"{registry}/{repo_path}:1.0.0")
+    runner.json(
+        "release", "--kind", "agent", str(agent), f"{registry}/{repo_path}:1.0.0"
+    )
 
     ann = fetch_manifest(repo_path, "1.0.0")["annotations"]
     assert ann["org.opencontainers.image.source"] == "https://github.com/acme/reviewer"
@@ -242,7 +246,7 @@ def test_bundle_without_metadata_uses_default_description(
     bundle = project_dir / "bare-stack.toml"
     _write(
         bundle,
-        "[skills]\n" 'code-review = "ghcr.io/acme/code-review:1"\n',
+        '[skills]\ncode-review = "ghcr.io/acme/code-review:1"\n',
     )
     repo_path = f"{unique_repo}/bare-stack"
     runner = grim_at(project_dir)

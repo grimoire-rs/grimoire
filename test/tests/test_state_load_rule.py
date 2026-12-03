@@ -6,6 +6,7 @@ The rule is ``adr_settings_artifact_kind.md``, Decision 6: legality reads the
 kind's anchor table and the vendor's own surfaces, never the path alone, and an
 ordinary record keeps every output.
 """
+
 from __future__ import annotations
 
 import copy
@@ -75,7 +76,11 @@ def _record(kind: str, name: str, output: dict) -> dict:
 
 def _write_state(path: Path, records: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"version": 2, "records": records}, indent=2) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(
+        json.dumps({"version": 2, "records": records}, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
 
 def _warnings(stderr: str) -> list[str]:
@@ -83,7 +88,10 @@ def _warnings(stderr: str) -> list[str]:
 
 
 def _names(state: Path) -> set[str]:
-    return {record["name"] for record in json.loads(state.read_text(encoding="utf-8"))["records"]}
+    return {
+        record["name"]
+        for record in json.loads(state.read_text(encoding="utf-8"))["records"]
+    }
 
 
 @pytest.mark.parametrize(
@@ -176,18 +184,22 @@ def test_ordinary_mcp_record_keeps_its_outputs(
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
     settings = project_dir / config
     settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(json.dumps({"userKey": True}, indent=2), encoding="utf-8", newline="\n")
+    settings.write_text(
+        json.dumps({"userKey": True}, indent=2), encoding="utf-8", newline="\n"
+    )
     (project_dir / "grimoire.toml").write_text(
-        f'[options]\nclients = ["{client}"]\n\n[mcp]\nsrv = "{ref}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["{client}"]\n\n[mcp]\nsrv = "{ref}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     state = project_dir / ".grimoire" / "state.json"
 
     runner.run("lock")
     runner.run("install")
     recorded = state.read_bytes()
-    [output] = next(
-        r for r in json.loads(recorded)["records"] if r["name"] == "srv"
-    )["outputs"]
+    [output] = next(r for r in json.loads(recorded)["records"] if r["name"] == "srv")[
+        "outputs"
+    ]
     assert output["target"] == {"anchor": "workspace", "relative": config}
     assert output["entry"] == pointer
 
@@ -264,7 +276,9 @@ def test_a_state_the_shipped_grim_wrote_loads_byte_identical(
     assert state.read_bytes() == golden
 
 
-@pytest.mark.parametrize("scope", [pytest.param([], id="project"), pytest.param(["--global"], id="global")])
+@pytest.mark.parametrize(
+    "scope", [pytest.param([], id="project"), pytest.param(["--global"], id="global")]
+)
 def test_every_client_keeps_what_it_installed(
     grim_at,
     project_dir: Path,
@@ -285,7 +299,9 @@ def test_every_client_keeps_what_it_installed(
         "skill",
         {"plain-skill/SKILL.md": "---\nname: plain-skill\ndescription: d\n---\nbody\n"},
     )
-    rule = make_artifact(f"{unique_repo}/plain-rule", "rule", {"plain-rule.md": "# rule\n"})
+    rule = make_artifact(
+        f"{unique_repo}/plain-rule", "rule", {"plain-rule.md": "# rule\n"}
+    )
     agent = make_artifact(
         f"{unique_repo}/plain-agent",
         "agent",
@@ -335,10 +351,14 @@ def test_every_client_keeps_what_it_installed(
             if "entry" in outsider:
                 outsider["entry"] = "/outsider/member"
             record["outputs"].append(outsider)
-            expected.add(f"{output['client']} at {target['anchor']}/{target['relative']}")
+            expected.add(
+                f"{output['client']} at {target['anchor']}/{target['relative']}"
+            )
     _write_state(state, records)
 
     warned = _warnings(runner.run("status", *scope).stderr)
 
-    assert {needle for needle in expected if any(needle in line for line in warned)} == expected
+    assert {
+        needle for needle in expected if any(needle in line for line in warned)
+    } == expected
     assert all(".outsider" in line for line in warned), warned

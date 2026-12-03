@@ -44,6 +44,7 @@ Bundles: a bundle source ``.toml`` may carry ``[agents]``; bundle members
 with kind ``"agent"`` round-trip through lock → install and are evicted
 when the bundle is removed.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -169,7 +170,10 @@ def test_release_agent_does_not_pack_its_companions(
     <name>/README.md` finds nothing."""
     agent_file = project_dir / "agents" / "my-agent.md"
     _write(agent_file, _agent_doc("my-agent"))
-    _write(project_dir / "agents" / "my-agent" / "README.md", "# my-agent\n\nWhat this agent does.\n")
+    _write(
+        project_dir / "agents" / "my-agent" / "README.md",
+        "# my-agent\n\nWhat this agent does.\n",
+    )
     (project_dir / "agents" / "my-agent" / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     _write(project_dir / "agents" / "my-agent" / "logo.svg", "<svg/>\n")
 
@@ -183,9 +187,13 @@ def test_release_agent_does_not_pack_its_companions(
     assert doc["kind"] == "agent"
     assert [f["path"] for f in doc["files"]] == ["my-agent.md"]
     for companion in ("README.md", "logo.png", "logo.svg"):
-        result = runner.run("fetch", f"{repo}:1.0.0", "--path", f"my-agent/{companion}", check=False)
+        result = runner.run(
+            "fetch", f"{repo}:1.0.0", "--path", f"my-agent/{companion}", check=False
+        )
         assert result.returncode != 0, f"{companion} must not ride the package"
-        assert f"no file 'my-agent/{companion}' in this artifact" in result.stderr, result.stderr
+        assert f"no file 'my-agent/{companion}' in this artifact" in result.stderr, (
+            result.stderr
+        )
 
 
 def test_agent_directory_with_a_stray_file_refuses_build_and_release(
@@ -201,14 +209,29 @@ def test_agent_directory_with_a_stray_file_refuses_build_and_release(
 
     build = runner.run("build", "--kind", "agent", str(agent_file), check=False)
     release = runner.run(
-        "release", "--kind", "agent", str(agent_file), f"{registry}/{unique_repo}/my-agent:1.0.0", check=False
+        "release",
+        "--kind",
+        "agent",
+        str(agent_file),
+        f"{registry}/{unique_repo}/my-agent:1.0.0",
+        check=False,
     )
 
     for result in (build, release):
-        assert result.returncode == 65, f"got {result.returncode}; stderr: {result.stderr}"
-        assert "an agent's directory may hold only README.md, logo.png and logo.svg" in result.stderr
+        assert result.returncode == 65, (
+            f"got {result.returncode}; stderr: {result.stderr}"
+        )
+        assert (
+            "an agent's directory may hold only README.md, logo.png and logo.svg"
+            in result.stderr
+        )
         assert "notes.txt" in result.stderr
-    assert runner.run("fetch", f"{registry}/{unique_repo}/my-agent:1.0.0", check=False).returncode != 0
+    assert (
+        runner.run(
+            "fetch", f"{registry}/{unique_repo}/my-agent:1.0.0", check=False
+        ).returncode
+        != 0
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -237,6 +260,7 @@ def test_bare_agent_shaped_md_without_kind_builds_as_rule_with_warning(
     # If it succeeded, the kind in stdout must be "rule", not "agent".
     if result.returncode == 0:
         import json as _json
+
         out = _json.loads(result.stdout)
         assert out["kind"] == "rule", (
             f"without --kind, an agent-shaped .md must be built as 'rule', "
@@ -332,7 +356,9 @@ def test_install_agent_codex_renders_valid_toml(
     assert result.returncode == 0, result.stderr
 
     toml_file = project_dir / ".codex/agents/my-agent.toml"
-    assert toml_file.is_file(), "Codex agent must materialize at .codex/agents/my-agent.toml"
+    assert toml_file.is_file(), (
+        "Codex agent must materialize at .codex/agents/my-agent.toml"
+    )
     raw = toml_file.read_text(encoding="utf-8")
 
     # Provenance is a TOML line comment, never an HTML comment.
@@ -432,7 +458,7 @@ def test_agent_claude_model_metadata_overrides_common_model(
         unique_repo,
         name="override-agent",
         model="sonnet",
-        extra_metadata='  claude.model: opus\n',
+        extra_metadata="  claude.model: opus\n",
     )
     _detect_all_clients(project_dir)
     write_config(project_dir, agents={"override-agent": ag.fq})
@@ -489,7 +515,11 @@ def test_release_agent_bad_vendor_literal_exits_65(
     runner = grim_at(project_dir)
 
     result = runner.run(
-        "release", "--kind", "agent", str(agent_file), f"{repo}:1.0.0",
+        "release",
+        "--kind",
+        "agent",
+        str(agent_file),
+        f"{repo}:1.0.0",
         check=False,
     )
     assert result.returncode == 65, (
@@ -603,9 +633,7 @@ def test_remove_agent_undeclares_but_leaves_installed_files(
 
     # Declaration must be gone from config.
     cfg = (project_dir / "grimoire.toml").read_text(encoding="utf-8")
-    assert "del-agent" not in cfg, (
-        f"remove must undeclare from config:\n{cfg}"
-    )
+    assert "del-agent" not in cfg, f"remove must undeclare from config:\n{cfg}"
 
 
 # ---------------------------------------------------------------------------
@@ -631,7 +659,9 @@ def test_drift_edited_opencode_agent_refused_then_force_restores(
     oc_file = project_dir / ".opencode/agents/drift-agent.md"
     assert oc_file.is_file(), "agent must be installed before drift test"
 
-    original_provenance_present = "<!-- generated by grim from" in oc_file.read_text(encoding="utf-8")
+    original_provenance_present = "<!-- generated by grim from" in oc_file.read_text(
+        encoding="utf-8"
+    )
     assert original_provenance_present, (
         "OpenCode agent file must have provenance comment before edit"
     )
@@ -687,7 +717,11 @@ def test_release_agent_name_stem_mismatch_exits_65(
     runner = grim_at(project_dir)
 
     result = runner.run(
-        "release", "--kind", "agent", str(agent_file), f"{repo}:1.0.0",
+        "release",
+        "--kind",
+        "agent",
+        str(agent_file),
+        f"{repo}:1.0.0",
         check=False,
     )
     assert result.returncode == 65, (
@@ -744,8 +778,7 @@ def test_global_agent_install_exits_cleanly_with_copilot_home_no_inert_warning(
     runner.env["COPILOT_HOME"] = str(copilot_home)
     runner.json("lock", "--global")
 
-    result = runner.run("install", "--global", "--client", "copilot",
-                        format="json")
+    result = runner.run("install", "--global", "--client", "copilot", format="json")
     # No inert warning in stderr — that warning is rule-only.
     assert "will not be discovered" not in result.stderr.lower(), (
         f"global Copilot agent must not emit the inert-rule warning; "
@@ -814,7 +847,7 @@ def test_bundle_with_agent_member_locks_and_lock_has_provenance(
         f"bundle agent member must appear in the lock:\n{lock}"
     )
     assert "@sha256:" in lock
-    assert f"bundle = \"{REGISTRY_HOST}/{unique_repo}/mixed-stack\"" in lock, (
+    assert f'bundle = "{REGISTRY_HOST}/{unique_repo}/mixed-stack"' in lock, (
         f"bundle provenance must be recorded in the lock:\n{lock}"
     )
 
@@ -823,7 +856,11 @@ def test_bundle_with_agent_member_locks_and_lock_has_provenance(
     # Verify bundle provenance in status.
     status_rows = runner.json("status")["items"]
     agent_row = next(
-        (r for r in status_rows if r.get("kind") == "agent" and r["name"] == "bundle-agent"),
+        (
+            r
+            for r in status_rows
+            if r.get("kind") == "agent" and r["name"] == "bundle-agent"
+        ),
         None,
     )
     assert agent_row is not None, (

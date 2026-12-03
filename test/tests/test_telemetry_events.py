@@ -7,6 +7,7 @@ collector is involved: the line is built before any export is attempted.
 `GrimRunner` hands the child a minimal environment, so no ambient
 `OTEL_*` / `GRIM_TELEMETRY*` / `DO_NOT_TRACK` / `CI` leaks in.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -80,9 +81,7 @@ def test_command_event_status_project(
     assert ARTIFACT not in _events(result)
 
 
-def test_command_event_failure_sets_error_type(
-    grim_at, project_dir: Path
-) -> None:
+def test_command_event_failure_sets_error_type(grim_at, project_dir: Path) -> None:
     runner = _armed(grim_at(project_dir))
     # No config anywhere: install refuses with 79 exactly as when unarmed.
     result = runner.run("install", timeout=TIMEOUT, check=False)
@@ -98,7 +97,9 @@ def test_command_event_failure_sets_error_type(
 def test_command_event_global_scope(
     grim_at, project_dir: Path, grim_home: Path
 ) -> None:
-    (grim_home / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = _armed(grim_at(project_dir))
     result = runner.run("status", "--global", timeout=TIMEOUT, check=False)
 
@@ -245,7 +246,11 @@ def test_update_refused_for_a_modified_artifact_emits_no_updated_event(
     retag(a_repo, "stable", _skill(a_repo, "a2\n", "2.0.0").digest)
     retag(b_repo, "1.0.0", _skill(b_repo, "b2\n", "1.0.1").digest)
     edited = project_dir / ".claude/skills/alpha/SKILL.md"
-    edited.write_text(edited.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8", newline="\n")
+    edited.write_text(
+        edited.read_text(encoding="utf-8") + "\n# local edit\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     _armed(runner)
     result = runner.run("update", timeout=TIMEOUT, check=False)
 
@@ -289,14 +294,14 @@ def test_add_of_a_bundle_emits_one_bundle_event_and_no_member_events(
     assert (project_dir / ".claude/skills/skill-a/SKILL.md").is_file()
 
 
-def test_dev_install_emits_no_artifact_events(
-    grim_at, project_dir: Path
-) -> None:
+def test_dev_install_emits_no_artifact_events(grim_at, project_dir: Path) -> None:
     write_config(project_dir)
     skill = project_dir / "dev-skill"
     skill.mkdir()
     (skill / "SKILL.md").write_text(
-        "---\nname: dev-skill\ndescription: Dev.\n---\n# Dev\n", encoding="utf-8", newline="\n"
+        "---\nname: dev-skill\ndescription: Dev.\n---\n# Dev\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.run("lock", timeout=TIMEOUT)
@@ -308,13 +313,13 @@ def test_dev_install_emits_no_artifact_events(
     assert ARTIFACT not in _events(result)
 
 
-def test_path_source_has_no_ref(
-    grim_at, project_dir: Path, registry: str
-) -> None:
+def test_path_source_has_no_ref(grim_at, project_dir: Path, registry: str) -> None:
     skill = project_dir / "skills" / "local-notes"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text(
-        "---\nname: local-notes\ndescription: d\n---\n# notes\n", encoding="utf-8", newline="\n"
+        "---\nname: local-notes\ndescription: d\n---\n# notes\n",
+        encoding="utf-8",
+        newline="\n",
     )
     write_config(project_dir)
     runner = _armed(grim_at(project_dir))

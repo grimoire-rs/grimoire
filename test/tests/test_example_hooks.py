@@ -27,6 +27,7 @@ The whole file is arm-then-disarm: `test_uninstalling_the_examples_disarms_them`
 is the executed half of the walkthrough's teardown section, which is the part a
 reader is most likely to skip.
 """
+
 from __future__ import annotations
 
 import json
@@ -43,7 +44,8 @@ from src.runner import GrimRunner
 # POSIX-only, matching the payloads themselves: both are `sh` scripts, which
 # is the v1 launcher scope.
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the example payloads are POSIX shell scripts (v1 launcher scope)"
+    os.name == "nt",
+    reason="the example payloads are POSIX shell scripts (v1 launcher scope)",
 )
 
 # The repository root, from `test/tests/<this file>`. The examples are read
@@ -55,6 +57,7 @@ HOOKS_DIR = CATALOG / "hooks"
 
 LOGGER = "tool-call-logger"
 GUARD = "command-guard"
+
 
 # A Claude-shaped `PreToolUse` payload — the wire format the registered
 # command receives.
@@ -94,7 +97,9 @@ def _release(runner: GrimRunner, registry: str, unique_repo: str, name: str) -> 
     return ref
 
 
-def _arm(grim_at, project_dir: Path, registry: str, unique_repo: str, log: Path) -> GrimRunner:
+def _arm(
+    grim_at, project_dir: Path, registry: str, unique_repo: str, log: Path
+) -> GrimRunner:
     """Release both examples, declare them, and arm them for claude.
 
     `--trust-hooks` rather than a persisted grant: pytest gives the child no
@@ -108,7 +113,9 @@ def _arm(grim_at, project_dir: Path, registry: str, unique_repo: str, log: Path)
     runner.env["GRIM_EXAMPLE_LOG"] = str(log)
     (project_dir / ".claude").mkdir(exist_ok=True)
 
-    refs = {name: _release(runner, registry, unique_repo, name) for name in (LOGGER, GUARD)}
+    refs = {
+        name: _release(runner, registry, unique_repo, name) for name in (LOGGER, GUARD)
+    }
     write_config(project_dir, hooks=refs)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
@@ -179,8 +186,7 @@ def test_the_observer_example_logs_a_tool_call(
     lines = _log_lines(log)
     assert lines, f"the observer never ran — nothing at {log}\nstderr: {result.stderr}"
     assert lines[-1] == (
-        "PreToolUse client=claude tool=Bash "
-        f"hook={LOGGER}/log-tool-call tier=observer"
+        f"PreToolUse client=claude tool=Bash hook={LOGGER}/log-tool-call tier=observer"
     ), lines
 
 
@@ -300,7 +306,11 @@ def test_the_gatekeeper_example_leaves_an_audit_record(
 
     trail = Path(runner.grim_home) / "hooks" / "hook_audit.jsonl"
     assert trail.is_file(), f"no audit trail at {trail}"
-    records = [json.loads(line) for line in trail.read_text(encoding="utf-8").splitlines() if line.strip()]
+    records = [
+        json.loads(line)
+        for line in trail.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     denials = [r for r in records if r["hook_id"] == "refuse-recursive-root-delete"]
     assert denials, f"the gatekeeper's invocation was not recorded: {records}"
     assert denials[-1]["verdict"] == "deny", denials[-1]
@@ -327,7 +337,9 @@ def test_the_examples_do_not_arm_on_install(
     runner = grim_at(project_dir)
     runner.env["GRIM_EXAMPLE_LOG"] = str(tmp_path / "hooks.log")
     (project_dir / ".claude").mkdir(exist_ok=True)
-    refs = {name: _release(runner, registry, unique_repo, name) for name in (LOGGER, GUARD)}
+    refs = {
+        name: _release(runner, registry, unique_repo, name) for name in (LOGGER, GUARD)
+    }
     write_config(project_dir, hooks=refs)
     runner.run("lock")
 
@@ -341,7 +353,9 @@ def test_the_examples_do_not_arm_on_install(
     status = {item["name"]: item for item in runner.json("status")["items"]}
     for name in (LOGGER, GUARD):
         assert status[name]["state"] == "gated", status[name]
-        assert [a["cause"] for a in status[name]["arming"]] == ["feature-flag-off"], status[name]
+        assert [a["cause"] for a in status[name]["arming"]] == ["feature-flag-off"], (
+            status[name]
+        )
 
     # Positive control: the same artifacts, once the user opts in.
     runner.run("config", "set", "options.experimental.hooks", "true")
@@ -370,10 +384,18 @@ def test_uninstalling_the_examples_disarms_them(
 
     assert _rows(runner) == [], "the dispatch rows survived uninstall"
     settings = project_dir / ".claude" / "settings.local.json"
-    registrations = json.loads(settings.read_text(encoding="utf-8")).get("hooks", {}) if settings.is_file() else {}
-    assert registrations == {}, f"a client registration survived uninstall: {registrations}"
+    registrations = (
+        json.loads(settings.read_text(encoding="utf-8")).get("hooks", {})
+        if settings.is_file()
+        else {}
+    )
+    assert registrations == {}, (
+        f"a client registration survived uninstall: {registrations}"
+    )
     payload_root = Path(runner.grim_home) / "hooks" / "payload"
-    survivors = [p for p in payload_root.rglob("hook.toml")] if payload_root.is_dir() else []
+    survivors = (
+        [p for p in payload_root.rglob("hook.toml")] if payload_root.is_dir() else []
+    )
     assert survivors == [], f"a payload survived uninstall: {survivors}"
 
     # And the dispatcher now fires nothing, even for the token that was armed a
@@ -412,7 +434,9 @@ def test_every_example_hook_is_wired_into_the_catalog() -> None:
         entry = manifest["hooks"][name]
         assert entry["repository"].endswith(f"/hooks/{name}"), entry
         readme = CATALOG / entry["description"]["readme"]
-        assert readme.is_file(), f"{name} declares a missing description companion: {readme}"
+        assert readme.is_file(), (
+            f"{name} declares a missing description companion: {readme}"
+        )
 
 
 def test_every_example_declares_its_tier_in_its_description() -> None:
@@ -426,12 +450,20 @@ def test_every_example_declares_its_tier_in_its_description() -> None:
     """
     tiers = {LOGGER: "observer", GUARD: "gatekeeper"}
     for name, tier in tiers.items():
-        manifest = tomllib.loads((HOOKS_DIR / name / "hook.toml").read_text(encoding="utf-8"))
+        manifest = tomllib.loads(
+            (HOOKS_DIR / name / "hook.toml").read_text(encoding="utf-8")
+        )
         description = manifest["description"]
-        assert tier in description.lower(), f"{name} does not name its tier: {description}"
-        assert {entry["tier"] for entry in manifest["hooks"]} == {tier}, manifest["hooks"]
+        assert tier in description.lower(), (
+            f"{name} does not name its tier: {description}"
+        )
+        assert {entry["tier"] for entry in manifest["hooks"]} == {tier}, manifest[
+            "hooks"
+        ]
 
-    guard = tomllib.loads((HOOKS_DIR / GUARD / "hook.toml").read_text(encoding="utf-8"))["description"]
+    guard = tomllib.loads(
+        (HOOKS_DIR / GUARD / "hook.toml").read_text(encoding="utf-8")
+    )["description"]
     assert "NOT a security control" in guard, (
         f"the gatekeeper example must disown the security-control reading: {guard}"
     )

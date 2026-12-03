@@ -32,7 +32,8 @@ from src.otlp_fixture import telemetry_payload
 from src.registry import REGISTRY_HOST
 
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 pty = pytest.importorskip("pty")
@@ -79,7 +80,6 @@ ANSWERS = [
 ]
 
 
-
 def _publish_hook(unique_repo: str):
     return make_artifact(
         f"{unique_repo}/shell-guard",
@@ -101,7 +101,11 @@ def _rows(runner) -> list[dict]:
 def _applied(workspace: Path) -> str | None:
     """The setting a run wrote into ``workspace``'s Claude file, which hooks share."""
     target = workspace / LOCAL
-    return json.loads(target.read_text(encoding="utf-8")).get("model") if target.exists() else None
+    return (
+        json.loads(target.read_text(encoding="utf-8")).get("model")
+        if target.exists()
+        else None
+    )
 
 
 def _consent_files(runner) -> list[Path]:
@@ -120,7 +124,14 @@ def _seed_record(runner, workspace: Path, keys: list[str]) -> Path:
     path = Path(runner.grim_home) / "consent" / f"{key}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps({"v": 2, "workspace": str(workspace), "sources": keys, "consented_at": "2026-08-28T10:00:00Z"}),
+        json.dumps(
+            {
+                "v": 2,
+                "workspace": str(workspace),
+                "sources": keys,
+                "consented_at": "2026-08-28T10:00:00Z",
+            }
+        ),
         encoding="utf-8",
         newline="\n",
     )
@@ -131,8 +142,16 @@ def test_a_run_with_no_terminal_names_each_unconsented_package(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
     team = make_settings(f"{unique_repo}/team", "1", DOCUMENT)
-    other = make_settings(f"{unique_repo}/other", "1", {"description": "Other", "claude": {"language": "en"}})
-    write_config(project_dir, settings={"team": team.fq, "other": other.fq}, experimental_settings=True)
+    other = make_settings(
+        f"{unique_repo}/other",
+        "1",
+        {"description": "Other", "claude": {"language": "en"}},
+    )
+    write_config(
+        project_dir,
+        settings={"team": team.fq, "other": other.fq},
+        experimental_settings=True,
+    )
     runner = grim_at(project_dir)
     runner.env.update(settings_sandbox(tmp_path / "s", runner.home)[0])
     runner.run("lock")
@@ -142,7 +161,9 @@ def test_a_run_with_no_terminal_names_each_unconsented_package(
     assert result.returncode == 0, result.stderr
     assert _applied(project_dir) is None
     for name in ("team", "other"):
-        assert result.stderr.count(f"settings package '{name}' not applied: ") == 1, result.stderr
+        assert result.stderr.count(f"settings package '{name}' not applied: ") == 1, (
+            result.stderr
+        )
     assert "run `grim consent allow` or pass --trust-workspace" in result.stderr
     rows = {item["name"]: item["status"] for item in json.loads(result.stdout)["items"]}
     assert rows == {"team": "skipped", "other": "skipped"}
@@ -166,7 +187,9 @@ def test_record_without_settings_keys_re_prompts(
     package = make_settings(f"{unique_repo}/team", "1", DOCUMENT)
     runner = grim_at(project_dir)
     runner.env.update(settings_sandbox(tmp_path / "sandbox", runner.home)[0])
-    write_config(project_dir, hooks={"shell-guard": hook.fq}, settings={"team": package.fq})
+    write_config(
+        project_dir, hooks={"shell-guard": hook.fq}, settings={"team": package.fq}
+    )
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
 
@@ -202,7 +225,10 @@ def test_record_without_settings_keys_re_prompts(
     code, shown = on_a_terminal(runner, "install", answer="y")
     assert code == 0, shown
     assert PROMPT in shown
-    assert set(json.loads(record.read_text(encoding="utf-8"))["sources"]) == {hook_key, settings_key}
+    assert set(json.loads(record.read_text(encoding="utf-8"))["sources"]) == {
+        hook_key,
+        settings_key,
+    }
     assert len(_rows(runner)) == 1
     assert _applied(project_dir) == "sonnet", "an accepted answer applies"
 
@@ -211,7 +237,9 @@ def test_record_without_settings_keys_re_prompts(
     assert PROMPT not in shown, "an accepted answer is not asked for again"
 
 
-def test_prompt_names_settings(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_prompt_names_settings(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """One question, worded for what needs the answer.
 
     A hooks-only workspace reads as it always did: ``test_hook_arming.py`` and
@@ -222,7 +250,9 @@ def test_prompt_names_settings(grim_at, project_dir: Path, tmp_path: Path, uniqu
     package = make_settings(f"{unique_repo}/team", "1", DOCUMENT)
     runner = grim_at(project_dir)
     runner.env.update(settings_sandbox(tmp_path / "sandbox", runner.home)[0])
-    write_config(project_dir, hooks={"shell-guard": hook.fq}, settings={"team": package.fq})
+    write_config(
+        project_dir, hooks={"shell-guard": hook.fq}, settings={"team": package.fq}
+    )
     runner.run("lock")
     hook_key = f"shell-guard@{REGISTRY_HOST}/{unique_repo}/shell-guard"
     settings_key = f"team@{REGISTRY_HOST}/{unique_repo}/team"
@@ -230,7 +260,14 @@ def test_prompt_names_settings(grim_at, project_dir: Path, tmp_path: Path, uniqu
     runner.run("config", "set", "options.experimental.hooks", "true")
     code, hooks_only = on_a_terminal(runner, "install", answer="n")
     assert code == 0, hooks_only
-    for fragment in (PROMPT, "are not consented yet", "Allow hooks from", HOOK_CLAUSE, OTHER_CHECKOUTS, DECLINING):
+    for fragment in (
+        PROMPT,
+        "are not consented yet",
+        "Allow hooks from",
+        HOOK_CLAUSE,
+        OTHER_CHECKOUTS,
+        DECLINING,
+    ):
         assert fragment in hooks_only
     assert "pass --trust-hooks for one run" in hooks_only
     assert "grim hook allow" in hooks_only
@@ -241,7 +278,13 @@ def test_prompt_names_settings(grim_at, project_dir: Path, tmp_path: Path, uniqu
     runner.run("config", "set", "options.experimental.settings", "true")
     code, settings_only = on_a_terminal(runner, "install", answer="n")
     assert code == 0, settings_only
-    for fragment in (PROMPT, "Allow settings from", SETTINGS_CLAUSE, OTHER_CHECKOUTS, DECLINING):
+    for fragment in (
+        PROMPT,
+        "Allow settings from",
+        SETTINGS_CLAUSE,
+        OTHER_CHECKOUTS,
+        DECLINING,
+    ):
         assert fragment in settings_only
     assert "pass --trust-workspace for one run" in settings_only
     assert "grim consent allow" in settings_only
@@ -252,7 +295,14 @@ def test_prompt_names_settings(grim_at, project_dir: Path, tmp_path: Path, uniqu
     runner.run("config", "set", "options.experimental.hooks", "true")
     code, both = on_a_terminal(runner, "install", answer="n")
     assert code == 0, both
-    for fragment in (PROMPT, "Allow hooks and settings from", HOOK_CLAUSE, SETTINGS_CLAUSE, OTHER_CHECKOUTS, DECLINING):
+    for fragment in (
+        PROMPT,
+        "Allow hooks and settings from",
+        HOOK_CLAUSE,
+        SETTINGS_CLAUSE,
+        OTHER_CHECKOUTS,
+        DECLINING,
+    ):
         assert fragment in both
     assert both.count(PROMPT) == 1
     assert _consent_files(runner) == [], "a decline records nothing"
@@ -261,7 +311,10 @@ def test_prompt_names_settings(grim_at, project_dir: Path, tmp_path: Path, uniqu
     code, both = on_a_terminal(runner, "install", answer="y")
     assert code == 0, both
     [record] = _consent_files(runner)
-    assert set(json.loads(record.read_text(encoding="utf-8"))["sources"]) == {hook_key, settings_key}
+    assert set(json.loads(record.read_text(encoding="utf-8"))["sources"]) == {
+        hook_key,
+        settings_key,
+    }
     assert _applied(project_dir) == "sonnet", "the answer that records applies"
 
     # A drift names the kind that moved, and only that kind.
@@ -274,7 +327,9 @@ def test_prompt_names_settings(grim_at, project_dir: Path, tmp_path: Path, uniqu
     assert HOOK_CLAUSE not in drifted
 
 
-def test_an_unrecorded_answer_names_what_it_asked(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_an_unrecorded_answer_names_what_it_asked(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """An accepted answer whose record cannot be written arms and applies nothing.
 
     The warning names what the question asked about: a hooks-only run keeps the
@@ -285,7 +340,9 @@ def test_an_unrecorded_answer_names_what_it_asked(grim_at, project_dir: Path, tm
     package = make_settings(f"{unique_repo}/team", "1", DOCUMENT)
     runner = grim_at(project_dir)
     runner.env.update(settings_sandbox(tmp_path / "sandbox", runner.home)[0])
-    write_config(project_dir, hooks={"shell-guard": hook.fq}, settings={"team": package.fq})
+    write_config(
+        project_dir, hooks={"shell-guard": hook.fq}, settings={"team": package.fq}
+    )
     runner.run("lock")
     # A directory at the record's path: the write's rename onto it fails, and a read finds no record.
     key = hashlib.sha256(str(project_dir).encode()).hexdigest()
@@ -324,7 +381,9 @@ def test_an_unrecorded_answer_names_what_it_asked(grim_at, project_dir: Path, tm
     assert _applied(project_dir) == "sonnet", shown
 
 
-def test_old_and_new_flags_are_one_answer(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_old_and_new_flags_are_one_answer(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """``--trust-workspace`` and ``--trust-hooks`` are one argument under two names.
 
     The last flag typed wins, whichever spelling it uses, on every command that
@@ -340,7 +399,12 @@ def test_old_and_new_flags_are_one_answer(grim_at, project_dir: Path, tmp_path: 
 
     for command in ("install", "update", "add"):
         shown = runner.run(command, "--help").stdout
-        for spelling in ("--trust-workspace", "--no-trust-workspace", "--trust-hooks", "--no-trust-hooks"):
+        for spelling in (
+            "--trust-workspace",
+            "--no-trust-workspace",
+            "--trust-hooks",
+            "--no-trust-hooks",
+        ):
             assert spelling in shown, f"`grim {command} --help` must name {spelling}"
 
     assert runner.run("install").returncode == 0
@@ -351,7 +415,9 @@ def test_old_and_new_flags_are_one_answer(grim_at, project_dir: Path, tmp_path: 
 
     runner.run("hook", "allow")
     runner.run("install")
-    assert len(_rows(runner)) == 1, "the record alone arms, so a refusal below has something to refuse"
+    assert len(_rows(runner)) == 1, (
+        "the record alone arms, so a refusal below has something to refuse"
+    )
     for flags, armed in ANSWERS:
         runner.run("install", *flags)
         assert bool(_rows(runner)) is armed, f"install {flags}"
@@ -371,14 +437,20 @@ def test_old_and_new_flags_are_one_answer(grim_at, project_dir: Path, tmp_path: 
         adder.run("add", *flags, hook.fq)
         return len(_rows(adder)) - before
 
-    assert add_with("refused", "--trust-hooks", "--no-trust-workspace") == 0, "add takes the last spelling typed"
-    assert add_with("armed", "--no-trust-hooks", "--trust-workspace") == 1, "in both directions"
+    assert add_with("refused", "--trust-hooks", "--no-trust-workspace") == 0, (
+        "add takes the last spelling typed"
+    )
+    assert add_with("armed", "--no-trust-hooks", "--trust-workspace") == 1, (
+        "in both directions"
+    )
 
 
 def _telemetry_command(result) -> dict:
     """The attributes of the one ``grim.command`` event a run built."""
     commands = [
-        event["attributes"] for event in telemetry_payload(result.stderr)["events"] if event["name"] == "grim.command"
+        event["attributes"]
+        for event in telemetry_payload(result.stderr)["events"]
+        if event["name"] == "grim.command"
     ]
     assert len(commands) == 1, commands
     return commands[0]
@@ -387,7 +459,9 @@ def _telemetry_command(result) -> dict:
 def _top_level_commands(shown: str) -> list[str]:
     """The command names ``grim --help`` lists, without clap's own ``help``."""
     section = shown.split("Commands:\n", 1)[1].split("\n\n", 1)[0]
-    return [line.split()[0] for line in section.splitlines() if line.split()[0] != "help"]
+    return [
+        line.split()[0] for line in section.splitlines() if line.split()[0] != "help"
+    ]
 
 
 def _enable(runner, *flags: str, scope: tuple[str, ...] = ()) -> None:
@@ -408,7 +482,9 @@ def test_consent_alias_reports_hook_telemetry_name(grim_at, project_dir: Path) -
     assert "[alias: consent]" in hook_row, shown
     commands = _top_level_commands(shown)
     assert len(commands) == 26, commands
-    assert "consent" not in commands, "the alias is a label on `hook`, never a row of its own"
+    assert "consent" not in commands, (
+        "the alias is a label on `hook`, never a row of its own"
+    )
 
     runner.env["GRIM_LOG"] = "debug"
     runner.env["GRIM_TELEMETRY"] = "1"
@@ -438,26 +514,39 @@ def test_allow_records_both_kinds(
     """
     hook = _publish_hook(unique_repo)
     team = make_settings(f"{unique_repo}/team", "1", DOCUMENT)
-    write_config(project_dir, hooks={"shell-guard": hook.fq}, settings={"team": team.fq})
+    write_config(
+        project_dir, hooks={"shell-guard": hook.fq}, settings={"team": team.fq}
+    )
     runner = grim_at(project_dir)
     runner.env.update(settings_sandbox(tmp_path / "sandbox", runner.home)[0])
     _enable(runner, *flags)
     runner.run("lock")
     _seed_record(runner, project_dir, [f"gone@{REGISTRY_HOST}/{unique_repo}/gone"])
 
-    keys = sorted([f"shell-guard@{REGISTRY_HOST}/{hook.repo}", f"team@{REGISTRY_HOST}/{team.repo}"])
+    keys = sorted(
+        [
+            f"shell-guard@{REGISTRY_HOST}/{hook.repo}",
+            f"team@{REGISTRY_HOST}/{team.repo}",
+        ]
+    )
     report = runner.json("consent", "allow")
     assert report["action"] == "consented"
-    assert report["hooks"] == keys, "the report keeps its shape and carries every kind's entries"
+    assert report["hooks"] == keys, (
+        "the report keeps its shape and carries every kind's entries"
+    )
     [record] = _consent_files(runner)
-    assert json.loads(record.read_text(encoding="utf-8"))["sources"] == keys, "a dropped key does not linger"
+    assert json.loads(record.read_text(encoding="utf-8"))["sources"] == keys, (
+        "a dropped key does not linger"
+    )
 
     assert runner.json("consent", "revoke")["action"] == "revoked"
     assert _consent_files(runner) == [], "one record, so both kinds go"
     assert runner.json("consent", "revoke")["action"] == "not-consented"
 
 
-def test_add_is_the_gesture(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_add_is_the_gesture(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """``grim add`` consents to the package it brought, and to nothing already there.
 
     A package a cloned repository declared stays unconsented when the user adds
@@ -481,7 +570,9 @@ def test_add_is_the_gesture(grim_at, project_dir: Path, tmp_path: Path, unique_r
 
     runner.run("add", "--kind", "settings", second.fq)
     [record] = _consent_files(runner)
-    assert json.loads(record.read_text(encoding="utf-8"))["sources"] == [f"second@{REGISTRY_HOST}/{second.repo}"]
+    assert json.loads(record.read_text(encoding="utf-8"))["sources"] == [
+        f"second@{REGISTRY_HOST}/{second.repo}"
+    ]
     assert _applied(project_dir) == "sonnet", "the gesture applies what it brought"
 
     off_dir = tmp_path / "flag-off"
@@ -490,16 +581,24 @@ def test_add_is_the_gesture(grim_at, project_dir: Path, tmp_path: Path, unique_r
     off.env.update(sandbox)
     off.run("init")
     off.run("add", "--kind", "settings", team.fq)
-    assert "team" in (off_dir / "grimoire.toml").read_text(encoding="utf-8"), "the flag gates writing, not declaring"
+    assert "team" in (off_dir / "grimoire.toml").read_text(encoding="utf-8"), (
+        "the flag gates writing, not declaring"
+    )
     assert _consent_files(off) == [record], "with the flag off nothing is consented"
     assert _applied(off_dir) is None, "with the flag off nothing is written"
 
     _enable(off, "settings", scope=("--global",))
     off.run("add", "--kind", "settings", second.fq, "--global")
-    assert (Path(off.grim_home) / "grimoire.toml").read_text(encoding="utf-8").count(second.repo) == 1
+    assert (Path(off.grim_home) / "grimoire.toml").read_text(encoding="utf-8").count(
+        second.repo
+    ) == 1
     assert _consent_files(off) == [record], "the user's own toolchain carries no record"
-    written = json.loads((roots["claude"] / "settings.json").read_text(encoding="utf-8"))
-    assert written == {"model": "sonnet"}, "consented at global scope, so the add applies"
+    written = json.loads(
+        (roots["claude"] / "settings.json").read_text(encoding="utf-8")
+    )
+    assert written == {"model": "sonnet"}, (
+        "consented at global scope, so the add applies"
+    )
 
 
 @pytest.mark.parametrize("carrier", ["bundle", "requires"])
@@ -513,14 +612,18 @@ def test_transitive_package_is_disclosed(
     """
     team = make_settings(f"{unique_repo}/team", "1", DOCUMENT)
     if carrier == "bundle":
-        parent = make_bundle(f"{unique_repo}/pack", [("settings", "team", team.fq)], tag="1")
+        parent = make_bundle(
+            f"{unique_repo}/pack", [("settings", "team", team.fq)], tag="1"
+        )
         line = "settings package 'team' is delivered by bundle"
     else:
         parent = make_dependent(
             f"{unique_repo}/carrier",
             "1",
             "skill",
-            {"carrier/SKILL.md": "---\nname: carrier\ndescription: d\n---\n# carrier\n"},
+            {
+                "carrier/SKILL.md": "---\nname: carrier\ndescription: d\n---\n# carrier\n"
+            },
             [("settings", "team", "./team:1")],
         )
         line = "settings package 'team' is required by skill 'carrier'"
@@ -541,13 +644,17 @@ def test_transitive_package_is_disclosed(
     shown = armed.run("add", parent.fq).stderr
     assert line in shown, shown
     [record] = _consent_files(armed)
-    assert json.loads(record.read_text(encoding="utf-8"))["sources"] == [f"team@{REGISTRY_HOST}/{team.repo}"]
+    assert json.loads(record.read_text(encoding="utf-8"))["sources"] == [
+        f"team@{REGISTRY_HOST}/{team.repo}"
+    ]
     assert _applied(workspace) == "sonnet", "the gesture reaches what it pulled in"
     later = armed.run("install").stderr
     assert line in later, later
 
 
-def test_a_package_under_another_binding_of_a_consented_repository_is_asked(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_a_package_under_another_binding_of_a_consented_repository_is_asked(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A hook entry covers a package of the same repository only under the same binding.
 
     The entry names the binding, so a package bound under another name is a new
@@ -575,20 +682,29 @@ def test_a_package_under_another_binding_of_a_consented_repository_is_asked(grim
     runner.run("lock")
     code, shown = on_a_terminal(runner, "install", answer="n")
     assert code == 0, shown
-    assert PROMPT in shown, "the package was never consented, under another binding than the hook's"
+    assert PROMPT in shown, (
+        "the package was never consented, under another binding than the hook's"
+    )
     assert f"new: {settings_key}" in shown
     assert _applied(project_dir) is None, "a decline writes no setting"
 
     code, shown = on_a_terminal(runner, "install", answer="y")
     assert code == 0, shown
     assert PROMPT in shown
-    assert set(json.loads(record.read_text(encoding="utf-8"))["sources"]) == {guard_key, settings_key}
+    assert set(json.loads(record.read_text(encoding="utf-8"))["sources"]) == {
+        guard_key,
+        settings_key,
+    }
     assert _applied(project_dir) == "sonnet", "the accepted answer applies"
 
 
 @pytest.mark.parametrize(
     "words",
-    [("--name", "Team-Defaults"), ("--kind", "settings", "--name", "Team-Defaults"), ("--name", "team/defaults")],
+    [
+        ("--name", "Team-Defaults"),
+        ("--kind", "settings", "--name", "Team-Defaults"),
+        ("--name", "team/defaults"),
+    ],
     ids=["inferred-kind", "named-kind", "separator"],
 )
 def test_add_refuses_a_bad_binding(
@@ -622,7 +738,9 @@ def test_add_refuses_a_bad_binding(
     assert _applied(project_dir) == "sonnet"
 
 
-@pytest.mark.parametrize("binding", ["Team-Defaults", '"team/defaults"'], ids=["upper", "separator"])
+@pytest.mark.parametrize(
+    "binding", ["Team-Defaults", '"team/defaults"'], ids=["upper", "separator"]
+)
 def test_install_refuses_a_hand_edited_binding(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str, binding: str
 ) -> None:
@@ -645,7 +763,9 @@ def test_install_refuses_a_hand_edited_binding(
     assert _applied(project_dir) is None
     assert list((Path(runner.grim_home) / "settings").glob("*.json")) == []
 
-    write_config(project_dir, settings={"team-defaults": team.fq}, experimental_settings=True)
+    write_config(
+        project_dir, settings={"team-defaults": team.fq}, experimental_settings=True
+    )
     runner.run("lock")
     runner.run("install", "--trust-workspace")
     assert _applied(project_dir) == "sonnet"

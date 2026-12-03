@@ -10,6 +10,7 @@ network. The acceptance suite always pipes stdout, so the default (``auto``)
 mode is plain here — ``--color always``/``never`` are what exercise the
 colored path.
 """
+
 from __future__ import annotations
 
 import json
@@ -37,7 +38,9 @@ def test_color_never_and_default_are_plain_and_identical(grim: GrimRunner) -> No
 
     assert ANSI not in never.stdout
     assert ANSI not in default.stdout
-    assert never.stdout == default.stdout, "never and piped auto must render byte-identical"
+    assert never.stdout == default.stdout, (
+        "never and piped auto must render byte-identical"
+    )
     json.loads(never.stdout)
     json.loads(default.stdout)
 
@@ -66,6 +69,8 @@ def test_color_always_flag_beats_no_color_env(grim: GrimRunner) -> None:
 
 
 def test_color_bogus_value_exits_usage_error(grim: GrimRunner) -> None:
-    result = grim.run("--color", "bogus", "context", "--global", format="json", check=False)
+    result = grim.run(
+        "--color", "bogus", "context", "--global", format="json", check=False
+    )
 
     assert result.returncode == 64, result.stderr

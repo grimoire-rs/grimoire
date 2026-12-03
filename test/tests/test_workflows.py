@@ -23,6 +23,7 @@ v1→v2 member add/remove) is already exercised end to end by
 ``test_release_bundle_pin_freezes_members``) and is deliberately not
 repeated here.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -101,7 +102,9 @@ def test_quickstart_walkthrough(
     out = runner.json("uninstall", "skill", "code-review")
     assert out["status"] == "uninstalled"
     assert not (project_dir / ".claude/skills/code-review").exists()
-    assert "code-review" not in (project_dir / "grimoire.toml").read_text(encoding="utf-8")
+    assert "code-review" not in (project_dir / "grimoire.toml").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_quickstart_multiclient_install(

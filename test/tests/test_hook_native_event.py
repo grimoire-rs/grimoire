@@ -15,10 +15,18 @@ from src.stdio_drivers import payload as _payload
 from src.stdio_drivers import write_table as _write_table
 
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the payload fixtures are POSIX shell scripts (v1 launcher scope)"
+    os.name == "nt",
+    reason="the payload fixtures are POSIX shell scripts (v1 launcher scope)",
 )
 
-PROMPT = json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "hi", "cwd": "/repo", "session_id": "s-1"})
+PROMPT = json.dumps(
+    {
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "hi",
+        "cwd": "/repo",
+        "session_id": "s-1",
+    }
+)
 BLOCK = json.dumps({"vendor": {"claude": {"decision": "block", "reason": "no"}}})
 
 
@@ -32,12 +40,22 @@ def _fire(grim, event: str, *, client: str = "claude"):
     return run_launcher(launcher, client, event, ROOT, stdin=PROMPT)
 
 
-def test_a_native_event_gatekeeper_answers_with_its_vendor_object(grim, grim_home, tmp_path):
+def test_a_native_event_gatekeeper_answers_with_its_vendor_object(
+    grim, grim_home, tmp_path
+):
     handler, marker, payload_dir = _payload(tmp_path, "prompt", BLOCK)
     _write_table(
         grim_home,
-        [_entry(id="prompt", handler=handler, payload_dir=payload_dir, event="UserPromptSubmit",
-                tier="gatekeeper", matcher=None)],
+        [
+            _entry(
+                id="prompt",
+                handler=handler,
+                payload_dir=payload_dir,
+                event="UserPromptSubmit",
+                tier="gatekeeper",
+                matcher=None,
+            )
+        ],
     )
 
     result = _fire(grim, "UserPromptSubmit")
@@ -48,12 +66,22 @@ def test_a_native_event_gatekeeper_answers_with_its_vendor_object(grim, grim_hom
     assert envelope["event"] == envelope["native_event"] == "UserPromptSubmit"
 
 
-def test_a_native_event_hook_stays_silent_at_other_events_and_clients(grim, grim_home, tmp_path):
+def test_a_native_event_hook_stays_silent_at_other_events_and_clients(
+    grim, grim_home, tmp_path
+):
     handler, marker, payload_dir = _payload(tmp_path, "prompt", BLOCK)
     _write_table(
         grim_home,
-        [_entry(id="prompt", handler=handler, payload_dir=payload_dir, event="UserPromptSubmit",
-                tier="gatekeeper", matcher=None)],
+        [
+            _entry(
+                id="prompt",
+                handler=handler,
+                payload_dir=payload_dir,
+                event="UserPromptSubmit",
+                tier="gatekeeper",
+                matcher=None,
+            )
+        ],
     )
 
     for event, client in (("PreToolUse", "claude"), ("UserPromptSubmit", "codex")):

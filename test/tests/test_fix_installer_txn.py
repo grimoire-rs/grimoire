@@ -14,6 +14,7 @@ workspace in a state no later command could repair without ``--force``:
 - a destination whose bytes drifted from the record is refused, never
   silently deleted — and ``--force`` always clears the refusal.
 """
+
 from __future__ import annotations
 
 import json
@@ -47,12 +48,8 @@ needs_posix_permissions = pytest.mark.skipif(
 
 def _publish_two_versions(unique_repo: str):
     repo = f"{unique_repo}/code-review"
-    v1 = make_artifact(
-        repo, "skill", {"code-review/SKILL.md": SKILL_V1}, tag="1.0.0"
-    )
-    v2 = make_artifact(
-        repo, "skill", {"code-review/SKILL.md": SKILL_V2}, tag="2.0.0"
-    )
+    v1 = make_artifact(repo, "skill", {"code-review/SKILL.md": SKILL_V1}, tag="1.0.0")
+    v2 = make_artifact(repo, "skill", {"code-review/SKILL.md": SKILL_V2}, tag="2.0.0")
     return v1, v2
 
 
@@ -133,7 +130,9 @@ def test_mcp_refusal_leaves_every_client_config_untouched(
     cursor_config = project_dir / ".cursor/mcp.json"
     cursor_config.parent.mkdir(parents=True)
     cursor_config.write_text(
-        '{\n  "mcpServers": {\n    "grim-mcp": {"command": "user-owned"}\n  }\n}\n', encoding="utf-8", newline="\n"
+        '{\n  "mcpServers": {\n    "grim-mcp": {"command": "user-owned"}\n  }\n}\n',
+        encoding="utf-8",
+        newline="\n",
     )
     write_config(project_dir)
     runner.json("add", "--no-install", ref)
@@ -144,7 +143,9 @@ def test_mcp_refusal_leaves_every_client_config_untouched(
         f"{result.returncode}; {result.stderr}"
     )
     assert (
-        json.loads(cursor_config.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"]
+        json.loads(cursor_config.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"][
+            "command"
+        ]
         == "user-owned"
     ), "the refusal must leave the hand-authored member untouched"
 
@@ -183,7 +184,9 @@ def test_env_aliased_root_refuses_instead_of_deleting(
     grim.env["CLAUDE_CONFIG_DIR"] = str(alt_root)
     ref = f"{registry}/{unique_repo}/code-review:1.0.0"
     grim.run("add", "--global", ref)
-    assert (alt_root / "skills/code-review/SKILL.md").read_text(encoding="utf-8") == SKILL_V1
+    assert (alt_root / "skills/code-review/SKILL.md").read_text(
+        encoding="utf-8"
+    ) == SKILL_V1
 
     del grim.env["CLAUDE_CONFIG_DIR"]
     hand = grim.home / ".claude/skills/code-review/SKILL.md"
@@ -231,7 +234,5 @@ def test_partial_destination_file_is_never_a_permanent_wedge(
         f"{forced.returncode}: {forced.stderr}"
     )
     assert index.read_text(encoding="utf-8") == SKILL_V1
-    row = next(
-        r for r in runner.json("status")["items"] if r["name"] == "code-review"
-    )
+    row = next(r for r in runner.json("status")["items"] if r["name"] == "code-review")
     assert row["state"] == "installed", row

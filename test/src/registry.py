@@ -320,7 +320,9 @@ def list_tags(repo: str) -> list[str]:
     One unpaginated request: the registry's full list. Raises ``HTTPError``
     (404) for a repository the registry does not know.
     """
-    with urllib.request.urlopen(f"{REGISTRY_BASE}/v2/{repo}/tags/list", timeout=30) as resp:
+    with urllib.request.urlopen(
+        f"{REGISTRY_BASE}/v2/{repo}/tags/list", timeout=30
+    ) as resp:
         return sorted(json.loads(resp.read()).get("tags") or [])
 
 

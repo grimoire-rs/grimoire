@@ -5,6 +5,7 @@
 No registry involved: every source lives on disk and the whole flow runs
 with GRIM_OFFLINE=1 to prove path deps never touch the network.
 """
+
 from __future__ import annotations
 
 import json
@@ -62,9 +63,7 @@ def test_relock_is_byte_identical(grim_at, project_dir: Path) -> None:
     assert (project_dir / "grimoire.lock").read_bytes() == first
 
 
-def test_install_materializes_path_skill_offline(
-    grim_at, project_dir: Path
-) -> None:
+def test_install_materializes_path_skill_offline(grim_at, project_dir: Path) -> None:
     _skill(project_dir, "my-skill")
     _config(project_dir, "skills", "my-skill", "./skills/my-skill")
 
@@ -94,7 +93,10 @@ def test_path_rule_with_support_dir(grim_at, project_dir: Path) -> None:
     result = _offline(grim_at(project_dir)).run("lock", check=False)
 
     assert result.returncode == 65, f"got {result.returncode}; stderr: {result.stderr}"
-    assert "a rule can no longer ship a support directory (since grim 0.16.0)" in result.stderr, result.stderr
+    assert (
+        "a rule can no longer ship a support directory (since grim 0.16.0)"
+        in result.stderr
+    ), result.stderr
     assert not (project_dir / "grimoire.lock").exists()
 
 
@@ -106,14 +108,21 @@ def test_status_on_path_rule_with_support_files(grim_at, project_dir: Path) -> N
     result = _offline(grim_at(project_dir)).run("status", format="json", check=False)
 
     assert result.returncode == 0, result.stderr
-    assert [(i["name"], i["state"]) for i in json.loads(result.stdout)["items"]] == [("house-style", "stale")]
+    assert [(i["name"], i["state"]) for i in json.loads(result.stdout)["items"]] == [
+        ("house-style", "stale")
+    ]
     assert "no longer ship a support directory" not in result.stderr
 
 
-def test_status_warns_when_a_locked_path_rule_gains_support_files(grim_at, project_dir: Path) -> None:
+def test_status_warns_when_a_locked_path_rule_gains_support_files(
+    grim_at, project_dir: Path
+) -> None:
     """A rule locked and installed before the file appeared: `grim status`
     exits 0, reports it `outdated`, and warns with the refusal text."""
-    _write(project_dir / "rules" / "house-style.md", "---\npaths: ['**/*.rs']\n---\n# Style\n")
+    _write(
+        project_dir / "rules" / "house-style.md",
+        "---\npaths: ['**/*.rs']\n---\n# Style\n",
+    )
     _config(project_dir, "rules", "house-style", "./rules/house-style.md")
     runner = _offline(grim_at(project_dir))
     runner.run("lock")
@@ -123,8 +132,13 @@ def test_status_warns_when_a_locked_path_rule_gains_support_files(grim_at, proje
     result = runner.run("status", format="json", check=False)
 
     assert result.returncode == 0, result.stderr
-    assert [(i["name"], i["state"]) for i in json.loads(result.stdout)["items"]] == [("house-style", "outdated")]
-    assert "a rule can no longer ship a support directory (since grim 0.16.0)" in result.stderr, result.stderr
+    assert [(i["name"], i["state"]) for i in json.loads(result.stdout)["items"]] == [
+        ("house-style", "outdated")
+    ]
+    assert (
+        "a rule can no longer ship a support directory (since grim 0.16.0)"
+        in result.stderr
+    ), result.stderr
 
 
 def test_path_agent_via_kind_table(grim_at, project_dir: Path) -> None:
@@ -168,9 +182,7 @@ def test_source_edit_flags_outdated_and_update_rerenders(
     assert runner.json("status")["items"][0]["state"] == "installed"
 
 
-def test_update_unchanged_source_reports_unchanged(
-    grim_at, project_dir: Path
-) -> None:
+def test_update_unchanged_source_reports_unchanged(grim_at, project_dir: Path) -> None:
     _skill(project_dir, "my-skill")
     _config(project_dir, "skills", "my-skill", "./skills/my-skill")
 
@@ -215,9 +227,7 @@ def test_parent_relative_source_works(grim_at, tmp_path: Path) -> None:
     assert (project / ".claude" / "skills" / "my-skill" / "SKILL.md").is_file()
 
 
-def test_absolute_source_warns_in_project_scope(
-    grim_at, project_dir: Path
-) -> None:
+def test_absolute_source_warns_in_project_scope(grim_at, project_dir: Path) -> None:
     # Declared forward-slash (`as_posix`): a TOML basic string treats `\U`
     # as a unicode escape, and the config grammar is forward-slash-only.
     skill = _skill(project_dir, "my-skill")
@@ -243,19 +253,13 @@ def test_mixed_registry_and_path_config(
     sk = make_artifact(
         f"{unique_repo}/reg-skill",
         "skill",
-        {
-            "reg-skill/SKILL.md": (
-                "---\nname: reg-skill\ndescription: d\n---\n# reg\n"
-            )
-        },
+        {"reg-skill/SKILL.md": ("---\nname: reg-skill\ndescription: d\n---\n# reg\n")},
         tag="1",
     )
     _skill(project_dir, "my-skill")
     _write(
         project_dir / "grimoire.toml",
-        "[skills]\n"
-        f'reg-skill = "{sk.fq}"\n'
-        'my-skill = "./skills/my-skill"\n',
+        f'[skills]\nreg-skill = "{sk.fq}"\nmy-skill = "./skills/my-skill"\n',
     )
     runner = grim_at(project_dir)
     runner.run("lock")
@@ -374,7 +378,9 @@ def test_declared_install_state_record_has_no_dev_marker(
     runner.run("lock")
     runner.run("install", "--client", "claude")
 
-    state = json.loads((project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8")
+    )
     records = state["records"]
     assert len(records) == 1, f"exactly one record expected: {records}"
     assert records[0]["name"] == "my-skill"
@@ -398,16 +404,16 @@ def test_bare_install_refuses_when_source_content_drifted_since_lock(
         skill / "SKILL.md",
         "---\nname: my-skill\ndescription: Demo skill.\n---\n# Body v2\n",
     )
-    result = runner.run("--format", "json", "install", "--client", "claude", check=False)
+    result = runner.run(
+        "--format", "json", "install", "--client", "claude", check=False
+    )
     assert result.returncode == 65, result.stderr
     error = json.loads(result.stdout)["error"]
     assert error["reason"] == "stale-lock", error
     assert "changed since the lock was written" in error["message"], error
 
 
-def test_bare_install_refuses_when_source_missing(
-    grim_at, project_dir: Path
-) -> None:
+def test_bare_install_refuses_when_source_missing(grim_at, project_dir: Path) -> None:
     # F5: a bare `grim install` must fail-closed with exit 65 when the
     # locked path source no longer exists at all.
     skill = _skill(project_dir, "my-skill")
@@ -475,7 +481,8 @@ def test_symlinked_out_of_tree_secret_never_installed(
     leaked = [
         p
         for p in out_dir.rglob("*")
-        if p.is_file() and secret_marker in p.read_text(errors="ignore", encoding="utf-8")
+        if p.is_file()
+        and secret_marker in p.read_text(errors="ignore", encoding="utf-8")
     ]
     assert not leaked, f"secret content leaked into installed files: {leaked}"
 
@@ -560,14 +567,14 @@ def test_local_bundle_update_after_editing_members_rolls_lock_forward(
     runner.run("update")
 
     lock_after = (project_dir / "grimoire.lock").read_text(encoding="utf-8")
-    assert lock_after != lock_before, "editing the member set must roll the lock forward"
+    assert lock_after != lock_before, (
+        "editing the member set must roll the lock forward"
+    )
     assert "second" in lock_after
     assert second.digest in lock_after
 
 
-def test_local_bundle_relative_member_rejected_65(
-    grim_at, project_dir: Path
-) -> None:
+def test_local_bundle_relative_member_rejected_65(grim_at, project_dir: Path) -> None:
     # ADR sub-decision 5: a local bundle has no registry directory to
     # late-bind a `./`/`../` member against — relative members are only
     # valid inside a REGISTRY bundle.
@@ -603,7 +610,9 @@ def test_local_bundle_traversal_member_name_rejected_65(
     # Fail-closed: the traversal member never materialized anywhere in or above
     # the project (the guard fires before any file is written).
     for candidate in (project_dir / "evil", project_dir.parent / "evil"):
-        assert not candidate.exists(), f"traversal target must never be written: {candidate}"
+        assert not candidate.exists(), (
+            f"traversal target must never be written: {candidate}"
+        )
 
 
 def test_local_bundle_offline_reinstall_is_network_free(
@@ -674,17 +683,20 @@ def test_registry_only_lock_has_no_local_bundle_wire_keys(
     assert "\nhash = " not in lock
 
 
-def test_add_local_bundle_is_rejected_with_guidance(
-    grim_at, project_dir: Path
-) -> None:
+def test_add_local_bundle_is_rejected_with_guidance(grim_at, project_dir: Path) -> None:
     # v1 descope: a local bundle's supported path is a declared `[bundles]`
     # entry resolved by `grim lock`, not `grim add`. The reject is a usage
     # error (64) whose message guides the user to the supported flow.
-    _write(project_dir / "bundles" / "x.toml", '[skills]\ncode-review = "ghcr.io/acme/code-review:1"\n')
+    _write(
+        project_dir / "bundles" / "x.toml",
+        '[skills]\ncode-review = "ghcr.io/acme/code-review:1"\n',
+    )
     _write(project_dir / "grimoire.toml", "[bundles]\n")
 
     runner = _offline(grim_at(project_dir))
-    result = runner.run("add", "./bundles/x.toml", "--kind", "bundle", "--name", "x", check=False)
+    result = runner.run(
+        "add", "./bundles/x.toml", "--kind", "bundle", "--name", "x", check=False
+    )
     assert result.returncode == 64, result.stderr
     assert "[bundles]" in result.stderr, result.stderr
     assert "grim lock" in result.stderr, result.stderr

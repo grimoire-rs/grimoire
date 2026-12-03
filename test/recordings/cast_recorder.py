@@ -25,6 +25,7 @@ pullable registry with an unshortened digest and a short cwd, so nothing
 ever needs rewriting. ``assert_tables_column_aligned`` below is the
 regression guard for that invariant.
 """
+
 from __future__ import annotations
 
 import json
@@ -66,7 +67,9 @@ class CastRecording:
         header = json.dumps(header_dict)
         lines = [header]
         for event in self.events:
-            lines.append(json.dumps([round(event.timestamp, 3), event.event_type, event.data]))
+            lines.append(
+                json.dumps([round(event.timestamp, 3), event.event_type, event.data])
+            )
         return "\n".join(lines) + "\n"
 
     def auto_height(self, padding: int = 2, minimum: int = 5) -> CastRecording:
@@ -210,7 +213,9 @@ class CastRecorder:
                         emitted_up_to = safe_end
             except pexpect.TIMEOUT:
                 if time.monotonic() - wall_start > timeout:
-                    raise TimeoutError(f"Command timed out after {timeout}s. Buffer so far: {buffer!r}") from None
+                    raise TimeoutError(
+                        f"Command timed out after {timeout}s. Buffer so far: {buffer!r}"
+                    ) from None
             except pexpect.EOF:
                 remaining = buffer[emitted_up_to:]
                 if remaining and emit:
@@ -235,7 +240,9 @@ class CastRecorder:
 
         rc_str = re.sub(r"\x1b\[[^a-zA-Z]*[a-zA-Z]", "", rc_output).strip()
         if rc_str and rc_str != "0":
-            raise AssertionError(f"Command failed (rc={rc_str}): {cmd}\nOutput: {output}")
+            raise AssertionError(
+                f"Command failed (rc={rc_str}): {cmd}\nOutput: {output}"
+            )
 
         self._clock += self.inter_command_delay
         return output
@@ -255,7 +262,9 @@ class CastRecorder:
         for _ in _CURSOR_QUERY_RE.findall(chunk):
             self._shell.send("\x1b[1;1R")
 
-    def _without_sentinel(self, pending: str, *, final: bool = False) -> tuple[str, str]:
+    def _without_sentinel(
+        self, pending: str, *, final: bool = False
+    ) -> tuple[str, str]:
         """Split *pending* into (text safe to emit now, text held back).
 
         Complete prompt sentinels are dropped: the prompt is a recording
@@ -294,7 +303,9 @@ class CastRecorder:
             if remaining <= 0:
                 break
             try:
-                chunk = self._shell.read_nonblocking(size=4096, timeout=min(0.05, remaining))
+                chunk = self._shell.read_nonblocking(
+                    size=4096, timeout=min(0.05, remaining)
+                )
             except pexpect.TIMEOUT:
                 continue
             except pexpect.EOF:
@@ -327,7 +338,9 @@ class CastRecorder:
         self._shell.send(seq)
         return self._drain(wait)
 
-    def run_raw(self, cmd: str, keys: "list[tuple[str, float]]", *, timeout: int = 60) -> str:
+    def run_raw(
+        self, cmd: str, keys: "list[tuple[str, float]]", *, timeout: int = 60
+    ) -> str:
         """Type and launch *cmd*, then send each `(seq, wait)` pair in order
         via `send_keys`, and return the whole captured raw stream once the
         shell prompt sentinel comes back (the application exited).
@@ -363,12 +376,20 @@ class CastRecorder:
     def pause(self, seconds: float) -> None:
         self._clock += seconds
 
-    def build(self, title: str = "", theme: dict[str, str] | None = None) -> CastRecording:
+    def build(
+        self, title: str = "", theme: dict[str, str] | None = None
+    ) -> CastRecording:
         # Add a final empty event so the player holds the last frame visible.
         events = list(self._events)
         self._clock += self.end_pause
         events.append(CastEvent(self._clock, "o", ""))
-        return CastRecording(width=self.width, height=self.height, title=title, theme=theme, events=events)
+        return CastRecording(
+            width=self.width,
+            height=self.height,
+            title=title,
+            theme=theme,
+            events=events,
+        )
 
     @staticmethod
     def stripped(text: str) -> str:
@@ -438,12 +459,24 @@ def assert_tables_column_aligned(cast_path: Path) -> None:
             continue
         header_starts = [m.start() for m in _TOKEN_RE.finditer(header)]
         j = i + 1
-        while j < len(lines) and lines[j].strip() and not lines[j].startswith("$ ") and not _TABLE_HEADER_RE.match(lines[j]):
+        while (
+            j < len(lines)
+            and lines[j].strip()
+            and not lines[j].startswith("$ ")
+            and not _TABLE_HEADER_RE.match(lines[j])
+        ):
             row_starts = {m.start() for m in _TOKEN_RE.finditer(lines[j])}
             for col, h_start in enumerate(header_starts):
                 if h_start not in row_starts:
-                    misaligned.append(f"header {header!r} col {col} starts at {h_start}, row {lines[j]!r} has no cell there")
+                    misaligned.append(
+                        f"header {header!r} col {col} starts at {h_start}, row {lines[j]!r} has no cell there"
+                    )
             j += 1
         i = j
 
-    assert not misaligned, "misaligned table column(s) in " + str(cast_path) + ":\n" + "\n".join(misaligned)
+    assert not misaligned, (
+        "misaligned table column(s) in "
+        + str(cast_path)
+        + ":\n"
+        + "\n".join(misaligned)
+    )

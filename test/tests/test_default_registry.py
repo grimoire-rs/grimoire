@@ -10,6 +10,7 @@ included) is what gets persisted in both ``grimoire.toml`` and
 1. ``GRIM_DEFAULT_REGISTRY`` environment variable.
 2. ``[options].default_registry`` in the project config.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -73,7 +74,9 @@ def test_add_env_default_registry_beats_config_default(
     wrong_host = "wrong-registry.invalid:5000"
     cfg_path = project_dir / "grimoire.toml"
     cfg_path.write_text(
-        f'[options]\ndefault_registry = "{wrong_host}"\n\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        f'[options]\ndefault_registry = "{wrong_host}"\n\n[skills]\n\n[rules]\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner = grim_at(project_dir)
@@ -132,7 +135,9 @@ def test_add_config_default_registry_persists_fq_name(
     # write_config helper does not emit [options], so we write it manually.
     cfg_path = project_dir / "grimoire.toml"
     cfg_path.write_text(
-        f'[options]\ndefault_registry = "{REGISTRY_HOST}"\n\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        f'[options]\ndefault_registry = "{REGISTRY_HOST}"\n\n[skills]\n\n[rules]\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner = grim_at(project_dir)
@@ -175,7 +180,11 @@ def test_add_short_id_honors_global_registries_array(
         {"global-tool/SKILL.md": "---\nname: global-tool\ndescription: d\n---\n# G\n"},
         tag="1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[[registries]]\noci = "{REGISTRY_HOST}"\ndefault = true\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[[registries]]\noci = "{REGISTRY_HOST}"\ndefault = true\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     write_config(project_dir)
 
     runner = grim_at(project_dir)
@@ -209,11 +218,13 @@ def test_add_short_id_in_index_only_project_uses_default_chain(
         tag="stable",
     )
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\n'
+        "[[registries]]\n"
         'alias = "hub"\n'
         'index = "http://127.0.0.1:1/absent"\n'
-        'default = true\n'
-        '\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        "default = true\n"
+        "\n[skills]\n\n[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.env["GRIM_DEFAULT_REGISTRY"] = REGISTRY_HOST

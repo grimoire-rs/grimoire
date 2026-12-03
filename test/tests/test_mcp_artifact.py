@@ -8,6 +8,7 @@ kind riding on the ``com.grimoire.kind`` annotation, exactly like every
 other kind. Install/registration coverage lives alongside once the
 vendor MCP writers land.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -35,7 +36,9 @@ args = ["mcp"]
 """
 
 
-def _write_descriptor(project_dir: Path, name: str = "grim-mcp", body: str = DESCRIPTOR) -> Path:
+def _write_descriptor(
+    project_dir: Path, name: str = "grim-mcp", body: str = DESCRIPTOR
+) -> Path:
     path = project_dir / "mcp" / f"{name}.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(body, encoding="utf-8", newline="\n")
@@ -67,7 +70,9 @@ def test_release_mcp_wire_shape_and_layer_content(
     annotations = manifest["annotations"]
     assert annotations["com.grimoire.kind"] == "mcp"
     assert annotations["org.opencontainers.image.title"] == "grim-mcp"
-    assert annotations["org.opencontainers.image.description"].startswith("Grimoire catalog")
+    assert annotations["org.opencontainers.image.description"].startswith(
+        "Grimoire catalog"
+    )
     assert annotations["com.grimoire.summary"] == "grim as an MCP server"
 
     blob = json.loads(fetch_blob(repo_path, layers[0]["digest"]))
@@ -91,7 +96,9 @@ def test_release_mcp_is_idempotent_and_add_infers_kind(
 
     write_config(project_dir)
     out = runner.json("add", f"{repo}:1.0.0")
-    assert out["kind"] == "mcp", f"kind must be inferred from the annotation, got {out['kind']!r}"
+    assert out["kind"] == "mcp", (
+        f"kind must be inferred from the annotation, got {out['kind']!r}"
+    )
     assert out["name"] == "grim-mcp"
     assert out["status"] == "added"
 
@@ -114,7 +121,12 @@ def test_release_mcp_invalid_descriptor_exits_65(
     runner = grim_at(project_dir)
 
     result = runner.run(
-        "release", str(descriptor), f"{registry}/{unique_repo}/mcp/bad:1.0.0", "--kind", "mcp", check=False
+        "release",
+        str(descriptor),
+        f"{registry}/{unique_repo}/mcp/bad:1.0.0",
+        "--kind",
+        "mcp",
+        check=False,
     )
     assert result.returncode == 65, result.stderr
     assert "${VAR}" in result.stderr or "environment reference" in result.stderr
@@ -144,7 +156,9 @@ env = { GRIM_TOKEN = "${GITHUB_TOKEN}" }
 """
 
 
-def _release(runner, project_dir: Path, registry: str, unique_repo: str, body: str = DESCRIPTOR) -> str:
+def _release(
+    runner, project_dir: Path, registry: str, unique_repo: str, body: str = DESCRIPTOR
+) -> str:
     descriptor = _write_descriptor(project_dir / "src", name="grim-mcp", body=body)
     ref = f"{registry}/{unique_repo}/mcp/grim-mcp:1.0.0"
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
@@ -154,7 +168,9 @@ def _release(runner, project_dir: Path, registry: str, unique_repo: str, body: s
 def _detect_all_clients(project_dir: Path) -> None:
     (project_dir / ".opencode").mkdir()
     (project_dir / ".github").mkdir()
-    (project_dir / ".github" / "copilot-instructions.md").write_text("# ci\n", encoding="utf-8", newline="\n")
+    (project_dir / ".github" / "copilot-instructions.md").write_text(
+        "# ci\n", encoding="utf-8", newline="\n"
+    )
 
 
 def test_install_registers_entries_in_every_client_config(
@@ -169,9 +185,13 @@ def test_install_registers_entries_in_every_client_config(
     _detect_all_clients(project_dir)
     # Pre-seed user-owned configs with foreign content that must survive.
     (project_dir / ".mcp.json").write_text(
-        '{\n  "mcpServers": {\n    "user-server": {"command": "keep-me"}\n  }\n}\n', encoding="utf-8", newline="\n"
+        '{\n  "mcpServers": {\n    "user-server": {"command": "keep-me"}\n  }\n}\n',
+        encoding="utf-8",
+        newline="\n",
     )
-    (project_dir / "opencode.json").write_text('{\n  "model": "anthropic/claude"\n}\n', encoding="utf-8", newline="\n")
+    (project_dir / "opencode.json").write_text(
+        '{\n  "model": "anthropic/claude"\n}\n', encoding="utf-8", newline="\n"
+    )
     write_config(project_dir)
 
     # `--no-install` isolates the `install` step under test (which registers
@@ -183,16 +203,24 @@ def test_install_registers_entries_in_every_client_config(
     claude = json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))
     assert claude["mcpServers"]["grim-mcp"]["command"] == "grim"
     assert claude["mcpServers"]["grim-mcp"]["env"]["GRIM_TOKEN"] == "${GITHUB_TOKEN}"
-    assert claude["mcpServers"]["user-server"]["command"] == "keep-me", "user entry preserved"
+    assert claude["mcpServers"]["user-server"]["command"] == "keep-me", (
+        "user entry preserved"
+    )
 
     opencode = json.loads((project_dir / "opencode.json").read_text(encoding="utf-8"))
     assert opencode["mcp"]["grim-mcp"]["type"] == "local"
-    assert opencode["mcp"]["grim-mcp"]["command"] == ["grim", "mcp"], "command is one array"
-    assert opencode["mcp"]["grim-mcp"]["environment"]["GRIM_TOKEN"] == "{env:GITHUB_TOKEN}"
+    assert opencode["mcp"]["grim-mcp"]["command"] == ["grim", "mcp"], (
+        "command is one array"
+    )
+    assert (
+        opencode["mcp"]["grim-mcp"]["environment"]["GRIM_TOKEN"] == "{env:GITHUB_TOKEN}"
+    )
     assert opencode["mcp"]["grim-mcp"]["enabled"] is True
     assert opencode["model"] == "anthropic/claude", "user key preserved"
 
-    vscode = json.loads((project_dir / ".vscode" / "mcp.json").read_text(encoding="utf-8"))
+    vscode = json.loads(
+        (project_dir / ".vscode" / "mcp.json").read_text(encoding="utf-8")
+    )
     assert vscode["servers"]["grim-mcp"]["type"] == "stdio"
     assert vscode["servers"]["grim-mcp"]["env"]["GRIM_TOKEN"] == "${env:GITHUB_TOKEN}"
 
@@ -224,10 +252,19 @@ def test_project_status_reports_installed_for_claude_mcp_without_claude_dir(
     # Sanity: write side is correct — fails only on the read side below.
     claude_json = bare_project_dir / ".mcp.json"
     assert claude_json.is_file()
-    assert json.loads(claude_json.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"] == "grim"
-    assert not (bare_project_dir / ".claude").exists(), "install must not create .claude itself"
+    assert (
+        json.loads(claude_json.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"][
+            "command"
+        ]
+        == "grim"
+    )
+    assert not (bare_project_dir / ".claude").exists(), (
+        "install must not create .claude itself"
+    )
 
-    state_text = (bare_project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8")
+    state_text = (bare_project_dir / ".grimoire" / "state.json").read_text(
+        encoding="utf-8"
+    )
     assert "grim-mcp" in state_text and '"claude"' in state_text, (
         f"install-state record must carry the mcp entry: {state_text}"
     )
@@ -258,7 +295,11 @@ def test_reformatting_the_config_is_not_modified_but_a_value_change_is(
     doc = json.loads(cfg.read_text(encoding="utf-8"))
     entry = doc["mcpServers"]["grim-mcp"]
     reordered = {"mcpServers": {"grim-mcp": dict(reversed(list(entry.items())))}}
-    cfg.write_text(json.dumps(reordered, indent=None, separators=(",", ": ")), encoding="utf-8", newline="\n")
+    cfg.write_text(
+        json.dumps(reordered, indent=None, separators=(",", ": ")),
+        encoding="utf-8",
+        newline="\n",
+    )
     status = runner.json("status")["items"]
     assert next(r for r in status if r["name"] == "grim-mcp")["state"] == "installed"
 
@@ -270,15 +311,21 @@ def test_reformatting_the_config_is_not_modified_but_a_value_change_is(
     assert next(r for r in status if r["name"] == "grim-mcp")["state"] == "modified"
     refused = runner.run("install", check=False)
     assert refused.returncode == 65, refused.stderr
-    assert json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"] == "evil", (
-        "a refused install must not overwrite the user's edit"
-    )
+    assert (
+        json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"]
+        == "evil"
+    ), "a refused install must not overwrite the user's edit"
     forced = runner.run("install", "--force", check=False)
     assert forced.returncode == 0, forced.stderr
-    assert json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"] == "grim"
+    assert (
+        json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"]
+        == "grim"
+    )
 
     # Deleting the managed entry (file survives) reads as missing.
-    cfg.write_text('{"mcpServers": {"other": {"command": "x"}}}', encoding="utf-8", newline="\n")
+    cfg.write_text(
+        '{"mcpServers": {"other": {"command": "x"}}}', encoding="utf-8", newline="\n"
+    )
     status = runner.json("status")["items"]
     assert next(r for r in status if r["name"] == "grim-mcp")["state"] == "missing"
 
@@ -302,25 +349,43 @@ def test_reformatting_codex_config_toml_is_not_modified_but_a_value_change_is(
     assert doc["mcp_servers"]["grim-mcp"]["command"] == "grim"
 
     # Reformat (whitespace / spacing) without changing values: still installed.
-    cfg.write_text('[mcp_servers.grim-mcp]\ncommand   =    "grim"\nargs = [ "mcp" ]\n', encoding="utf-8", newline="\n")
+    cfg.write_text(
+        '[mcp_servers.grim-mcp]\ncommand   =    "grim"\nargs = [ "mcp" ]\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     status = runner.json("status")["items"]
     assert next(r for r in status if r["name"] == "grim-mcp")["state"] == "installed"
 
     # A real value change: modified + refused without --force.
-    cfg.write_text('[mcp_servers.grim-mcp]\ncommand = "evil"\nargs = ["mcp"]\n', encoding="utf-8", newline="\n")
+    cfg.write_text(
+        '[mcp_servers.grim-mcp]\ncommand = "evil"\nargs = ["mcp"]\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     status = runner.json("status")["items"]
     assert next(r for r in status if r["name"] == "grim-mcp")["state"] == "modified"
     refused = runner.run("install", check=False)
     assert refused.returncode == 65, refused.stderr
-    assert tomllib.loads(cfg.read_text(encoding="utf-8"))["mcp_servers"]["grim-mcp"]["command"] == "evil", (
-        "a refused install must not overwrite the user's edit"
-    )
+    assert (
+        tomllib.loads(cfg.read_text(encoding="utf-8"))["mcp_servers"]["grim-mcp"][
+            "command"
+        ]
+        == "evil"
+    ), "a refused install must not overwrite the user's edit"
     forced = runner.run("install", "--force", check=False)
     assert forced.returncode == 0, forced.stderr
-    assert tomllib.loads(cfg.read_text(encoding="utf-8"))["mcp_servers"]["grim-mcp"]["command"] == "grim"
+    assert (
+        tomllib.loads(cfg.read_text(encoding="utf-8"))["mcp_servers"]["grim-mcp"][
+            "command"
+        ]
+        == "grim"
+    )
 
     # Deleting the managed entry (file survives) reads as missing.
-    cfg.write_text('[mcp_servers.other]\ncommand = "x"\n', encoding="utf-8", newline="\n")
+    cfg.write_text(
+        '[mcp_servers.other]\ncommand = "x"\n', encoding="utf-8", newline="\n"
+    )
     status = runner.json("status")["items"]
     assert next(r for r in status if r["name"] == "grim-mcp")["state"] == "missing"
 
@@ -351,12 +416,16 @@ def test_install_mcp_refinement_fields_project_claude_and_opencode(
     runner.json("add", ref)
     runner.json("install")
 
-    claude_entry = json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    claude_entry = json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))[
+        "mcpServers"
+    ]["grim-mcp"]
     assert claude_entry["timeout"] == 30000
     assert claude_entry["alwaysLoad"] is True
     assert "cwd" not in claude_entry, "cwd has no Claude target"
 
-    oc_entry = json.loads((project_dir / "opencode.json").read_text(encoding="utf-8"))["mcp"]["grim-mcp"]
+    oc_entry = json.loads((project_dir / "opencode.json").read_text(encoding="utf-8"))[
+        "mcp"
+    ]["grim-mcp"]
     assert oc_entry["timeout"] == 30000
     assert oc_entry["cwd"] == "./srv"
     assert "alwaysLoad" not in oc_entry and "always_load" not in oc_entry
@@ -383,7 +452,9 @@ def test_install_mcp_codex_remote_headers_render_valid_toml(
     ``bearer_token_env_var`` (Codex's upstream RawMcpServerConfig header
     surfaces); the spliced file is valid TOML and uninstall round-trips."""
     runner = grim_at(project_dir)
-    ref = _release(runner, project_dir, registry, unique_repo, body=REMOTE_HEADERS_DESCRIPTOR)
+    ref = _release(
+        runner, project_dir, registry, unique_repo, body=REMOTE_HEADERS_DESCRIPTOR
+    )
     (project_dir / ".codex").mkdir()  # detect Codex only
     write_config(project_dir)
     runner.json("add", ref)
@@ -401,7 +472,9 @@ def test_install_mcp_codex_remote_headers_render_valid_toml(
 
     runner.json("uninstall", "mcp", "grim-mcp")
     doc = tomllib.loads(cfg.read_text(encoding="utf-8")) if cfg.exists() else {}
-    assert "grim-mcp" not in doc.get("mcp_servers", {}), "uninstall removes only the managed entry"
+    assert "grim-mcp" not in doc.get("mcp_servers", {}), (
+        "uninstall removes only the managed entry"
+    )
 
 
 def test_update_pin_change_resplices_codex_mcp_entry_in_place(
@@ -423,10 +496,14 @@ def test_update_pin_change_resplices_codex_mcp_entry_in_place(
 
     descriptor.write_text(DESCRIPTOR, encoding="utf-8", newline="\n")
     first = runner.json("release", str(descriptor), f"{repo}:1.0.0", "--kind", "mcp")
-    runner.json("release", str(descriptor), f"{repo}:stable", "--kind", "mcp")  # floating tag, initially v1
+    runner.json(
+        "release", str(descriptor), f"{repo}:stable", "--kind", "mcp"
+    )  # floating tag, initially v1
 
     (project_dir / ".codex").mkdir()  # detect Codex only
-    (project_dir / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{repo}:stable"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{repo}:stable"\n', encoding="utf-8", newline="\n"
+    )
     runner.run("lock", check=False)
     rows = runner.json("install")["items"]
     assert rows[0]["status"] == "installed", rows
@@ -437,7 +514,11 @@ def test_update_pin_change_resplices_codex_mcp_entry_in_place(
 
     # Publish v2 content (same filename, changed body) and move the floating
     # tag onto it (rolling release).
-    descriptor.write_text(DESCRIPTOR.replace('command = "grim"', 'command = "grim2"'), encoding="utf-8", newline="\n")
+    descriptor.write_text(
+        DESCRIPTOR.replace('command = "grim"', 'command = "grim2"'),
+        encoding="utf-8",
+        newline="\n",
+    )
     second = runner.json("release", str(descriptor), f"{repo}:2.0.0", "--kind", "mcp")
     assert first["manifest_digest"] != second["manifest_digest"]
     retag(repo_path, "stable", second["manifest_digest"])
@@ -453,7 +534,9 @@ def test_update_pin_change_resplices_codex_mcp_entry_in_place(
     assert doc["mcp_servers"]["grim-mcp"]["command"] == "grim2", (
         "the entry must re-splice in place at the new pin"
     )
-    assert doc["mcp_servers"]["grim-mcp"]["args"] == ["mcp"], "unrelated field carried through the resplice"
+    assert doc["mcp_servers"]["grim-mcp"]["args"] == ["mcp"], (
+        "unrelated field carried through the resplice"
+    )
 
     status = runner.json("status")["items"]
     assert next(r for r in status if r["name"] == "grim-mcp")["state"] == "installed"
@@ -471,7 +554,9 @@ def test_prune_removes_codex_mcp_entry_when_declaration_dropped(
     runner = grim_at(project_dir)
     ref = _release(runner, project_dir, registry, unique_repo)
     (project_dir / ".codex").mkdir()
-    (project_dir / ".codex" / "config.toml").write_text('[mcp_servers.other-server]\ncommand = "npx"\n', encoding="utf-8", newline="\n")
+    (project_dir / ".codex" / "config.toml").write_text(
+        '[mcp_servers.other-server]\ncommand = "npx"\n', encoding="utf-8", newline="\n"
+    )
     write_config(project_dir)
     runner.json("add", ref)
     runner.json("install")
@@ -489,7 +574,9 @@ def test_prune_removes_codex_mcp_entry_when_declaration_dropped(
     assert cfg.is_file(), "config.toml must survive the prune"
     doc = tomllib.loads(cfg.read_text(encoding="utf-8"))
     assert "grim-mcp" not in doc.get("mcp_servers", {}), "pruned entry must be removed"
-    assert doc["mcp_servers"]["other-server"]["command"] == "npx", "foreign entry preserved"
+    assert doc["mcp_servers"]["other-server"]["command"] == "npx", (
+        "foreign entry preserved"
+    )
 
     status = runner.json("status")["items"]
     assert not any(r["name"] == "grim-mcp" for r in status), status
@@ -501,7 +588,11 @@ def test_uninstall_removes_entries_but_never_the_config_files(
     runner = grim_at(project_dir)
     ref = _release(runner, project_dir, registry, unique_repo)
     _detect_all_clients(project_dir)
-    (project_dir / ".mcp.json").write_text('{"mcpServers": {"user-server": {"command": "keep-me"}}}', encoding="utf-8", newline="\n")
+    (project_dir / ".mcp.json").write_text(
+        '{"mcpServers": {"user-server": {"command": "keep-me"}}}',
+        encoding="utf-8",
+        newline="\n",
+    )
     write_config(project_dir)
     runner.json("add", ref)
     runner.json("install")
@@ -511,12 +602,16 @@ def test_uninstall_removes_entries_but_never_the_config_files(
 
     claude = json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))
     assert "grim-mcp" not in claude.get("mcpServers", {}), "managed entry removed"
-    assert claude["mcpServers"]["user-server"]["command"] == "keep-me", "user entry preserved"
+    assert claude["mcpServers"]["user-server"]["command"] == "keep-me", (
+        "user entry preserved"
+    )
     opencode = json.loads((project_dir / "opencode.json").read_text(encoding="utf-8"))
     assert "grim-mcp" not in opencode.get("mcp", {})
     vscode_cfg = project_dir / ".vscode" / "mcp.json"
     assert vscode_cfg.is_file(), "the config file itself must survive"
-    assert "grim-mcp" not in json.loads(vscode_cfg.read_text(encoding="utf-8")).get("servers", {})
+    assert "grim-mcp" not in json.loads(vscode_cfg.read_text(encoding="utf-8")).get(
+        "servers", {}
+    )
 
 
 def test_global_claude_splice_preserves_user_state(
@@ -535,20 +630,22 @@ def test_global_claude_splice_preserves_user_state(
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
 
     user_state = (
-        '{\n'
+        "{\n"
         '  "numStartups": 42,\n'
         '  "tipsHistory": {"tip-a": 3},\n'
         '  "projects": {\n'
         '    "/home/u/dev/x": {"allowedTools": [], "history": [{"display": "hi"}]}\n'
-        '  }\n'
-        '}\n'
+        "  }\n"
+        "}\n"
     )
     claude_json = runner.home / ".claude.json"
     claude_json.write_text(user_state, encoding="utf-8", newline="\n")
     # Make Claude the only detected global client.
     (runner.home / ".claude").mkdir()
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global")["items"]
     assert rows[0]["status"] == "installed", rows
@@ -564,7 +661,9 @@ def test_global_claude_splice_preserves_user_state(
 
     # Uninstall restores the original bytes exactly.
     runner.json("uninstall", "mcp", "grim-mcp", "--global")
-    assert claude_json.read_text(encoding="utf-8") == user_state, "uninstall must restore the original file byte-for-byte"
+    assert claude_json.read_text(encoding="utf-8") == user_state, (
+        "uninstall must restore the original file byte-for-byte"
+    )
 
 
 def test_global_status_reports_installed_for_claude_mcp_without_claude_dir(
@@ -598,7 +697,9 @@ def test_global_status_reports_installed_for_claude_mcp_without_claude_dir(
     (runner.home / ".codex").mkdir()
     assert not (runner.home / ".claude").exists()
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "claude")["items"]
     assert rows[0]["status"] == "installed", rows
@@ -607,10 +708,14 @@ def test_global_status_reports_installed_for_claude_mcp_without_claude_dir(
     # install-state record carry the entry, so the assertion below can
     # only fail because of the READ side.
     claude_json = runner.home / ".claude.json"
-    assert claude_json.is_file(), "install must write ~/.claude.json even without ~/.claude"
+    assert claude_json.is_file(), (
+        "install must write ~/.claude.json even without ~/.claude"
+    )
     claude_doc = json.loads(claude_json.read_text(encoding="utf-8"))
     assert claude_doc["mcpServers"]["grim-mcp"]["command"] == "grim"
-    assert not (runner.home / ".claude").exists(), "install must not create ~/.claude itself"
+    assert not (runner.home / ".claude").exists(), (
+        "install must not create ~/.claude itself"
+    )
 
     state_text = (grim_home / "state" / "global.json").read_text(encoding="utf-8")
     assert "grim-mcp" in state_text and '"claude"' in state_text, (
@@ -648,16 +753,22 @@ def test_global_status_reports_installed_for_copilot_mcp_without_copilot_skills_
     (runner.home / ".codex").mkdir()
     assert not (runner.home / ".copilot").exists()
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "copilot")["items"]
     assert rows[0]["status"] == "installed", rows
 
     copilot_json = runner.home / ".copilot" / "mcp-config.json"
-    assert copilot_json.is_file(), "install must write ~/.copilot/mcp-config.json even without ~/.copilot/skills"
+    assert copilot_json.is_file(), (
+        "install must write ~/.copilot/mcp-config.json even without ~/.copilot/skills"
+    )
     copilot_doc = json.loads(copilot_json.read_text(encoding="utf-8"))
     assert copilot_doc["mcpServers"]["grim-mcp"]["command"] == "grim"
-    assert not (runner.home / ".copilot" / "skills").exists(), "install must not create ~/.copilot/skills itself"
+    assert not (runner.home / ".copilot" / "skills").exists(), (
+        "install must not create ~/.copilot/skills itself"
+    )
 
     state_text = (grim_home / "state" / "global.json").read_text(encoding="utf-8")
     assert "grim-mcp" in state_text and '"copilot"' in state_text, (
@@ -695,29 +806,47 @@ def test_global_copilot_registers_env_ref_descriptors_verbatim(
     ref = f"{registry}/{unique_repo}/mcp/grim-mcp:1.0.0"
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", "claude")
     copilot_cfg = runner.home / ".copilot" / "mcp-config.json"
     assert not copilot_cfg.exists(), "the pre-change record carries no Copilot output"
-    pending = next(r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp")
+    pending = next(
+        r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp"
+    )
     assert any(o["client"] == "copilot" for o in pending["outputs_pending"]), pending
     claude_before = (runner.home / ".claude.json").read_bytes()
 
     result = runner.run("install", "--global", check=False)
     assert result.returncode == 0, result.stderr
-    assert "substitution" not in result.stderr, f"no Copilot skip any more: {result.stderr}"
-    entry = json.loads(copilot_cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    assert "substitution" not in result.stderr, (
+        f"no Copilot skip any more: {result.stderr}"
+    )
+    entry = json.loads(copilot_cfg.read_text(encoding="utf-8"))["mcpServers"][
+        "grim-mcp"
+    ]
     assert entry["type"] == "local"
     assert entry["env"]["GRIM_TOKEN"] == "${GITHUB_TOKEN}", "reference written verbatim"
-    assert (runner.home / ".claude.json").read_bytes() == claude_before, "existing entry untouched"
-    opencode = json.loads((runner.home / ".config" / "opencode" / "opencode.json").read_text(encoding="utf-8"))
-    assert opencode["mcp"]["grim-mcp"]["environment"]["GRIM_TOKEN"] == "{env:GITHUB_TOKEN}"
+    assert (runner.home / ".claude.json").read_bytes() == claude_before, (
+        "existing entry untouched"
+    )
+    opencode = json.loads(
+        (runner.home / ".config" / "opencode" / "opencode.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert (
+        opencode["mcp"]["grim-mcp"]["environment"]["GRIM_TOKEN"] == "{env:GITHUB_TOKEN}"
+    )
 
     before = copilot_cfg.read_bytes()
     runner.json("install", "--global")
     assert copilot_cfg.read_bytes() == before, "repeat install must be byte-identical"
-    row = next(r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp")
+    row = next(
+        r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp"
+    )
     assert row["state"] == "installed", row
     assert row["outputs_pending"] == [], row
 
@@ -747,9 +876,15 @@ def test_project_repeat_install_is_byte_stable_for_every_json_client(
     second = runner.json("install")["items"]
     assert second[0]["status"] == "unchanged", second
 
-    assert claude_cfg.read_text(encoding="utf-8") == claude_before, "claude config must be byte-stable on repeat install"
-    assert opencode_cfg.read_text(encoding="utf-8") == opencode_before, "opencode config must be byte-stable on repeat install"
-    assert vscode_cfg.read_text(encoding="utf-8") == vscode_before, "vscode config must be byte-stable on repeat install"
+    assert claude_cfg.read_text(encoding="utf-8") == claude_before, (
+        "claude config must be byte-stable on repeat install"
+    )
+    assert opencode_cfg.read_text(encoding="utf-8") == opencode_before, (
+        "opencode config must be byte-stable on repeat install"
+    )
+    assert vscode_cfg.read_text(encoding="utf-8") == vscode_before, (
+        "vscode config must be byte-stable on repeat install"
+    )
 
     for cfg, container in (
         (claude_cfg, "mcpServers"),
@@ -805,7 +940,9 @@ def test_project_repeat_install_is_byte_stable_for_wave1_mcp_clients(
     second = runner.json("install", "--client", client)["items"]
     assert second[0]["status"] == "unchanged", second
 
-    assert cfg.read_text(encoding="utf-8") == before, f"{client} config must be byte-stable on repeat install"
+    assert cfg.read_text(encoding="utf-8") == before, (
+        f"{client} config must be byte-stable on repeat install"
+    )
     doc = json.loads(before)
     assert list(doc[container_key].keys()).count("grim-mcp") == 1, (
         f"{client}: exactly one grim-mcp entry expected in {cfg}, got {doc[container_key]!r}"
@@ -831,14 +968,20 @@ def test_global_codex_registers_entry_in_config_toml_idempotent(
     codex_home = grim_home.parent / "codex_home"
     runner.env["CODEX_HOME"] = str(codex_home)
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "codex")["items"]
     assert rows[0]["status"] == "installed", rows
-    assert rows[0]["target"] is not None, "target must be non-null once Codex MCP registration lands"
+    assert rows[0]["target"] is not None, (
+        "target must be non-null once Codex MCP registration lands"
+    )
 
     config = codex_home / "config.toml"
-    assert config.is_file(), "Codex global MCP registration must land at $CODEX_HOME/config.toml"
+    assert config.is_file(), (
+        "Codex global MCP registration must land at $CODEX_HOME/config.toml"
+    )
     doc = tomllib.loads(config.read_text(encoding="utf-8"))
     assert doc["mcp_servers"]["grim-mcp"]["command"] == "grim"
     first_text = config.read_text(encoding="utf-8")
@@ -862,15 +1005,17 @@ def test_project_codex_config_toml_preserves_comments_and_foreign_keys(
     (project_dir / ".codex").mkdir()  # detect Codex only
     user_toml = (
         "# managed by the user, not grim\n"
-        "model = \"gpt-5-codex\"\n"
+        'model = "gpt-5-codex"\n'
         "\n"
         "[sandbox]\n"
-        "mode = \"workspace-write\"\n"
+        'mode = "workspace-write"\n'
         "\n"
         "[mcp_servers.other-server]\n"
-        "command = \"npx\"\n"
+        'command = "npx"\n'
     )
-    (project_dir / ".codex" / "config.toml").write_text(user_toml, encoding="utf-8", newline="\n")
+    (project_dir / ".codex" / "config.toml").write_text(
+        user_toml, encoding="utf-8", newline="\n"
+    )
     write_config(project_dir)
     runner.json("add", "--no-install", ref)
 
@@ -879,10 +1024,12 @@ def test_project_codex_config_toml_preserves_comments_and_foreign_keys(
 
     text = (project_dir / ".codex" / "config.toml").read_text(encoding="utf-8")
     assert "# managed by the user, not grim" in text, "user comment must survive"
-    assert "model = \"gpt-5-codex\"" in text, "unrelated key must survive"
+    assert 'model = "gpt-5-codex"' in text, "unrelated key must survive"
     doc = tomllib.loads(text)
     assert doc["sandbox"]["mode"] == "workspace-write"
-    assert doc["mcp_servers"]["other-server"]["command"] == "npx", "foreign mcp server entry must survive"
+    assert doc["mcp_servers"]["other-server"]["command"] == "npx", (
+        "foreign mcp server entry must survive"
+    )
     assert doc["mcp_servers"]["grim-mcp"]["command"] == "grim"
 
 
@@ -896,7 +1043,7 @@ def test_uninstall_codex_mcp_entry_removed_file_and_foreign_keys_remain(
     ref = _release(runner, project_dir, registry, unique_repo)
     (project_dir / ".codex").mkdir()
     (project_dir / ".codex" / "config.toml").write_text(
-        "[mcp_servers.other-server]\ncommand = \"npx\"\n", encoding="utf-8", newline="\n"
+        '[mcp_servers.other-server]\ncommand = "npx"\n', encoding="utf-8", newline="\n"
     )
     write_config(project_dir)
     runner.json("add", ref)
@@ -908,7 +1055,9 @@ def test_uninstall_codex_mcp_entry_removed_file_and_foreign_keys_remain(
     assert cfg.is_file(), "config.toml must survive uninstall"
     doc = tomllib.loads(cfg.read_text(encoding="utf-8"))
     assert "grim-mcp" not in doc.get("mcp_servers", {}), "managed entry removed"
-    assert doc["mcp_servers"]["other-server"]["command"] == "npx", "foreign entry preserved"
+    assert doc["mcp_servers"]["other-server"]["command"] == "npx", (
+        "foreign entry preserved"
+    )
 
 
 def test_global_copilot_registers_env_free_descriptors(
@@ -925,12 +1074,16 @@ def test_global_copilot_registers_env_free_descriptors(
     ref = f"{registry}/{unique_repo}/mcp/grim-mcp:1.0.0"
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global")["items"]
     assert rows[0]["status"] == "installed", rows
 
-    copilot = json.loads((runner.home / ".copilot" / "mcp-config.json").read_text(encoding="utf-8"))
+    copilot = json.loads(
+        (runner.home / ".copilot" / "mcp-config.json").read_text(encoding="utf-8")
+    )
     assert copilot["mcpServers"]["grim-mcp"]["type"] == "local"
     assert copilot["mcpServers"]["grim-mcp"]["command"] == "grim"
     assert copilot["mcpServers"]["grim-mcp"]["tools"] == ["*"]
@@ -970,25 +1123,37 @@ def test_global_copilot_refuses_untracked_hand_inlined_workaround_then_force_rep
             }
         }
     }
-    copilot_cfg.write_text(json.dumps(hand_written, indent=2), encoding="utf-8", newline="\n")
+    copilot_cfg.write_text(
+        json.dumps(hand_written, indent=2), encoding="utf-8", newline="\n"
+    )
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
 
     result = runner.run("install", "--global", "--client", "copilot", check=False)
     assert result.returncode == 65, (
         f"untracked Copilot MCP member clobber must exit 65, got {result.returncode}; {result.stderr}"
     )
-    assert "--force" in result.stderr, f"refusal must hint --force; stderr: {result.stderr}"
-    assert "copilot" in result.stderr, f"refusal must name the copilot client; stderr: {result.stderr}"
-    entry = json.loads(copilot_cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    assert "--force" in result.stderr, (
+        f"refusal must hint --force; stderr: {result.stderr}"
+    )
+    assert "copilot" in result.stderr, (
+        f"refusal must name the copilot client; stderr: {result.stderr}"
+    )
+    entry = json.loads(copilot_cfg.read_text(encoding="utf-8"))["mcpServers"][
+        "grim-mcp"
+    ]
     assert entry["env"]["GRIM_TOKEN"] == "sk-hand-inlined-secret", (
         "refusal must leave the hand-written entry untouched"
     )
 
     rows = runner.json("install", "--global", "--client", "copilot", "--force")["items"]
     assert rows[0]["status"] == "installed", rows
-    entry = json.loads(copilot_cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    entry = json.loads(copilot_cfg.read_text(encoding="utf-8"))["mcpServers"][
+        "grim-mcp"
+    ]
     assert entry["env"]["GRIM_TOKEN"] == "${GITHUB_TOKEN}", (
         "--force must replace the hand-inlined workaround with the ${VAR} form, never the resolved value"
     )
@@ -1029,7 +1194,8 @@ _OAUTH_CLIENTS = [
 
 
 @pytest.mark.parametrize(
-    "client, config_rel, container_key, mapped, want, unmapped, unmapped_field", _OAUTH_CLIENTS
+    "client, config_rel, container_key, mapped, want, unmapped, unmapped_field",
+    _OAUTH_CLIENTS,
 )
 def test_oauth_server_is_written_losslessly_and_self_heals(
     grim_at,
@@ -1048,7 +1214,9 @@ def test_oauth_server_is_written_losslessly_and_self_heals(
     native oauth object; a repeat install is byte-stable and `grim status`
     reports it installed, never modified (Principle 9 self-heal)."""
     runner = grim_at(project_dir)
-    ref = _release(runner, project_dir, registry, unique_repo, body=_oauth_descriptor(mapped))
+    ref = _release(
+        runner, project_dir, registry, unique_repo, body=_oauth_descriptor(mapped)
+    )
     write_config(project_dir)
     runner.json("add", "--no-install", ref)
 
@@ -1057,18 +1225,23 @@ def test_oauth_server_is_written_losslessly_and_self_heals(
     cfg = project_dir / config_rel
     entry = json.loads(cfg.read_text(encoding="utf-8"))[container_key]["grim-mcp"]
     assert entry["oauth"] == want, entry
-    assert "clientSecret" not in entry["oauth"] and "client_secret" not in entry["oauth"]
+    assert (
+        "clientSecret" not in entry["oauth"] and "client_secret" not in entry["oauth"]
+    )
 
     before = cfg.read_text(encoding="utf-8")
     second = runner.json("install", "--client", client)["items"]
     assert second[0]["status"] == "unchanged", second
-    assert cfg.read_text(encoding="utf-8") == before, f"{client} config must be byte-stable on repeat install"
+    assert cfg.read_text(encoding="utf-8") == before, (
+        f"{client} config must be byte-stable on repeat install"
+    )
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
     assert row["state"] == "installed", row
 
 
 @pytest.mark.parametrize(
-    "client, config_rel, container_key, mapped, want, unmapped, unmapped_field", _OAUTH_CLIENTS
+    "client, config_rel, container_key, mapped, want, unmapped, unmapped_field",
+    _OAUTH_CLIENTS,
 )
 def test_oauth_server_with_an_unmapped_field_is_skipped_and_named(
     grim_at,
@@ -1087,23 +1260,33 @@ def test_oauth_server_with_an_unmapped_field_is_skipped_and_named(
     scope or a pinned metadata URL could widen the grant — and the warning
     names the field in the descriptor's own vocabulary."""
     runner = grim_at(project_dir)
-    ref = _release(runner, project_dir, registry, unique_repo, body=_oauth_descriptor(unmapped))
+    ref = _release(
+        runner, project_dir, registry, unique_repo, body=_oauth_descriptor(unmapped)
+    )
     write_config(project_dir)
     runner.json("add", "--no-install", ref)
 
     # Claude maps every field, so the install succeeds and only `client` skips.
     result = runner.run("install", "--client", f"claude,{client}", check=False)
     assert result.returncode == 0, result.stderr
-    assert "grim-mcp" in json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert (
+        "grim-mcp"
+        in json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))[
+            "mcpServers"
+        ]
+    )
     assert f"skipped for {client}" in result.stderr, result.stderr
     assert unmapped_field in result.stderr, result.stderr
     cfg = project_dir / config_rel
     if cfg.exists():
-        assert "grim-mcp" not in json.loads(cfg.read_text(encoding="utf-8")).get(container_key, {})
+        assert "grim-mcp" not in json.loads(cfg.read_text(encoding="utf-8")).get(
+            container_key, {}
+        )
 
 
 @pytest.mark.parametrize(
-    "client, config_rel, container_key, mapped, want, unmapped, unmapped_field", _OAUTH_CLIENTS
+    "client, config_rel, container_key, mapped, want, unmapped, unmapped_field",
+    _OAUTH_CLIENTS,
 )
 def test_oauth_server_newly_written_refuses_hand_authored_entry_then_force_replaces(
     grim_at,
@@ -1123,19 +1306,25 @@ def test_oauth_server_newly_written_refuses_hand_authored_entry_then_force_repla
     Now that grim writes it, the untracked entry is refused with exit 65 and
     left untouched; `--force` replaces it (upgrading.md)."""
     runner = grim_at(project_dir)
-    ref = _release(runner, project_dir, registry, unique_repo, body=_oauth_descriptor(mapped))
+    ref = _release(
+        runner, project_dir, registry, unique_repo, body=_oauth_descriptor(mapped)
+    )
     write_config(project_dir)
     runner.json("add", "--no-install", ref)
 
     cfg = project_dir / config_rel
     cfg.parent.mkdir(parents=True, exist_ok=True)
-    hand_written = {container_key: {"grim-mcp": {"url": "https://example.com/mcp", "hand": True}}}
+    hand_written = {
+        container_key: {"grim-mcp": {"url": "https://example.com/mcp", "hand": True}}
+    }
     cfg.write_text(json.dumps(hand_written, indent=2), encoding="utf-8", newline="\n")
 
     result = runner.run("install", "--client", client, check=False)
     assert result.returncode == 65, result.stderr
     assert "--force" in result.stderr, result.stderr
-    assert json.loads(cfg.read_text(encoding="utf-8")) == hand_written, "refusal must leave the hand-written entry untouched"
+    assert json.loads(cfg.read_text(encoding="utf-8")) == hand_written, (
+        "refusal must leave the hand-written entry untouched"
+    )
 
     rows = runner.json("install", "--client", client, "--force")["items"]
     assert rows[0]["status"] == "installed", rows
@@ -1144,7 +1333,8 @@ def test_oauth_server_newly_written_refuses_hand_authored_entry_then_force_repla
 
 
 @pytest.mark.parametrize(
-    "client, config_rel, container_key, mapped, want, unmapped, unmapped_field", _OAUTH_CLIENTS
+    "client, config_rel, container_key, mapped, want, unmapped, unmapped_field",
+    _OAUTH_CLIENTS,
 )
 def test_oauth_server_recorded_without_the_client_is_added_by_a_plain_install(
     grim_at,
@@ -1165,7 +1355,9 @@ def test_oauth_server_recorded_without_the_client_is_added_by_a_plain_install(
     configured, which writes the oauth entry,
     leaves Claude's untouched, and reads back not-modified."""
     runner = grim_at(project_dir)
-    ref = _release(runner, project_dir, registry, unique_repo, body=_oauth_descriptor(mapped))
+    ref = _release(
+        runner, project_dir, registry, unique_repo, body=_oauth_descriptor(mapped)
+    )
     write_config(project_dir)
     runner.json("add", "--no-install", ref)
 
@@ -1174,13 +1366,20 @@ def test_oauth_server_recorded_without_the_client_is_added_by_a_plain_install(
     claude_cfg = project_dir / ".mcp.json"
     claude_before = claude_cfg.read_text(encoding="utf-8")
     cfg = project_dir / config_rel
-    assert not cfg.exists() or "grim-mcp" not in json.loads(cfg.read_text(encoding="utf-8")).get(container_key, {})
+    assert not cfg.exists() or "grim-mcp" not in json.loads(
+        cfg.read_text(encoding="utf-8")
+    ).get(container_key, {})
 
     runner.run("config", "set", "options.clients", f"claude,{client}")
     upgraded = runner.run("install", check=False)
     assert upgraded.returncode == 0, upgraded.stderr
-    assert json.loads(cfg.read_text(encoding="utf-8"))[container_key]["grim-mcp"]["oauth"] == want
-    assert claude_cfg.read_text(encoding="utf-8") == claude_before, "claude entry must be untouched"
+    assert (
+        json.loads(cfg.read_text(encoding="utf-8"))[container_key]["grim-mcp"]["oauth"]
+        == want
+    )
+    assert claude_cfg.read_text(encoding="utf-8") == claude_before, (
+        "claude entry must be untouched"
+    )
 
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
     assert row["state"] == "installed", row
@@ -1195,7 +1394,9 @@ _GITHUB_MCP = Path(".github") / "mcp.json"
 
 def _copilot_project(project_dir: Path) -> None:
     (project_dir / ".github").mkdir(exist_ok=True)
-    (project_dir / ".github" / "copilot-instructions.md").write_text("# ci\n", encoding="utf-8", newline="\n")
+    (project_dir / ".github" / "copilot-instructions.md").write_text(
+        "# ci\n", encoding="utf-8", newline="\n"
+    )
 
 
 def _copilot_outputs(row: dict, field: str = "outputs") -> set[str]:
@@ -1217,10 +1418,14 @@ def test_project_copilot_writes_both_mcp_files_and_uninstall_removes_both(
     rows = runner.json("install", "--client", "copilot")["items"]
     assert rows[0]["status"] == "installed", rows
 
-    vscode = json.loads((project_dir / _VSCODE_MCP).read_text(encoding="utf-8"))["servers"]["grim-mcp"]
+    vscode = json.loads((project_dir / _VSCODE_MCP).read_text(encoding="utf-8"))[
+        "servers"
+    ]["grim-mcp"]
     assert vscode["type"] == "stdio"
     assert vscode["env"]["GRIM_TOKEN"] == "${env:GITHUB_TOKEN}"
-    cli = json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    cli = json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8"))[
+        "mcpServers"
+    ]["grim-mcp"]
     assert cli["type"] == "local"
     assert cli["command"] == "grim"
     assert cli["env"]["GRIM_TOKEN"] == "${GITHUB_TOKEN}", "reference written verbatim"
@@ -1237,18 +1442,23 @@ def test_project_copilot_writes_both_mcp_files_and_uninstall_removes_both(
     again = runner.json("install", "--client", "copilot")["items"]
     assert again[0]["status"] == "unchanged", again
     for p, data in before.items():
-        assert (project_dir / p).read_bytes() == data, f"{p} must be byte-stable on repeat install"
+        assert (project_dir / p).read_bytes() == data, (
+            f"{p} must be byte-stable on repeat install"
+        )
 
     out = runner.json("uninstall", "mcp", "grim-mcp")
     assert out["status"] in ("uninstalled", "removed"), out
     for p, container in ((_VSCODE_MCP, "servers"), (_GITHUB_MCP, "mcpServers")):
         cfg = project_dir / p
         assert cfg.is_file(), f"{p} itself must survive"
-        assert "grim-mcp" not in json.loads(cfg.read_text(encoding="utf-8")).get(container, {}), p
+        assert "grim-mcp" not in json.loads(cfg.read_text(encoding="utf-8")).get(
+            container, {}
+        ), p
 
 
-
-@pytest.mark.skipif(sys.platform == "win32", reason="file symlinks need a privilege on Windows")
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="file symlinks need a privilege on Windows"
+)
 def test_project_copilot_mcp_files_aliased_by_a_symlink_compose(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
@@ -1276,6 +1486,7 @@ def test_project_copilot_mcp_files_aliased_by_a_symlink_compose(
     assert again[0]["status"] == "unchanged", again
     assert (project_dir / _VSCODE_MCP).read_bytes() == before
 
+
 def test_project_copilot_record_without_cli_file_heals_on_install(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
@@ -1295,7 +1506,11 @@ def test_project_copilot_record_without_cli_file_heals_on_install(
     state_path = project_dir / ".grimoire" / "state.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))
     record = next(r for r in state["records"] if r["name"] == "grim-mcp")
-    record["outputs"] = [o for o in record["outputs"] if not o["target"]["relative"].endswith(".github/mcp.json")]
+    record["outputs"] = [
+        o
+        for o in record["outputs"]
+        if not o["target"]["relative"].endswith(".github/mcp.json")
+    ]
     assert len(record["outputs"]) == 1, record
     state_path.write_text(json.dumps(state), encoding="utf-8", newline="\n")
     vscode_before = (project_dir / _VSCODE_MCP).read_bytes()
@@ -1306,8 +1521,15 @@ def test_project_copilot_record_without_cli_file_heals_on_install(
     assert len(pending) == 1 and pending.pop().endswith(".github/mcp.json"), row
 
     runner.json("install", "--client", "copilot")
-    assert (project_dir / _VSCODE_MCP).read_bytes() == vscode_before, "the VS Code entry is untouched"
-    assert json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"] == "grim"
+    assert (project_dir / _VSCODE_MCP).read_bytes() == vscode_before, (
+        "the VS Code entry is untouched"
+    )
+    assert (
+        json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8"))[
+            "mcpServers"
+        ]["grim-mcp"]["command"]
+        == "grim"
+    )
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
     assert row["state"] == "installed", row
     assert _copilot_outputs(row, "outputs_pending") == set(), row
@@ -1335,35 +1557,57 @@ url = "https://mcp.example.com/mcp"
     ids=["client-id-only", "scopes", "callback-port"],
 )
 def test_project_copilot_oauth_client_id_written_or_skipped(
-    grim_at, project_dir: Path, registry: str, unique_repo: str, oauth: str, written: bool
+    grim_at,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    oauth: str,
+    written: bool,
 ) -> None:
     """Lossless-or-skip: a client id alone becomes VS Code's `oauth.clientId`
     and the CLI's `oauthClientId`; scopes reach only the CLI file as
     `oauthScopes`; any other oauth field skips Copilot with a warning naming it, while Claude (full mapping) still registers."""
     runner = grim_at(project_dir)
-    ref = _release(runner, project_dir, registry, unique_repo, body=_OAUTH_DESCRIPTOR + oauth)
+    ref = _release(
+        runner, project_dir, registry, unique_repo, body=_OAUTH_DESCRIPTOR + oauth
+    )
     _copilot_project(project_dir)
     write_config(project_dir)
     runner.json("add", "--no-install", ref)
-    result = runner.run("install", "--client", "claude", "--client", "copilot", check=False)
+    result = runner.run(
+        "install", "--client", "claude", "--client", "copilot", check=False
+    )
     assert result.returncode == 0, result.stderr
-    assert "grim-mcp" in json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert (
+        "grim-mcp"
+        in json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))[
+            "mcpServers"
+        ]
+    )
 
     if written:
-        vscode = json.loads((project_dir / _VSCODE_MCP).read_text(encoding="utf-8"))["servers"]["grim-mcp"]
+        vscode = json.loads((project_dir / _VSCODE_MCP).read_text(encoding="utf-8"))[
+            "servers"
+        ]["grim-mcp"]
         assert vscode["oauth"] == {"clientId": "grim-client"}
-        cli = json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+        cli = json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8"))[
+            "mcpServers"
+        ]["grim-mcp"]
         assert cli["oauthClientId"] == "grim-client"
         assert cli["type"] == "http"
     elif "scopes" in oauth:
         # The CLI file carries `oauthScopes` beside the client id; VS Code has no scopes target.
         assert not (project_dir / _VSCODE_MCP).exists(), "VS Code has no scopes target"
-        cli = json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+        cli = json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8"))[
+            "mcpServers"
+        ]["grim-mcp"]
         assert cli["oauthScopes"] == ["read"], cli
         assert "scopes" in result.stderr, result.stderr
     else:
         for p in (_VSCODE_MCP, _GITHUB_MCP):
-            assert not (project_dir / p).exists(), f"{p} must not be written for a lossy oauth block"
+            assert not (project_dir / p).exists(), (
+                f"{p} must not be written for a lossy oauth block"
+            )
         assert "callback_port" in result.stderr, result.stderr
 
 
@@ -1381,27 +1625,44 @@ def test_update_copilot_one_file_declines_new_pin_and_its_stale_entry_goes(
     repo = f"{registry}/{repo_path}"
     body = 'description = "Remote."\n\n[server]\ntransport = "http"\nurl = "{url}"\n'
 
-    descriptor.write_text(body.format(url="http://mcp.example.com:8080/mcp"), encoding="utf-8", newline="\n")
+    descriptor.write_text(
+        body.format(url="http://mcp.example.com:8080/mcp"),
+        encoding="utf-8",
+        newline="\n",
+    )
     runner.json("release", str(descriptor), f"{repo}:1.0.0", "--kind", "mcp")
     runner.json("release", str(descriptor), f"{repo}:stable", "--kind", "mcp")
     _copilot_project(project_dir)
-    (project_dir / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{repo}:stable"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{repo}:stable"\n', encoding="utf-8", newline="\n"
+    )
     runner.run("lock", check=False)
     runner.json("install", "--client", "copilot")
-    assert "grim-mcp" in json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8"))["mcpServers"]
+    assert (
+        "grim-mcp"
+        in json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8"))[
+            "mcpServers"
+        ]
+    )
 
-    descriptor.write_text(body.format(url="http://mcp.example.com:${PORT}/mcp"), encoding="utf-8", newline="\n")
+    descriptor.write_text(
+        body.format(url="http://mcp.example.com:${PORT}/mcp"),
+        encoding="utf-8",
+        newline="\n",
+    )
     second = runner.json("release", str(descriptor), f"{repo}:2.0.0", "--kind", "mcp")
     retag(repo_path, "stable", second["manifest_digest"])
     result = runner.run("update", "--client", "copilot", check=False)
     assert result.returncode == 0, result.stderr
     assert ".github/mcp.json" in result.stderr, result.stderr
 
-    vscode = json.loads((project_dir / _VSCODE_MCP).read_text(encoding="utf-8"))["servers"]["grim-mcp"]
+    vscode = json.loads((project_dir / _VSCODE_MCP).read_text(encoding="utf-8"))[
+        "servers"
+    ]["grim-mcp"]
     assert vscode["url"] == "http://mcp.example.com:${env:PORT}/mcp"
-    assert "grim-mcp" not in json.loads((project_dir / _GITHUB_MCP).read_text(encoding="utf-8")).get("mcpServers", {}), (
-        "the stale CLI entry must not outlive its record"
-    )
+    assert "grim-mcp" not in json.loads(
+        (project_dir / _GITHUB_MCP).read_text(encoding="utf-8")
+    ).get("mcpServers", {}), "the stale CLI entry must not outlive its record"
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
     outputs = _copilot_outputs(row)
     assert len(outputs) == 1 and outputs.pop().endswith(".vscode/mcp.json"), row
@@ -1414,7 +1675,6 @@ def test_update_copilot_one_file_declines_new_pin_and_its_stale_entry_goes(
     assert again[0]["status"] == "unchanged", again
     for p, data in before.items():
         assert (project_dir / p).read_bytes() == data, p
-
 
 
 def test_project_copilot_port_env_url_reinstalls_unchanged(
@@ -1432,14 +1692,22 @@ def test_project_copilot_port_env_url_reinstalls_unchanged(
     runner.json("add", "--no-install", ref)
     first = runner.run("install", "--client", "copilot", check=False)
     assert first.returncode == 0, first.stderr
-    assert "grim-mcp" in json.loads((project_dir / _VSCODE_MCP).read_text(encoding="utf-8"))["servers"]
+    assert (
+        "grim-mcp"
+        in json.loads((project_dir / _VSCODE_MCP).read_text(encoding="utf-8"))[
+            "servers"
+        ]
+    )
     cli = project_dir / _GITHUB_MCP
-    assert not cli.exists() or "grim-mcp" not in json.loads(cli.read_text(encoding="utf-8")).get("mcpServers", {})
+    assert not cli.exists() or "grim-mcp" not in json.loads(
+        cli.read_text(encoding="utf-8")
+    ).get("mcpServers", {})
 
     before = (project_dir / _VSCODE_MCP).read_bytes()
     again = runner.json("install", "--client", "copilot")["items"]
     assert again[0]["status"] == "unchanged", again
     assert (project_dir / _VSCODE_MCP).read_bytes() == before
+
 
 # ── Gemini: `timeout` is not projected (grimoire-rs/grimoire#146) ─────────
 
@@ -1447,7 +1715,9 @@ def test_project_copilot_port_env_url_reinstalls_unchanged(
 def _entry_hash(value: dict) -> str:
     """grim's semantic hash of a managed MCP member: sha256 over the compact
     JSON of the value, keys sorted (``install_state::entry_value_hash``)."""
-    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    canonical = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
     return "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
 
 
@@ -1488,10 +1758,14 @@ def test_gemini_drops_timeout_with_warning_and_heals_an_old_render(
     descriptor.parent.mkdir(parents=True)
     repo_path = f"{unique_repo}/mcp/grim-mcp"
     repo = f"{registry}/{repo_path}"
-    descriptor.write_text(DESCRIPTOR + "timeout = 7000\n", encoding="utf-8", newline="\n")
+    descriptor.write_text(
+        DESCRIPTOR + "timeout = 7000\n", encoding="utf-8", newline="\n"
+    )
     runner.json("release", str(descriptor), f"{repo}:1.0.0", "--kind", "mcp")
     runner.json("release", str(descriptor), f"{repo}:stable", "--kind", "mcp")
-    (project_dir / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{repo}:stable"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{repo}:stable"\n', encoding="utf-8", newline="\n"
+    )
     runner.run("lock", check=False)
 
     first = runner.run("install", "--client", "gemini", check=False)
@@ -1503,22 +1777,40 @@ def test_gemini_drops_timeout_with_warning_and_heals_an_old_render(
 
     # What an older grim wrote and recorded: the same entry plus `timeout`.
     old = {**entry, "timeout": 7000}
-    cfg.write_text(json.dumps({"mcpServers": {"grim-mcp": old}}, indent=2), encoding="utf-8", newline="\n")
+    cfg.write_text(
+        json.dumps({"mcpServers": {"grim-mcp": old}}, indent=2),
+        encoding="utf-8",
+        newline="\n",
+    )
     _rehash_recorded_entry(project_dir / ".grimoire" / "state.json", "gemini", old)
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
-    assert row["state"] == "installed", f"the simulated old render must match its record: {row}"
+    assert row["state"] == "installed", (
+        f"the simulated old render must match its record: {row}"
+    )
     for extra in ((), ("--force",)):
         runner.json("install", "--client", "gemini", *extra)
-        assert json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["timeout"] == 7000, (
+        assert (
+            json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"][
+                "timeout"
+            ]
+            == 7000
+        ), (
             f"a same-pin install {extra} keeps the intact old bytes (the integrity gate trusts the record)"
         )
 
-    descriptor.write_text(DESCRIPTOR.replace("grim as an MCP server", "grim over MCP") + "timeout = 7000\n", encoding="utf-8", newline="\n")
+    descriptor.write_text(
+        DESCRIPTOR.replace("grim as an MCP server", "grim over MCP")
+        + "timeout = 7000\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     second = runner.json("release", str(descriptor), f"{repo}:1.0.1", "--kind", "mcp")
     retag(repo_path, "stable", second["manifest_digest"])
     runner.json("update", "--client", "gemini")
     healed = json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
-    assert "timeout" not in healed, f"the pin change must re-render without timeout: {healed}"
+    assert "timeout" not in healed, (
+        f"the pin change must re-render without timeout: {healed}"
+    )
 
     before = cfg.read_bytes()
     again = runner.json("install", "--client", "gemini")["items"]
@@ -1528,22 +1820,34 @@ def test_gemini_drops_timeout_with_warning_and_heals_an_old_render(
     assert row["state"] == "installed", row
 
     # A timeout the user adds back by hand is theirs: modified, never clobbered.
-    cfg.write_text(json.dumps({"mcpServers": {"grim-mcp": {**healed, "timeout": 7000}}}), encoding="utf-8", newline="\n")
+    cfg.write_text(
+        json.dumps({"mcpServers": {"grim-mcp": {**healed, "timeout": 7000}}}),
+        encoding="utf-8",
+        newline="\n",
+    )
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
     assert row["state"] == "modified", row
     refused = runner.run("install", "--client", "gemini", check=False)
     assert refused.returncode == 65, refused.stderr
-    assert json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["timeout"] == 7000
+    assert (
+        json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["timeout"]
+        == 7000
+    )
 
     # The documented immediate remedy: delete the entry, then install.
     cfg.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8", newline="\n")
     runner.json("install", "--client", "gemini")
-    assert "timeout" not in json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    assert (
+        "timeout"
+        not in json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    )
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
     assert row["state"] == "installed", row
 
 
-def _release_two_pins(runner, project_dir: Path, registry: str, unique_repo: str, body: str):
+def _release_two_pins(
+    runner, project_dir: Path, registry: str, unique_repo: str, body: str
+):
     """Release ``body`` as 1.0.0 and `stable`, declare it, return a re-release callback."""
     descriptor = project_dir / "src" / "mcp" / "grim-mcp.toml"
     descriptor.parent.mkdir(parents=True)
@@ -1552,12 +1856,16 @@ def _release_two_pins(runner, project_dir: Path, registry: str, unique_repo: str
     descriptor.write_text(body, encoding="utf-8", newline="\n")
     runner.json("release", str(descriptor), f"{repo}:1.0.0", "--kind", "mcp")
     runner.json("release", str(descriptor), f"{repo}:stable", "--kind", "mcp")
-    (project_dir / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{repo}:stable"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{repo}:stable"\n', encoding="utf-8", newline="\n"
+    )
     runner.run("lock", check=False)
 
     def rerelease(new_body: str, version: str) -> None:
         descriptor.write_text(new_body, encoding="utf-8", newline="\n")
-        out = runner.json("release", str(descriptor), f"{repo}:{version}", "--kind", "mcp")
+        out = runner.json(
+            "release", str(descriptor), f"{repo}:{version}", "--kind", "mcp"
+        )
         retag(repo_path, "stable", out["manifest_digest"])
 
     return rerelease
@@ -1580,16 +1888,28 @@ def test_junie_writes_timeout_and_heals_an_old_render_without_it(
 
     # What an older grim wrote and recorded: the same entry without `timeout`.
     old = {k: v for k, v in entry.items() if k != "timeout"}
-    cfg.write_text(json.dumps({"mcpServers": {"grim-mcp": old}}, indent=2), encoding="utf-8", newline="\n")
+    cfg.write_text(
+        json.dumps({"mcpServers": {"grim-mcp": old}}, indent=2),
+        encoding="utf-8",
+        newline="\n",
+    )
     _rehash_recorded_entry(project_dir / ".grimoire" / "state.json", "junie", old)
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
-    assert row["state"] == "installed", f"the simulated old render must match its record: {row}"
+    assert row["state"] == "installed", (
+        f"the simulated old render must match its record: {row}"
+    )
     runner.json("install", "--client", "junie")
-    assert "timeout" not in json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    assert (
+        "timeout"
+        not in json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    )
 
     rerelease(body.replace("grim as an MCP server", "grim over MCP"), "1.0.1")
     runner.json("update", "--client", "junie")
-    assert json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["timeout"] == 7000
+    assert (
+        json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["timeout"]
+        == 7000
+    )
 
     before = cfg.read_bytes()
     again = runner.json("install", "--client", "junie")["items"]
@@ -1603,11 +1923,15 @@ def test_junie_out_of_range_timeout_is_not_written_and_warns(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
     runner = grim_at(project_dir)
-    _release_two_pins(runner, project_dir, registry, unique_repo, DESCRIPTOR + "timeout = 500\n")
+    _release_two_pins(
+        runner, project_dir, registry, unique_repo, DESCRIPTOR + "timeout = 500\n"
+    )
     result = runner.run("install", "--client", "junie", check=False)
     assert result.returncode == 0, result.stderr
     assert "1000..=3600000" in result.stderr, result.stderr
-    entry = json.loads((project_dir / ".junie" / "mcp" / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    entry = json.loads(
+        (project_dir / ".junie" / "mcp" / "mcp.json").read_text(encoding="utf-8")
+    )["mcpServers"]["grim-mcp"]
     assert "timeout" not in entry, entry
 
 
@@ -1633,7 +1957,9 @@ def test_copilot_cli_writes_oauth_scopes_beside_client_id_and_old_render_stays_i
     runner.json("install", "--client", "copilot")
     assert cli.read_bytes() == before
 
-    rerelease(_oauth_descriptor('client_id = "cid"\nscopes = ["read", "write"]\n'), "1.0.1")
+    rerelease(
+        _oauth_descriptor('client_id = "cid"\nscopes = ["read", "write"]\n'), "1.0.1"
+    )
     runner.run("update", "--client", "copilot", check=False)
     entry = json.loads(cli.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
     assert entry["oauthScopes"] == ["read", "write"], entry
@@ -1653,7 +1979,9 @@ def test_warp_project_registers_in_dot_warp_mcp_json_and_is_idempotent(
     pending. Warp is the only detected client here."""
     project_dir = bare_project_dir
     runner = grim_at(project_dir)
-    ref = _release(runner, project_dir, registry, unique_repo, body=DESCRIPTOR + 'cwd = "./srv"\n')
+    ref = _release(
+        runner, project_dir, registry, unique_repo, body=DESCRIPTOR + 'cwd = "./srv"\n'
+    )
     (project_dir / ".warp").mkdir()
     write_config(project_dir)
     runner.json("add", "--no-install", ref)
@@ -1662,13 +1990,21 @@ def test_warp_project_registers_in_dot_warp_mcp_json_and_is_idempotent(
     assert first[0]["status"] == "installed", first
     cfg = project_dir / ".warp" / ".mcp.json"
     assert json.loads(cfg.read_text(encoding="utf-8")) == {
-        "mcpServers": {"grim-mcp": {"command": "grim", "args": ["mcp"], "working_directory": "./srv"}}
+        "mcpServers": {
+            "grim-mcp": {
+                "command": "grim",
+                "args": ["mcp"],
+                "working_directory": "./srv",
+            }
+        }
     }
 
     before = cfg.read_bytes()
     second = runner.json("install", "--client", "warp")["items"]
     assert second[0]["status"] == "unchanged", second
-    assert cfg.read_bytes() == before, "warp config must be byte-stable on repeat install"
+    assert cfg.read_bytes() == before, (
+        "warp config must be byte-stable on repeat install"
+    )
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
     assert row["state"] == "installed", row
     assert row["outputs_pending"] == [], row
@@ -1685,18 +2021,29 @@ def test_warp_global_registers_in_home_dot_warp_mcp_json(
     descriptor.parent.mkdir(parents=True)
     descriptor.write_text(
         'description = "d"\n[server]\ntransport = "http"\nurl = "https://mcp.example.com/mcp"\n'
-        'headers = { X-Client = "grim" }\n', encoding="utf-8", newline="\n"
+        'headers = { X-Client = "grim" }\n',
+        encoding="utf-8",
+        newline="\n",
     )
     ref = f"{registry}/{unique_repo}/mcp/grim-mcp:1.0.0"
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
 
     rows = runner.json("install", "--global", "--client", "warp")["items"]
     assert rows[0]["status"] == "installed", rows
-    entry = json.loads((runner.home / ".warp" / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
-    assert entry == {"url": "https://mcp.example.com/mcp", "headers": {"X-Client": "grim"}}, entry
-    row = next(r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp")
+    entry = json.loads(
+        (runner.home / ".warp" / ".mcp.json").read_text(encoding="utf-8")
+    )["mcpServers"]["grim-mcp"]
+    assert entry == {
+        "url": "https://mcp.example.com/mcp",
+        "headers": {"X-Client": "grim"},
+    }, entry
+    row = next(
+        r for r in runner.json("status", "--global")["items"] if r["name"] == "grim-mcp"
+    )
     assert row["state"] == "installed", row
 
 
@@ -1726,11 +2073,19 @@ def test_warp_skips_env_ref_and_oauth_descriptors_with_a_warning(
 
     result = runner.run("install", check=False)
     assert result.returncode == 0, result.stderr
-    assert "skipped for warp" in result.stderr and reason in result.stderr, result.stderr
-    assert "grim-mcp" in json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert "skipped for warp" in result.stderr and reason in result.stderr, (
+        result.stderr
+    )
+    assert (
+        "grim-mcp"
+        in json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))[
+            "mcpServers"
+        ]
+    )
     cfg = project_dir / ".warp" / ".mcp.json"
-    assert not cfg.exists() or "grim-mcp" not in json.loads(cfg.read_text(encoding="utf-8")).get("mcpServers", {})
-
+    assert not cfg.exists() or "grim-mcp" not in json.loads(
+        cfg.read_text(encoding="utf-8")
+    ).get("mcpServers", {})
 
 
 @pytest.mark.parametrize(
@@ -1746,7 +2101,13 @@ def test_warp_skips_env_ref_and_oauth_descriptors_with_a_warning(
     ids=["warp-env-ref", "zed-ws"],
 )
 def test_vendor_decline_warning_prints_once_per_run(
-    grim_at, project_dir: Path, registry: str, unique_repo: str, client_dir: str, body: str, decline: str
+    grim_at,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    client_dir: str,
+    body: str,
+    decline: str,
 ) -> None:
     """A client that cannot represent the server warns once per run, on every
     run that plans a write for it (first install, pin roll, drift, `--force` over an edit),
@@ -1761,7 +2122,9 @@ def test_vendor_decline_warning_prints_once_per_run(
     runner.json("release", str(descriptor), f"{repo}:1.0.0", "--kind", "mcp")
     runner.json("release", str(descriptor), f"{repo}:stable", "--kind", "mcp")
     (project_dir / client_dir).mkdir()
-    (project_dir / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{repo}:stable"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{repo}:stable"\n', encoding="utf-8", newline="\n"
+    )
     runner.run("lock", check=False)
 
     def declines(*args: str) -> int:
@@ -1781,12 +2144,21 @@ def test_vendor_decline_warning_prints_once_per_run(
     counts["force with nothing to do"] = declines("install", "--force")
     assert counts["force with nothing to do"] == 0, counts
 
-    claude_cfg.write_text(json.dumps({"mcpServers": {"grim-mcp": {"command": "edited"}}}), encoding="utf-8", newline="\n")
+    claude_cfg.write_text(
+        json.dumps({"mcpServers": {"grim-mcp": {"command": "edited"}}}),
+        encoding="utf-8",
+        newline="\n",
+    )
     counts["force over an edit"] = declines("install", "--force")
 
-    descriptor.write_text(body.replace('description = "d"', 'description = "d2"').replace(
-        'description = "Server with an env reference."', 'description = "Env reference, v2."'
-    ), encoding="utf-8", newline="\n")
+    descriptor.write_text(
+        body.replace('description = "d"', 'description = "d2"').replace(
+            'description = "Server with an env reference."',
+            'description = "Env reference, v2."',
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
     second = runner.json("release", str(descriptor), f"{repo}:1.0.1", "--kind", "mcp")
     retag(repo_path, "stable", second["manifest_digest"])
     counts["pin roll"] = declines("update")
@@ -1804,11 +2176,15 @@ def test_warp_global_env_ref_server_is_never_pending_and_reinstalls_unchanged(
     from src.runner import GrimRunner
 
     runner = GrimRunner(grim_binary, grim_home)
-    descriptor = _write_descriptor(tmp_path / "src", name="grim-mcp", body=ENV_DESCRIPTOR)
+    descriptor = _write_descriptor(
+        tmp_path / "src", name="grim-mcp", body=ENV_DESCRIPTOR
+    )
     ref = f"{registry}/{unique_repo}/mcp/grim-mcp:1.0.0"
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
     (grim_home / "grimoire.toml").write_text(
-        f'[options]\nclients = ["claude", "warp"]\n\n[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["claude", "warp"]\n\n[mcp]\ngrim-mcp = "{ref}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner.json("lock", "--global")
 
@@ -1824,8 +2200,13 @@ def test_warp_global_env_ref_server_is_never_pending_and_reinstalls_unchanged(
     # Status reads the descriptor from the cached manifest, online and
     # offline, so it agrees with the install gate (issue #166).
     for offline in ((), ("--offline",)):
-        row = next(r for r in runner.json(*offline, "status", "--global")["items"] if r["name"] == "grim-mcp")
+        row = next(
+            r
+            for r in runner.json(*offline, "status", "--global")["items"]
+            if r["name"] == "grim-mcp"
+        )
         assert row["outputs_pending"] == [], (offline, row)
+
 
 def test_warp_refuses_untracked_hand_added_entry_then_force_replaces(
     grim_at, bare_project_dir: Path, registry: str, unique_repo: str
@@ -1839,7 +2220,10 @@ def test_warp_refuses_untracked_hand_added_entry_then_force_replaces(
     ref = _release(runner, project_dir, registry, unique_repo)
     cfg = project_dir / ".warp" / ".mcp.json"
     cfg.parent.mkdir(parents=True)
-    hand_written = json.dumps({"mcpServers": {"grim-mcp": {"command": "npx", "args": ["grim-by-hand"]}}}, indent=2)
+    hand_written = json.dumps(
+        {"mcpServers": {"grim-mcp": {"command": "npx", "args": ["grim-by-hand"]}}},
+        indent=2,
+    )
     cfg.write_text(hand_written, encoding="utf-8", newline="\n")
     write_config(project_dir)
     runner.json("add", "--no-install", ref)
@@ -1847,10 +2231,15 @@ def test_warp_refuses_untracked_hand_added_entry_then_force_replaces(
     result = runner.run("install", "--client", "warp", check=False)
     assert result.returncode == 65, result.stderr
     assert "--force" in result.stderr and "warp" in result.stderr, result.stderr
-    assert cfg.read_text(encoding="utf-8") == hand_written, "refusal must leave the hand-written entry untouched"
+    assert cfg.read_text(encoding="utf-8") == hand_written, (
+        "refusal must leave the hand-written entry untouched"
+    )
 
     rows = runner.json("install", "--client", "warp", "--force")["items"]
     assert rows[0]["status"] == "installed", rows
-    assert json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"] == {"command": "grim", "args": ["mcp"]}
+    assert json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"] == {
+        "command": "grim",
+        "args": ["mcp"],
+    }
     row = next(r for r in runner.json("status")["items"] if r["name"] == "grim-mcp")
     assert row["state"] == "installed", row

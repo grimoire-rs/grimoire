@@ -30,6 +30,7 @@ acceptance test, which is why the plain-HTTP rung is pinned by unit tests in
 `src/hook/trust.rs` instead. Do not add a "transport" test here believing it
 covers that rung; it cannot.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -45,7 +46,8 @@ from src.helpers import make_artifact, make_bundle, make_dependent, write_config
 from src.registry import REGISTRY_HOST, retag
 
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 HOOK_TOML = """\
@@ -65,7 +67,9 @@ timeout = 5
 GUARD_SH = "#!/bin/sh\ncat > /dev/null\necho '{}'\n"
 
 
-def _publish_hook(unique_repo: str, name: str = "shell-guard", tag: str = "1", payload: str = GUARD_SH):
+def _publish_hook(
+    unique_repo: str, name: str = "shell-guard", tag: str = "1", payload: str = GUARD_SH
+):
     """Push a real one-hook artifact; the payload tree is rooted at `<name>/`."""
     return make_artifact(
         f"{unique_repo}/{name}",
@@ -233,7 +237,9 @@ def test_no_converging_or_reporting_command_writes_a_consent_record(
     runner.run("lock")
 
     runner.run(*command, check=False)
-    assert _records(runner) == [], f"`grim {' '.join(command)}` must never write consent"
+    assert _records(runner) == [], (
+        f"`grim {' '.join(command)}` must never write consent"
+    )
 
 
 def test_add_records_consent_because_typing_a_ref_is_the_gesture(
@@ -311,16 +317,23 @@ def test_a_newly_declared_hook_drifts_and_names_itself(
     runner.run("install")
     assert len(_rows(runner)) == 1
 
-    write_config(project_dir, hooks={"shell-guard": first.fq, "second-guard": second.fq})
+    write_config(
+        project_dir, hooks={"shell-guard": first.fq, "second-guard": second.fq}
+    )
     _enabled(runner)  # `write_config` rewrites the whole file, `[options]` included
     runner.run("lock")
     runner.run("install")
 
     out = json.loads(runner.run("status", "--format", "json").stdout)
-    causes = {a["cause"] for i in out["items"] if i["kind"] == "hook" for a in i["arming"]}
+    causes = {
+        a["cause"] for i in out["items"] if i["kind"] == "hook" for a in i["arming"]
+    }
     assert "consent-drifted" in causes
     message = next(
-        a["message"] for i in out["items"] if i["kind"] == "hook" for a in i["arming"]
+        a["message"]
+        for i in out["items"]
+        if i["kind"] == "hook"
+        for a in i["arming"]
         if a["cause"] == "consent-drifted"
     )
     assert "second-guard" in message, f"drift must name what changed: {message}"
@@ -420,12 +433,17 @@ def test_deny_is_the_same_command_as_revoke_not_a_fourth_state(
     assert _records(runner) != []
 
     report = json.loads(runner.run("hook", "deny", "--format", "json").stdout)
-    assert report["action"] == "revoked", f"the token names the operation, not the spelling: {report}"
+    assert report["action"] == "revoked", (
+        f"the token names the operation, not the spelling: {report}"
+    )
     assert _records(runner) == []
 
     # Idempotent under the alias too, and still not a recorded refusal: the
     # workspace is back to unconsented, which is what a re-run must report.
-    assert json.loads(runner.run("hook", "deny", "--format", "json").stdout)["action"] == "not-consented"
+    assert (
+        json.loads(runner.run("hook", "deny", "--format", "json").stdout)["action"]
+        == "not-consented"
+    )
     runner.run("install")
     assert "workspace-not-consented" in _causes(runner), (
         "denying must leave the workspace unconsented, never a fourth state"
@@ -444,7 +462,9 @@ def test_allow_replaces_the_recorded_set_rather_than_growing_it(
     """
     first = _publish_hook(unique_repo, name="shell-guard")
     second = _publish_hook(unique_repo, name="second-guard")
-    write_config(project_dir, hooks={"shell-guard": first.fq, "second-guard": second.fq})
+    write_config(
+        project_dir, hooks={"shell-guard": first.fq, "second-guard": second.fq}
+    )
     runner = grim_at(project_dir)
     _enabled(runner)
     runner.run("lock")
@@ -455,7 +475,9 @@ def test_allow_replaces_the_recorded_set_rather_than_growing_it(
     _enabled(runner)  # `write_config` rewrites the whole file, `[options]` included
     runner.run("lock")
     runner.run("hook", "allow")
-    assert _record_for(runner, project_dir)["sources"] == [f"shell-guard@{REGISTRY_HOST}/{first.repo}"]
+    assert _record_for(runner, project_dir)["sources"] == [
+        f"shell-guard@{REGISTRY_HOST}/{first.repo}"
+    ]
 
 
 def test_allow_refuses_the_global_scope_as_a_usage_error(
@@ -577,8 +599,12 @@ def test_the_record_is_machine_local_and_never_repo_resident(
     runner.run("hook", "allow")
 
     record = _record_for(runner, project_dir)
-    assert record is not None, "the record lives under $GRIM_HOME, keyed on the workspace"
-    assert record["workspace"] == str(project_dir), "the path is the identity, not the filename"
+    assert record is not None, (
+        "the record lives under $GRIM_HOME, keyed on the workspace"
+    )
+    assert record["workspace"] == str(project_dir), (
+        "the path is the identity, not the filename"
+    )
     assert record["v"] == 2
 
     inside = [p for p in project_dir.rglob("*consent*") if p.is_file()]
@@ -612,7 +638,9 @@ def test_an_unreadable_record_degrades_to_unconsented_and_never_to_an_error(
     ):
         _records(runner)[0].write_text(corrupt, encoding="utf-8", newline="\n")
         result = runner.run("install", check=False)
-        assert result.returncode == 0, f"an unreadable record must not fail a command: {corrupt}"
+        assert result.returncode == 0, (
+            f"an unreadable record must not fail a command: {corrupt}"
+        )
         assert "workspace-not-consented" in _causes(runner), corrupt
 
 
@@ -644,7 +672,11 @@ def _hook_state(runner, name: str) -> dict:
 def _drop_lock_block(lock: Path, table: str) -> None:
     """Delete every `[[<table>]]` block from a lock (a hand-edit, or a stale lock)."""
     text = lock.read_text(encoding="utf-8")
-    lock.write_text(re.sub(rf"(?ms)^\[\[{table}\]\]\n.*?(?=^\[\[|\Z)", "", text), encoding="utf-8", newline="\n")
+    lock.write_text(
+        re.sub(rf"(?ms)^\[\[{table}\]\]\n.*?(?=^\[\[|\Z)", "", text),
+        encoding="utf-8",
+        newline="\n",
+    )
 
 
 def test_add_does_not_consent_preexisting_hook(
@@ -668,7 +700,9 @@ def test_add_does_not_consent_preexisting_hook(
     # `planted` is still declared and unconsented, which is drift: nothing arms,
     # exactly as the `grim install` after this add would decide.
     assert _hook_names(_rows(runner)) == set()
-    assert "consent-drifted" in {a["cause"] for a in _hook_state(runner, "planted")["arming"]}
+    assert "consent-drifted" in {
+        a["cause"] for a in _hook_state(runner, "planted")["arming"]
+    }
 
 
 def test_add_does_not_consent_when_closure_incomputable(
@@ -740,7 +774,9 @@ def test_install_writes_no_consent_for_dependency(
 
     assert _records(runner) == [], "install must never consent"
     assert _rows(runner) == []
-    assert "workspace-not-consented" in {a["cause"] for a in _hook_state(runner, "deep")["arming"]}
+    assert "workspace-not-consented" in {
+        a["cause"] for a in _hook_state(runner, "deep")["arming"]
+    }
 
     # Positive control: the explicit gesture arms the very same hook.
     runner.run("hook", "allow")
@@ -748,9 +784,7 @@ def test_install_writes_no_consent_for_dependency(
     assert _hook_names(_rows(runner)) == {"deep"}
 
 
-def test_gained_hook_drifts(
-    grim_at, project_dir: Path, unique_repo: str
-) -> None:
+def test_gained_hook_drifts(grim_at, project_dir: Path, unique_repo: str) -> None:
     """A dependency that gains a hook between versions does not arm it: the
     next `update` leaves it gated as drift naming the hook."""
     known = _publish_hook(unique_repo, name="known")
@@ -758,7 +792,9 @@ def test_gained_hook_drifts(
     files = {"b/SKILL.md": "---\nname: b\ndescription: d\n---\n# b\n"}
     make_artifact(f"{unique_repo}/b", "skill", files, tag="1")
     top = make_dependent(
-        f"{unique_repo}/top", "1", "skill",
+        f"{unique_repo}/top",
+        "1",
+        "skill",
         {"top/SKILL.md": "---\nname: top\ndescription: d\n---\n# top\n"},
         [("skill", "b", "./b:1")],
     )
@@ -809,7 +845,9 @@ def test_transitive_hook_transport_parity(
     assert refused_req == refused_bun == [], "--no-trust-hooks refuses both alike"
 
     assert len(rows_req) == len(rows_bun) == 1
-    keys = lambda r: {k: v for k, v in r[0].items() if k not in ("payload_dir", "resolved_digest")}
+    keys = lambda r: {
+        k: v for k, v in r[0].items() if k not in ("payload_dir", "resolved_digest")
+    }
     assert keys(rows_req) == keys(rows_bun)
     assert "hook 'shared' is required by skill 'carrier'" in err_req, err_req
     assert "hook 'shared' is delivered by bundle" in err_bun, err_bun
@@ -823,7 +861,7 @@ _LOCK_HEADER = f"""\
 [metadata]
 lock_version = 1
 declaration_hash_version = 1
-declaration_hash = "sha256:{'d' * 64}"
+declaration_hash = "sha256:{"d" * 64}"
 generated_by = "grim 0.15.1"
 generated_at = "2026-11-01T00:00:00Z"
 """
@@ -856,7 +894,9 @@ def _warmed(grim_at, tmp_path: Path, **declared):
 
 def _evict(runner, digest: str) -> None:
     algorithm, hex_digest = digest.split(":")
-    (Path(runner.grim_home) / "blobs" / algorithm / hex_digest[:2] / hex_digest).unlink()
+    (
+        Path(runner.grim_home) / "blobs" / algorithm / hex_digest[:2] / hex_digest
+    ).unlink()
 
 
 def _consented(runner, workspace: Path) -> set[str]:
@@ -870,7 +910,12 @@ def _armed_in(runner, workspace: Path) -> set[str]:
     if not path.is_file():
         return set()
     roots = json.loads(path.read_text(encoding="utf-8"))["roots"].values()
-    return {row["artifact"] for root in roots if root["root"] == str(workspace) for row in root["hooks"]}
+    return {
+        row["artifact"]
+        for root in roots
+        if root["root"] == str(workspace)
+        for row in root["hooks"]
+    }
 
 
 def _key(hook) -> str:
@@ -881,8 +926,12 @@ def _planted_bundle_row(unique_repo: str):
     """A published bundle, and a `[[bundle]]` row claiming `planted` for it."""
     planted = _publish_hook(unique_repo, name="planted")
     filler = _skill(unique_repo, "filler")
-    inner = make_bundle(f"{unique_repo}/inner", [("skill", "filler", filler.fq)], tag="1")
-    return inner, f"""
+    inner = make_bundle(
+        f"{unique_repo}/inner", [("skill", "filler", filler.fq)], tag="1"
+    )
+    return (
+        inner,
+        f"""
 [[bundle]]
 name = "inner"
 repo = "{REGISTRY_HOST}/{inner.repo}"
@@ -894,14 +943,17 @@ transitive = true
 kind = "hook"
 name = "planted"
 id = "{planted.pinned}"
-"""
+""",
+    )
 
 
 def _planted_requires_row(unique_repo: str):
     """A published skill, and a `[[skill.requires]]` row claiming `planted` for it."""
     planted = _publish_hook(unique_repo, name="planted")
     dep = _skill(unique_repo, "dep")
-    return dep, f"""
+    return (
+        dep,
+        f"""
 [[skill]]
 name = "dep"
 pinned = "{dep.pinned}"
@@ -910,7 +962,8 @@ pinned = "{dep.pinned}"
 kind = "hook"
 name = "planted"
 id = "{planted.pinned}"
-"""
+""",
+    )
 
 
 def _stored(grim_at, tmp_path: Path, **declared) -> object:
@@ -942,8 +995,13 @@ def _requires_row_as_target(grim_at, tmp_path: Path, runner, unique_repo: str):
 
 def _bundle_row_below_target(grim_at, tmp_path: Path, runner, unique_repo: str):
     inner, row = _planted_bundle_row(unique_repo)
-    outer = make_bundle(f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1")
-    declared = {"hooks": {"planted": _planted_reference(unique_repo)}, "bundles": {"outer": outer.fq}}
+    outer = make_bundle(
+        f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1"
+    )
+    declared = {
+        "hooks": {"planted": _planted_reference(unique_repo)},
+        "bundles": {"outer": outer.fq},
+    }
     _evict(_stored(grim_at, tmp_path, **declared), inner.digest)
     return outer.kind, outer.fq, row
 
@@ -951,7 +1009,10 @@ def _bundle_row_below_target(grim_at, tmp_path: Path, runner, unique_repo: str):
 def _requires_row_below_target(grim_at, tmp_path: Path, runner, unique_repo: str):
     dep, row = _planted_requires_row(unique_repo)
     outer = make_bundle(f"{unique_repo}/outer", [("skill", "dep", dep.pinned)], tag="1")
-    declared = {"hooks": {"planted": _planted_reference(unique_repo)}, "bundles": {"outer": outer.fq}}
+    declared = {
+        "hooks": {"planted": _planted_reference(unique_repo)},
+        "bundles": {"outer": outer.fq},
+    }
     _stored(grim_at, tmp_path, **declared)
     _on_disk(runner, dep)
     return outer.kind, outer.fq, row
@@ -962,16 +1023,33 @@ def _requires_row_elsewhere(grim_at, tmp_path: Path, runner, unique_repo: str):
     for is new to the lock and the walk reaches below it."""
     dep, row = _planted_requires_row(unique_repo)
     outer = make_bundle(f"{unique_repo}/outer", [("skill", "dep", dep.pinned)], tag="1")
-    declared = {"hooks": {"planted": _planted_reference(unique_repo)}, "bundles": {"outer": outer.fq}}
+    declared = {
+        "hooks": {"planted": _planted_reference(unique_repo)},
+        "bundles": {"outer": outer.fq},
+    }
     _stored(grim_at, tmp_path, **declared)
     _on_disk(runner, dep)
-    return outer.kind, outer.fq, row.replace(dep.pinned, f"{REGISTRY_HOST}/{unique_repo}/fork@{dep.digest}")
+    return (
+        outer.kind,
+        outer.fq,
+        row.replace(dep.pinned, f"{REGISTRY_HOST}/{unique_repo}/fork@{dep.digest}"),
+    )
 
 
 @pytest.mark.parametrize(
     "stand_in",
-    [_requires_row_as_target, _bundle_row_below_target, _requires_row_below_target, _requires_row_elsewhere],
-    ids=["requires-row-target", "bundle-row-nested", "requires-row-nested", "requires-row-elsewhere"],
+    [
+        _requires_row_as_target,
+        _bundle_row_below_target,
+        _requires_row_below_target,
+        _requires_row_elsewhere,
+    ],
+    ids=[
+        "requires-row-target",
+        "bundle-row-nested",
+        "requires-row-nested",
+        "requires-row-elsewhere",
+    ],
 )
 def test_offline_add_records_no_consent_for_a_stand_in(
     grim_at, tmp_path: Path, project_dir: Path, unique_repo: str, stand_in
@@ -990,7 +1068,9 @@ def test_offline_add_records_no_consent_for_a_stand_in(
 
     runner.run("add", "--offline", "--kind", kind, reference)
 
-    assert "d" * 64 not in lock.read_text(encoding="utf-8"), "the relock saved, so the row answered"
+    assert "d" * 64 not in lock.read_text(encoding="utf-8"), (
+        "the relock saved, so the row answered"
+    )
     assert 'name = "planted"' in lock.read_text(encoding="utf-8")
     assert _consented(runner, project_dir) == set()
     assert _armed_in(runner, project_dir) == set()
@@ -1005,14 +1085,20 @@ def test_a_stand_in_hook_stays_gated_on_the_next_online_install(
     gesture that writes it is what arms the same lock.
     """
     runner = _hooked_workspace(grim_at, project_dir)
-    kind, reference, row = _bundle_row_below_target(grim_at, tmp_path, runner, unique_repo)
-    (project_dir / "grimoire.lock").write_text(_LOCK_HEADER + row, encoding="utf-8", newline="\n")
+    kind, reference, row = _bundle_row_below_target(
+        grim_at, tmp_path, runner, unique_repo
+    )
+    (project_dir / "grimoire.lock").write_text(
+        _LOCK_HEADER + row, encoding="utf-8", newline="\n"
+    )
     runner.run("add", "--offline", "--kind", kind, reference)
 
     runner.run("install")
 
     assert _armed_in(runner, project_dir) == set()
-    assert "workspace-not-consented" in {a["cause"] for a in _hook_state(runner, "planted")["arming"]}
+    assert "workspace-not-consented" in {
+        a["cause"] for a in _hook_state(runner, "planted")["arming"]
+    }
 
     runner.run("hook", "allow")
     runner.run("install")
@@ -1028,7 +1114,9 @@ def test_offline_add_consents_to_what_its_stored_manifests_list(
     target = _publish_hook(unique_repo, name="typed")
     member = _publish_hook(unique_repo, name="member")
     pack = make_bundle(f"{unique_repo}/pack", [("hook", "member", member.fq)], tag="1")
-    warm = _warmed(grim_at, tmp_path, hooks={"typed": target.fq}, bundles={"pack": pack.fq})
+    warm = _warmed(
+        grim_at, tmp_path, hooks={"typed": target.fq}, bundles={"pack": pack.fq}
+    )
     warm.run("hook", "allow")
     warm.run("install")
     runner = _hooked_workspace(grim_at, project_dir)
@@ -1053,7 +1141,11 @@ def test_a_failed_add_records_the_consent_its_gesture_carried(
     """
     fresh = _publish_hook(unique_repo, name="fresh")
     clash = _skill(unique_repo, "clash")
-    pack = make_bundle(f"{unique_repo}/pack", [("hook", "fresh", fresh.fq), ("skill", "clash", clash.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack",
+        [("hook", "fresh", fresh.fq), ("skill", "clash", clash.fq)],
+        tag="1",
+    )
     runner = _hooked_workspace(grim_at, project_dir)
     theirs = project_dir / ".claude" / "skills" / "clash" / "SKILL.md"
     theirs.parent.mkdir(parents=True)
@@ -1099,7 +1191,11 @@ def test_a_failed_add_keeps_what_the_record_already_armed(
     kept = _publish_hook(unique_repo, name="kept")
     fresh = _publish_hook(unique_repo, name="fresh")
     clash = _skill(unique_repo, "clash")
-    pack = make_bundle(f"{unique_repo}/pack", [("hook", "fresh", fresh.fq), ("skill", "clash", clash.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack",
+        [("hook", "fresh", fresh.fq), ("skill", "clash", clash.fq)],
+        tag="1",
+    )
     runner = _hooked_workspace(grim_at, project_dir)
     runner.run("add", "--kind", "hook", kept.fq)
     theirs = project_dir / ".claude" / "skills" / "clash" / "SKILL.md"
@@ -1123,7 +1219,11 @@ def test_a_failed_add_records_no_more_than_its_gesture_covered(
     clash = _skill(unique_repo, "clash")
     pack = make_bundle(
         f"{unique_repo}/pack",
-        [("hook", "planted", planted.fq), ("hook", "fresh", fresh.fq), ("skill", "clash", clash.fq)],
+        [
+            ("hook", "planted", planted.fq),
+            ("hook", "fresh", fresh.fq),
+            ("skill", "clash", clash.fq),
+        ],
         tag="1",
     )
     old = make_bundle(f"{unique_repo}/old", [("hook", "planted", planted.fq)], tag="1")
@@ -1148,7 +1248,10 @@ def test_an_add_whose_relock_fails_records_nothing(
     hook = _publish_hook(unique_repo)
     pack = make_bundle(
         f"{unique_repo}/pack",
-        [("hook", "shell-guard", hook.fq), ("skill", "gone", f"{REGISTRY_HOST}/{unique_repo}/gone:1")],
+        [
+            ("hook", "shell-guard", hook.fq),
+            ("skill", "gone", f"{REGISTRY_HOST}/{unique_repo}/gone:1"),
+        ],
         tag="1",
     )
     runner = _hooked_workspace(grim_at, project_dir)
@@ -1190,8 +1293,12 @@ def test_add_consents_no_hook_reached_only_through_a_carried_bundle(
     """A carried node's edges answer for the previous lock, not for this
     gesture. The hook installs and gates; the run exits 0."""
     planted = _publish_hook(unique_repo, name="planted")
-    inner = make_bundle(f"{unique_repo}/inner", [("hook", "planted", planted.fq)], tag="1")
-    outer = make_bundle(f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1")
+    inner = make_bundle(
+        f"{unique_repo}/inner", [("hook", "planted", planted.fq)], tag="1"
+    )
+    outer = make_bundle(
+        f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1"
+    )
     runner = _hooked_workspace(grim_at, project_dir)
     (project_dir / "grimoire.lock").write_text(
         _LOCK_HEADER
@@ -1202,12 +1309,16 @@ repo = "{REGISTRY_HOST}/{inner.repo}"
 tag = "{inner.tag}"
 pinned = "{inner.pinned}"
 transitive = true
-""", encoding="utf-8", newline="\n"
+""",
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner.run("add", "--kind", "bundle", outer.fq)
 
-    assert 'name = "planted"' in (project_dir / "grimoire.lock").read_text(encoding="utf-8")
+    assert 'name = "planted"' in (project_dir / "grimoire.lock").read_text(
+        encoding="utf-8"
+    )
     assert _consented(runner, project_dir) == set()
     assert _armed_in(runner, project_dir) == set()
 
@@ -1219,7 +1330,9 @@ def test_add_consents_a_hook_reached_through_what_it_resolved(
     a previous lock that holds something else."""
     fresh = _publish_hook(unique_repo, name="fresh")
     inner = make_bundle(f"{unique_repo}/inner", [("hook", "fresh", fresh.fq)], tag="1")
-    outer = make_bundle(f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1")
+    outer = make_bundle(
+        f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1"
+    )
     other = _skill(unique_repo, "other")
     write_config(project_dir, skills={"other": other.fq})
     runner = grim_at(project_dir)
@@ -1257,7 +1370,9 @@ def test_add_leaves_a_hook_behind_repaired_edges_unconsented(
 
     runner.run("add", wanted.fq)
 
-    assert 'name = "deep"' in lock.read_text(encoding="utf-8"), "the relock repaired the edge"
+    assert 'name = "deep"' in lock.read_text(encoding="utf-8"), (
+        "the relock repaired the edge"
+    )
     assert _consented(runner, project_dir) == set()
     assert _armed_in(runner, project_dir) == set()
 
@@ -1271,7 +1386,11 @@ def _cloned(project_dir: Path, **declared) -> None:
     """A checkout whose own `grimoire.toml` turns the feature on."""
     write_config(project_dir, **declared)
     config = project_dir / "grimoire.toml"
-    config.write_text(config.read_text(encoding="utf-8") + "\n[options.experimental]\nhooks = true\n", encoding="utf-8", newline="\n")
+    config.write_text(
+        config.read_text(encoding="utf-8") + "\n[options.experimental]\nhooks = true\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
 
 def _dependent(repo: str, name: str, *requires: tuple[str, str, str], tag: str = "1"):
@@ -1310,7 +1429,9 @@ def _path_shadow(project_dir: Path, unique_repo: str) -> tuple[str, list[str]]:
     local = project_dir / "dep"
     local.mkdir()
     (local / "SKILL.md").write_text(
-        f"---\nname: dep\ndescription: d\nmetadata:\n  grim.requires.hooks.planted: {planted.fq}\n---\n# dep\n", encoding="utf-8", newline="\n"
+        f"---\nname: dep\ndescription: d\nmetadata:\n  grim.requires.hooks.planted: {planted.fq}\n---\n# dep\n",
+        encoding="utf-8",
+        newline="\n",
     )
     _cloned(project_dir, skills={"dep": "./dep"})
     return "planted", [wanted.fq]
@@ -1357,13 +1478,17 @@ def test_add_consents_no_hook_behind_an_edge_it_did_not_resolve(
 
     runner.run("add", *add)
 
-    assert f'name = "{hook}"' in (project_dir / "grimoire.lock").read_text(encoding="utf-8")
+    assert f'name = "{hook}"' in (project_dir / "grimoire.lock").read_text(
+        encoding="utf-8"
+    )
     assert _consented(runner, project_dir) == set()
     assert _armed_in(runner, project_dir) == set()
 
     runner.run("hook", "allow")
     runner.run("install")
-    assert _armed_in(runner, project_dir) == {hook}, "the record is the one thing in the way"
+    assert _armed_in(runner, project_dir) == {hook}, (
+        "the record is the one thing in the way"
+    )
 
 
 def test_add_consents_no_hook_row_a_lock_carried(
@@ -1376,11 +1501,14 @@ def test_add_consents_no_hook_row_a_lock_carried(
     wanted = _dependent(good, "wanted", ("hook", "held", "./held:1"))
     _cloned(project_dir)
     (project_dir / "grimoire.lock").write_text(
-        _LOCK_HEADER + f'''
+        _LOCK_HEADER
+        + f'''
 [[hook]]
 name = "held"
 pinned = "{held.pinned}"
-''', encoding="utf-8", newline="\n"
+''',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -1403,14 +1531,19 @@ def test_add_of_a_carried_bundle_consents_to_no_member(
     repo = f"{unique_repo}/r"
     retired = _publish_hook(repo, name="retired")
     kept = _skill(repo, "kept")
-    old = make_bundle(f"{repo}/pack", [("hook", "retired", retired.fq), ("skill", "kept", kept.fq)], tag="0")
+    old = make_bundle(
+        f"{repo}/pack",
+        [("hook", "retired", retired.fq), ("skill", "kept", kept.fq)],
+        tag="0",
+    )
     new = make_bundle(f"{repo}/pack", [("skill", "kept", kept.fq)], tag="1")
     assert old.digest != new.digest
     reference = f"{REGISTRY_HOST}/{repo}/pack:1"
     _cloned(project_dir, bundles={"pack": reference})
     lock = project_dir / "grimoire.lock"
     lock.write_text(
-        _LOCK_HEADER + f'''
+        _LOCK_HEADER
+        + f'''
 [[skill]]
 name = "kept"
 pinned = "{kept.pinned}"
@@ -1429,7 +1562,9 @@ pinned = "{old.pinned}"
 kind = "skill"
 name = "kept"
 id = "{kept.fq}"
-''', encoding="utf-8", newline="\n"
+''',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -1466,11 +1601,14 @@ def test_a_carried_hook_target_consents_only_to_a_pin_its_repository_serves(
     reference = f"{REGISTRY_HOST}/{good}/h:1"
     _cloned(project_dir, hooks={"h": reference})
     (project_dir / "grimoire.lock").write_text(
-        _LOCK_HEADER + f'''
+        _LOCK_HEADER
+        + f'''
 [[hook]]
 name = "h"
 pinned = "{reference}@{theirs.digest}"
-''', encoding="utf-8", newline="\n"
+''',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -1479,7 +1617,9 @@ pinned = "{reference}@{theirs.digest}"
     assert _consented(runner, project_dir) == set()
     assert _armed_in(runner, project_dir) == set()
     if flags:
-        assert "did not confirm" in result.stderr and "rerun online" in result.stderr, result.stderr
+        assert "did not confirm" in result.stderr and "rerun online" in result.stderr, (
+            result.stderr
+        )
     else:
         assert "its tag now names another digest" in result.stderr, result.stderr
 
@@ -1507,16 +1647,25 @@ def test_a_carried_hook_target_names_a_digest_its_repository_dropped(
     elsewhere.run("install")
     reference = f"{REGISTRY_HOST}/{good}/h@{theirs.digest}"
     _cloned(project_dir, hooks={"h": reference})
-    (project_dir / "grimoire.lock").write_text(_LOCK_HEADER + f'\n[[hook]]\nname = "h"\npinned = "{reference}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.lock").write_text(
+        _LOCK_HEADER + f'\n[[hook]]\nname = "h"\npinned = "{reference}"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = grim_at(project_dir)
 
     result = runner.run("add", "--kind", "hook", reference)
 
     assert _consented(runner, project_dir) == set()
     assert _armed_in(runner, project_dir) == set()
-    warnings = [line for line in result.stderr.splitlines() if "stays unconsented" in line]
+    warnings = [
+        line for line in result.stderr.splitlines() if "stays unconsented" in line
+    ]
     assert len(warnings) == 1, result.stderr
-    assert "no longer serves the digest" in warnings[0] and "`grim update -- h`" in warnings[0], warnings[0]
+    assert (
+        "no longer serves the digest" in warnings[0]
+        and "`grim update -- h`" in warnings[0]
+    ), warnings[0]
     assert "rerun online" not in warnings[0], warnings[0]
 
 
@@ -1532,11 +1681,14 @@ def test_a_carried_hook_target_consents_only_while_its_tag_names_the_pin(
     reference = f"{REGISTRY_HOST}/{good}/h:1"
     _cloned(project_dir, hooks={"h": reference})
     (project_dir / "grimoire.lock").write_text(
-        _LOCK_HEADER + f'''
+        _LOCK_HEADER
+        + f'''
 [[hook]]
 name = "h"
 pinned = "{reference}@{old.digest}"
-''', encoding="utf-8", newline="\n"
+''',
+        encoding="utf-8",
+        newline="\n",
     )
     new = _publish_hook(good, name="h", payload=GUARD_SH + "# new\n")
     assert new.digest != old.digest
@@ -1546,9 +1698,13 @@ pinned = "{reference}@{old.digest}"
 
     assert _consented(runner, project_dir) == set()
     assert _armed_in(runner, project_dir) == set()
-    warnings = [line for line in result.stderr.splitlines() if "stays unconsented" in line]
+    warnings = [
+        line for line in result.stderr.splitlines() if "stays unconsented" in line
+    ]
     assert len(warnings) == 1, result.stderr
-    assert "`grim update -- h`" in warnings[0] and "`grim hook allow`" in warnings[0], warnings[0]
+    assert "`grim update -- h`" in warnings[0] and "`grim hook allow`" in warnings[0], (
+        warnings[0]
+    )
 
     runner.run("update", "h")
     runner.run("add", "--kind", "hook", reference)
@@ -1563,7 +1719,10 @@ def _arming_files(runner, workspace: Path) -> dict[str, bytes | None]:
         "dispatch": Path(runner.grim_home) / "hooks" / "dispatch.json",
         "settings": workspace / ".claude" / "settings.local.json",
     }
-    snapshot = {name: path.read_bytes() if path.is_file() else None for name, path in files.items()}
+    snapshot = {
+        name: path.read_bytes() if path.is_file() else None
+        for name, path in files.items()
+    }
     record = _record_for(runner, workspace)
     snapshot["record"] = json.dumps(record, sort_keys=True).encode() if record else None
     return snapshot
@@ -1589,7 +1748,9 @@ def test_add_beside_an_unconsented_declared_hook_decides_as_install_does(
     runner.run("install")
     assert _hook_names(_rows(runner)) == {"a"}, "positive control: consented and armed"
 
-    write_config(project_dir, hooks={"a": a.fq, "x": x.fq})  # a hand edit nobody consented to
+    write_config(
+        project_dir, hooks={"a": a.fq, "x": x.fq}
+    )  # a hand edit nobody consented to
     _enabled(runner)
     runner.run("lock")
     runner.run("install")
@@ -1598,18 +1759,30 @@ def test_add_beside_an_unconsented_declared_hook_decides_as_install_does(
     added = runner.run("add", "--kind", "hook", b.fq)
 
     assert _rows(runner) == [], "add must not arm what install would leave disarmed"
-    assert not (project_dir / ".claude" / "settings.local.json").is_file() or "hooks" not in json.loads(
+    assert not (
+        project_dir / ".claude" / "settings.local.json"
+    ).is_file() or "hooks" not in json.loads(
         (project_dir / ".claude" / "settings.local.json").read_text(encoding="utf-8")
     )
-    assert _consented(runner, project_dir) == {_key(a), _key(b)}, "what the add brought is still recorded"
-    warning = [line for line in added.stderr.splitlines() if "'x'" in line and "grim hook allow" in line]
+    assert _consented(runner, project_dir) == {_key(a), _key(b)}, (
+        "what the add brought is still recorded"
+    )
+    warning = [
+        line
+        for line in added.stderr.splitlines()
+        if "'x'" in line and "grim hook allow" in line
+    ]
     assert warning, added.stderr
     after_add = _arming_files(runner, project_dir)
 
     runner.run("install")
 
-    assert _arming_files(runner, project_dir) == after_add, "install changes nothing add left"
+    assert _arming_files(runner, project_dir) == after_add, (
+        "install changes nothing add left"
+    )
 
     runner.run("hook", "allow")
     runner.run("install")
-    assert _hook_names(_rows(runner)) == {"a", "x", "b"}, "positive control: the review arms all three"
+    assert _hook_names(_rows(runner)) == {"a", "x", "b"}, (
+        "positive control: the review arms all three"
+    )

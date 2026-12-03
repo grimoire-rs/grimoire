@@ -61,7 +61,9 @@ def _project(
     config = root / "grimoire.toml"
     config.write_text(
         config.read_text(encoding="utf-8")
-        + '\n[plugin]\nname = "team"\n\n[options.experimental]\nhooks = true\n', encoding="utf-8", newline="\n"
+        + '\n[plugin]\nname = "team"\n\n[options.experimental]\nhooks = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(root)
     runner.run("lock")
@@ -95,7 +97,9 @@ def test_s109_hook_member_is_warned_listed_and_exit_0(
     ]
     for client in ("claude", "codex"):
         root = proj / "dist" / f"team.{client}"
-        assert f"Omitted for {client}: hook g." in (root / "README.md").read_text(encoding="utf-8")
+        assert f"Omitted for {client}: hook g." in (root / "README.md").read_text(
+            encoding="utf-8"
+        )
         assert (root / "skills" / "a" / "SKILL.md").is_file()
         assert not (root / "hooks").exists(), "nothing of the hook is staged"
 

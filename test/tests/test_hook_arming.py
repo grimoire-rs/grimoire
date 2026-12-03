@@ -42,6 +42,7 @@ clause broke no acceptance test. It is pinned by unit tests in
 `src/hook/trust.rs` instead. Do not add an `insecure-transport` test here
 believing it covers that rung.
 """
+
 from __future__ import annotations
 
 import json
@@ -67,7 +68,8 @@ from src.registry import retag, tag_digest
 # POSIX-only, matching the launcher's own v1 scope: the shim is a `sh` script
 # and the registered command is a POSIX one-liner.
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 HOOK_TOML = """\
@@ -114,7 +116,9 @@ def _dispatch(runner) -> dict:
 
 def _rows(runner) -> list[dict]:
     """Every dispatch row across every root — the flat arming truth."""
-    return [row for root in _dispatch(runner)["roots"].values() for row in root["hooks"]]
+    return [
+        row for root in _dispatch(runner)["roots"].values() for row in root["hooks"]
+    ]
 
 
 def _records(runner) -> list[Path]:
@@ -312,13 +316,17 @@ def test_s002_trust_hooks_flag_arms_and_the_row_names_the_arming_client(
 
     launcher = Path(runner.grim_home) / "hooks" / "grim-hook"
     assert launcher.is_file()
-    assert os.access(launcher, os.X_OK), "a non-executable shim makes [ -x ] false and the hook never fires"
+    assert os.access(launcher, os.X_OK), (
+        "a non-executable shim makes [ -x ] false and the hook never fires"
+    )
 
     # C-017/C-N13 (PD-9): Claude takes the shell form, exactly `<abs launcher>
     # <client> <event> <root>` — three operands, no flags, no table path.
     (element,) = _managed_elements(project_dir)
     command = element["command"]
-    assert shlex.split(command) == [str(launcher), "claude", "PreToolUse", token], command
+    assert shlex.split(command) == [str(launcher), "claude", "PreToolUse", token], (
+        command
+    )
     assert "GRIM_HOME" not in command, "an env-derived executed path is CWE-426 (I1)"
     # Copilot reads this file and drops `args`, so the project file stays a shell string.
     assert "args" not in element, element
@@ -376,17 +384,28 @@ def test_s008_uninstall_reaps_the_row_and_the_registration(
         json.dumps(
             {
                 "permissions": {"allow": ["Read"]},
-                "hooks": {"PreToolUse": [{"matcher": "Write", "hooks": [{"type": "command", "command": "echo mine"}]}]},
+                "hooks": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "Write",
+                            "hooks": [{"type": "command", "command": "echo mine"}],
+                        }
+                    ]
+                },
             },
             indent=2,
-        ), encoding="utf-8", newline="\n"
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
     authored = json.loads(settings.read_text(encoding="utf-8"))
 
     runner.run("install", "--trust-hooks")
     assert len(_rows(runner)) == 1
     assert len(_managed_elements(project_dir)) == 1
-    assert "echo mine" in settings.read_text(encoding="utf-8"), "arming must not disturb the user's own handler"
+    assert "echo mine" in settings.read_text(encoding="utf-8"), (
+        "arming must not disturb the user's own handler"
+    )
 
     runner.run("uninstall", "hook", "shell-guard")
     assert _rows(runner) == [], "the dispatch row must go"
@@ -468,7 +487,10 @@ def test_s007_a_moved_digest_cannot_arm_an_unconsented_workspace_on_update(
     make_artifact(
         f"{unique_repo}/shell-guard",
         "hook",
-        {"shell-guard/hook.toml": HOOK_TOML, "shell-guard/guard.sh": GUARD_SH + "# rev 2\n"},
+        {
+            "shell-guard/hook.toml": HOOK_TOML,
+            "shell-guard/guard.sh": GUARD_SH + "# rev 2\n",
+        },
         tag="1",
     )
     # `update` without the flag: the workspace is still unconsented, so the new
@@ -476,7 +498,9 @@ def test_s007_a_moved_digest_cannot_arm_an_unconsented_workspace_on_update(
     result = runner.run("update")
     assert result.returncode == 0
     assert "[y/N]" not in result.stderr
-    assert _rows(runner) == [], "a moved digest must not stay armed in an unconsented workspace"
+    assert _rows(runner) == [], (
+        "a moved digest must not stay armed in an unconsented workspace"
+    )
     assert _records(runner) == [], "grim update must not record consent"
 
     # Positive control: with the escape, the new digest arms.
@@ -492,7 +516,11 @@ def test_s007_a_moved_digest_cannot_arm_an_unconsented_workspace_on_update(
 
 @pytest.mark.parametrize("command", [("status",), ("search", ""), ("context",)])
 def test_read_only_commands_never_prompt_for_hook_consent(
-    grim_at, project_dir: Path, registry: str, unique_repo: str, command: tuple[str, ...]
+    grim_at,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    command: tuple[str, ...],
 ) -> None:
     """`grim status`, `grim search` and `grim context` must never ask about hook
     consent — with a declared, unconsented hook present and the feature flag
@@ -516,7 +544,9 @@ def test_read_only_commands_never_prompt_for_hook_consent(
     assert result.returncode == 0, result.stderr
     for fragment in ("[y/N]", "are not consented yet", "Allow hooks from"):
         assert fragment not in result.stderr, f"{command} prompted: {result.stderr}"
-        assert fragment not in result.stdout, f"{command} prompted on stdout: {result.stdout}"
+        assert fragment not in result.stdout, (
+            f"{command} prompted on stdout: {result.stdout}"
+        )
     # And none of them may arm as a side effect of reporting.
     assert _rows(runner) == []
     assert _managed_elements(project_dir) == []
@@ -532,9 +562,16 @@ def test_read_only_commands_never_prompt_for_hook_consent(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("replant_payload", [False, True], ids=["as-grim-wrote-it", "payload-replanted"])
+@pytest.mark.parametrize(
+    "replant_payload", [False, True], ids=["as-grim-wrote-it", "payload-replanted"]
+)
 def test_a_cloned_workspaces_own_committed_hook_state_must_not_arm(
-    grim_at, project_dir: Path, tmp_path: Path, registry: str, unique_repo: str, replant_payload: bool
+    grim_at,
+    project_dir: Path,
+    tmp_path: Path,
+    registry: str,
+    unique_repo: str,
+    replant_payload: bool,
 ) -> None:
     """⛔ **SEC-1.** T3: the victim never reviewed this repository — they cloned it.
 
@@ -569,7 +606,9 @@ def test_a_cloned_workspaces_own_committed_hook_state_must_not_arm(
     donor.run("lock")
     donor.run("install", "--trust-hooks")
     donor_payload = _payload(donor, "shell-guard")
-    assert donor_payload is not None, "the donor must really be armed, or this test proves nothing"
+    assert donor_payload is not None, (
+        "the donor must really be armed, or this test proves nothing"
+    )
 
     # The "commit": everything under `.grimoire/`, plus the config and lock.
     clone = tmp_path / "clone"
@@ -586,7 +625,10 @@ def test_a_cloned_workspaces_own_committed_hook_state_must_not_arm(
         state = json.loads(state_path.read_text(encoding="utf-8"))
         record = next(r for r in state["records"] if r["kind"] == "hook")
         for output in record["outputs"]:
-            output["target"] = {"anchor": "workspace", "relative": ".grimoire/hooks/shell-guard"}
+            output["target"] = {
+                "anchor": "workspace",
+                "relative": ".grimoire/hooks/shell-guard",
+            }
         state_path.write_text(json.dumps(state), encoding="utf-8", newline="\n")
         assert (planted / "hook.toml").is_file()
 
@@ -603,7 +645,9 @@ def test_a_cloned_workspaces_own_committed_hook_state_must_not_arm(
 
     victim = GrimRunner(donor.binary, victim_home, cwd=clone)
     victim.run("hook", "allow", str(consented))
-    assert len(_records(victim)) == 1, "the victim must really be consented somewhere, or this proves nothing"
+    assert len(_records(victim)) == 1, (
+        "the victim must really be consented somewhere, or this proves nothing"
+    )
 
     victim.env["GRIM_OFFLINE"] = "1"
     victim.run("install", check=False)
@@ -613,7 +657,9 @@ def test_a_cloned_workspaces_own_committed_hook_state_must_not_arm(
     assert not (Path(victim.grim_home) / "hooks" / "grim-hook").exists(), (
         "no launcher may be generated for a hook that never armed"
     )
-    assert len(_records(victim)) == 1, "and the clone must not have gained a record of its own"
+    assert len(_records(victim)) == 1, (
+        "and the clone must not have gained a record of its own"
+    )
 
 
 def test_a_project_hook_arms_with_nothing_armable_in_the_workspace(
@@ -659,7 +705,9 @@ def test_a_project_hook_arms_with_nothing_armable_in_the_workspace(
         project_dir / ".grimoire" / "state.json",
         project_dir / ".grimoire" / ".gitignore",
     }
-    stray = sorted(p for p in project_dir.rglob("*") if p.is_file() and p not in allowed)
+    stray = sorted(
+        p for p in project_dir.rglob("*") if p.is_file() and p not in allowed
+    )
     assert stray == [], f"an armed project hook left files in the workspace: {stray}"
 
     # The dispatch row points into `$GRIM_HOME`, not the repository — this is the
@@ -677,16 +725,31 @@ def test_a_project_install_puts_no_machine_path_in_a_tracked_file(
     """
     subprocess.run(["git", "init", "-q", str(project_dir)], check=True)
     hook = _publish_hook(unique_repo)
-    write_config(project_dir, hooks={"shell-guard": hook.fq}, options={"clients": '["claude", "qoder", "codex", "copilot"]'})
+    write_config(
+        project_dir,
+        hooks={"shell-guard": hook.fq},
+        options={"clients": '["claude", "qoder", "codex", "copilot"]'},
+    )
     (project_dir / ".qoder").mkdir(exist_ok=True)
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
     runner.run("install", "--trust-hooks")
-    assert {r["client"] for r in _rows(runner)} >= {"claude", "qoder"}, "positive control: both arm"
+    assert {r["client"] for r in _rows(runner)} >= {"claude", "qoder"}, (
+        "positive control: both arm"
+    )
 
     listed = subprocess.run(
-        ["git", "-C", str(project_dir), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        [
+            "git",
+            "-C",
+            str(project_dir),
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ],
         check=True,
         capture_output=True,
         text=True,
@@ -695,11 +758,17 @@ def test_a_project_install_puts_no_machine_path_in_a_tracked_file(
     leaks = [
         name
         for name in filter(None, listed)
-        if any(m in (project_dir / name).read_text(encoding="utf-8", errors="replace") for m in machine)
+        if any(
+            m in (project_dir / name).read_text(encoding="utf-8", errors="replace")
+            for m in machine
+        )
     ]
     assert leaks == [], f"a tracked file received a machine path: {leaks}"
     ignored = (project_dir / ".git" / "info" / "exclude").read_text(encoding="utf-8")
-    assert ".claude/settings.local.json" in ignored and ".qoder/settings.local.json" in ignored
+    assert (
+        ".claude/settings.local.json" in ignored
+        and ".qoder/settings.local.json" in ignored
+    )
 
 
 def test_codex_project_install_writes_nothing_and_status_names_the_tracked_file_reason(
@@ -707,7 +776,11 @@ def test_codex_project_install_writes_nothing_and_status_names_the_tracked_file_
 ) -> None:
     subprocess.run(["git", "init", "-q", str(project_dir)], check=True)
     hook = _publish_hook(unique_repo)
-    write_config(project_dir, hooks={"shell-guard": hook.fq}, options={"clients": '["claude", "codex"]'})
+    write_config(
+        project_dir,
+        hooks={"shell-guard": hook.fq},
+        options={"clients": '["claude", "codex"]'},
+    )
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
@@ -717,7 +790,9 @@ def test_codex_project_install_writes_nothing_and_status_names_the_tracked_file_
     row = next(i for i in runner.json("status")["items"] if i["kind"] == "hook")
     codex = next(a for a in row["arming"] if a["client"] == "codex")
     assert codex["cause"] == "client-has-no-hook-surface"
-    assert ".codex/hooks.json" in codex["message"] and "machine path" in codex["message"], codex
+    assert (
+        ".codex/hooks.json" in codex["message"] and "machine path" in codex["message"]
+    ), codex
 
 
 def test_status_reports_a_trust_hooks_flag_arming_as_armed_not_gated(
@@ -748,8 +823,12 @@ def test_status_reports_a_trust_hooks_flag_arming_as_armed_not_gated(
     runner.run("install", "--trust-hooks")
 
     # Ground truth: the hook really is armed, and nothing recorded that.
-    assert len(_rows(runner)) == 1, "the fixture must actually arm, or this test proves nothing"
-    assert _records(runner) == [], "--trust-hooks is per-invocation and must persist nothing"
+    assert len(_rows(runner)) == 1, (
+        "the fixture must actually arm, or this test proves nothing"
+    )
+    assert _records(runner) == [], (
+        "--trust-hooks is per-invocation and must persist nothing"
+    )
 
     row = next(r for r in runner.json("status")["items"] if r["kind"] == "hook")
     assert row["state"] != "gated", (
@@ -779,7 +858,10 @@ def test_status_reports_a_native_only_handler_as_armed(
 ) -> None:
     """A native-only entry has no dispatch row, so its element is the arming fact."""
     hook = make_artifact(
-        f"{unique_repo}/shell-guard", "hook", {"shell-guard/hook.toml": NATIVE_TOML}, tag="1"
+        f"{unique_repo}/shell-guard",
+        "hook",
+        {"shell-guard/hook.toml": NATIVE_TOML},
+        tag="1",
     )
     _declare(project_dir, hook.fq)
     runner = grim_at(project_dir)
@@ -810,7 +892,9 @@ command = "sh deny.sh"
 timeout = 5
 """
 
-DENY_SH = "#!/bin/sh\ncat > /dev/null\necho '{\"decision\":\"deny\",\"reason\":\"guarded\"}'\n"
+DENY_SH = (
+    '#!/bin/sh\ncat > /dev/null\necho \'{"decision":"deny","reason":"guarded"}\'\n'
+)
 
 BASH_CALL = json.dumps(
     {
@@ -824,7 +908,9 @@ BASH_CALL = json.dumps(
 
 
 def _carrier(unique_repo: str, body: str):
-    files = {"carrier/SKILL.md": f"---\nname: carrier\ndescription: d\n---\n# carrier {body}\n"}
+    files = {
+        "carrier/SKILL.md": f"---\nname: carrier\ndescription: d\n---\n# carrier {body}\n"
+    }
     return make_artifact(f"{unique_repo}/carrier", "skill", files, tag="1")
 
 
@@ -848,7 +934,9 @@ def _fire_bash(project_dir: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-@pytest.mark.parametrize("named", ["carrier", "gate"], ids=["named-skill", "named-gatekeeper"])
+@pytest.mark.parametrize(
+    "named", ["carrier", "gate"], ids=["named-skill", "named-gatekeeper"]
+)
 def test_a_named_update_keeps_a_gatekeeper_denying_when_another_hook_payload_is_gone(
     grim_at, project_dir: Path, registry: str, unique_repo: str, named: str
 ) -> None:
@@ -860,18 +948,29 @@ def test_a_named_update_keeps_a_gatekeeper_denying_when_another_hook_payload_is_
     restore the deleted payload, so the read fails on every named update.
     """
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     doomed = make_hook(f"{unique_repo}/doomed", "doomed", tag="1", matcher="Write")
     carrier = _carrier(unique_repo, "v1")
-    write_config(project_dir, skills={"carrier": carrier.fq}, hooks={"gate": gate.fq, "doomed": doomed.fq})
+    write_config(
+        project_dir,
+        skills={"carrier": carrier.fq},
+        hooks={"gate": gate.fq, "doomed": doomed.fq},
+    )
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
     runner.run("hook", "allow")
     runner.run("install")
-    assert {row["artifact"] for row in _rows(runner)} == {"gate", "doomed"}, "precondition: both arm"
-    assert "deny" in _fire_bash(project_dir).stdout, "precondition: the gatekeeper denies"
+    assert {row["artifact"] for row in _rows(runner)} == {"gate", "doomed"}, (
+        "precondition: both arm"
+    )
+    assert "deny" in _fire_bash(project_dir).stdout, (
+        "precondition: the gatekeeper denies"
+    )
     shutil.rmtree(_payload(runner, "doomed"))
     retag(f"{unique_repo}/carrier", "keep", tag_digest(f"{unique_repo}/carrier", "1"))
     _carrier(unique_repo, "v2")
@@ -881,7 +980,9 @@ def test_a_named_update_keeps_a_gatekeeper_denying_when_another_hook_payload_is_
     assert result.returncode == 0, result.stderr
     assert {row["artifact"] for row in _rows(runner)} == {"gate"}, result.stderr
     fired = _fire_bash(project_dir)
-    assert "deny" in fired.stdout, f"the gatekeeper stopped denying\nstdout: {fired.stdout}\nstderr: {result.stderr}"
+    assert "deny" in fired.stdout, (
+        f"the gatekeeper stopped denying\nstdout: {fired.stdout}\nstderr: {result.stderr}"
+    )
     assert "hook 'doomed' is not armed" in result.stderr, result.stderr
     status = json.loads(runner.run("status", format="json", check=False).stdout)
     row = next(item for item in status["items"] if item["name"] == "gate")
@@ -899,7 +1000,10 @@ def test_a_named_update_names_an_unnamed_hook_whose_shared_registration_it_resto
     happened to it.
     """
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     other = make_hook(f"{unique_repo}/other", "other", tag="1", matcher="Bash")
     write_config(project_dir, hooks={"gate": gate.fq, "other": other.fq})
@@ -909,15 +1013,21 @@ def test_a_named_update_names_an_unnamed_hook_whose_shared_registration_it_resto
     runner.run("hook", "allow")
     runner.run("install")
     surface = project_dir / ".claude" / "settings.local.json"
-    assert [e["timeout"] for e in _managed_elements(project_dir)] == [30], "precondition: one shared element"
+    assert [e["timeout"] for e in _managed_elements(project_dir)] == [30], (
+        "precondition: one shared element"
+    )
     surface.unlink()
 
     restored = runner.run("update", "--", "gate", check=False)
     settled = runner.run("update", "--", "gate", check=False)
 
     assert restored.returncode == 0, restored.stderr
-    assert [e["timeout"] for e in _managed_elements(project_dir)] == [30], restored.stderr
-    warning = [line for line in restored.stderr.splitlines() if "hook registrations" in line]
+    assert [e["timeout"] for e in _managed_elements(project_dir)] == [30], (
+        restored.stderr
+    )
+    warning = [
+        line for line in restored.stderr.splitlines() if "hook registrations" in line
+    ]
     assert len(warning) == 1, restored.stderr
     assert "the client hook registrations of hook 'other'" in warning[0], warning[0]
     assert "'gate'" not in warning[0], warning[0]
@@ -929,7 +1039,10 @@ def test_a_named_update_leaves_an_unnamed_hooks_own_registration_deleted(
 ) -> None:
     """A run named for `gate` writes `gate`'s registration and not `other`'s."""
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     other = make_hook(f"{unique_repo}/other", "other", tag="1", matcher="Write")
     write_config(project_dir, hooks={"gate": gate.fq, "other": other.fq})
@@ -947,9 +1060,13 @@ def test_a_named_update_leaves_an_unnamed_hooks_own_registration_deleted(
     assert result.returncode == 0, result.stderr
     groups = _settings(project_dir).get("hooks", {}).get("PreToolUse", [])
     assert [g.get("matcher") for g in groups] == ["Bash"], groups
-    assert {row["artifact"] for row in _rows(runner)} == {"gate", "other"}, result.stderr
+    assert {row["artifact"] for row in _rows(runner)} == {"gate", "other"}, (
+        result.stderr
+    )
     assert "hook registrations" not in result.stderr, result.stderr
-    warning = [line for line in result.stderr.splitlines() if "no client registration" in line]
+    warning = [
+        line for line in result.stderr.splitlines() if "no client registration" in line
+    ]
     assert len(warning) == 1, result.stderr
     assert "hook 'other'" in warning[0], warning[0]
     assert "'gate'" not in warning[0], "a hook in the closure got its registration back"
@@ -961,7 +1078,10 @@ def test_a_named_update_names_an_unparseable_client_config_instead_of_install(
     """`grim install` registers nothing on a client config it cannot parse, so the warning
     about an unregistered gatekeeper outside the closure names that file first."""
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     carrier = _carrier(unique_repo, "v1")
     write_config(project_dir, skills={"carrier": carrier.fq}, hooks={"gate": gate.fq})
@@ -976,7 +1096,9 @@ def test_a_named_update_names_an_unparseable_client_config_instead_of_install(
     result = runner.run("update", "--", "carrier", check=False)
 
     assert result.returncode == 0, result.stderr
-    warning = [line for line in result.stderr.splitlines() if "no client registration" in line]
+    warning = [
+        line for line in result.stderr.splitlines() if "no client registration" in line
+    ]
     assert len(warning) == 1, result.stderr
     assert "hook 'gate'" in warning[0], warning[0]
     assert str(surface) in warning[0], warning[0]
@@ -989,7 +1111,10 @@ def test_uninstall_names_an_unparseable_client_config_instead_of_install(
     """A delete's warning about an unregistered gatekeeper names a client config
     grim cannot parse first, since `grim install` registers nothing there."""
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     carrier = _carrier(unique_repo, "v1")
     write_config(project_dir, skills={"carrier": carrier.fq}, hooks={"gate": gate.fq})
@@ -1004,7 +1129,9 @@ def test_uninstall_names_an_unparseable_client_config_instead_of_install(
     result = runner.run("uninstall", "skill", "carrier", check=False)
 
     assert result.returncode == 0, result.stderr
-    warning = [line for line in result.stderr.splitlines() if "no client registration" in line]
+    warning = [
+        line for line in result.stderr.splitlines() if "no client registration" in line
+    ]
     assert len(warning) == 1, result.stderr
     assert "hook 'gate'" in warning[0], warning[0]
     assert str(surface) in warning[0], warning[0]
@@ -1019,33 +1146,53 @@ def test_an_unregistered_gatekeeper_remedy_needs_no_force_beside_an_unrelated_ed
     install restores the registration all the same, and the warning says the
     restore needs no `--force`."""
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     carrier = _carrier(unique_repo, "v1")
     edited = make_artifact(
-        f"{unique_repo}/edited", "skill", {"edited/SKILL.md": "---\nname: edited\ndescription: d\n---\n# E\n"}, tag="1"
+        f"{unique_repo}/edited",
+        "skill",
+        {"edited/SKILL.md": "---\nname: edited\ndescription: d\n---\n# E\n"},
+        tag="1",
     )
-    write_config(project_dir, skills={"carrier": carrier.fq, "edited": edited.fq}, hooks={"gate": gate.fq})
+    write_config(
+        project_dir,
+        skills={"carrier": carrier.fq, "edited": edited.fq},
+        hooks={"gate": gate.fq},
+    )
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
     runner.run("hook", "allow")
     runner.run("install")
     skill = project_dir / ".claude" / "skills" / "edited" / "SKILL.md"
-    skill.write_text(skill.read_text(encoding="utf-8") + "\nmy edit\n", encoding="utf-8", newline="\n")
+    skill.write_text(
+        skill.read_text(encoding="utf-8") + "\nmy edit\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     (project_dir / ".claude" / "settings.local.json").unlink()
 
     result = runner.run("uninstall", "skill", "carrier", check=False)
 
     assert result.returncode == 0, result.stderr
-    warning = [line for line in result.stderr.splitlines() if "no client registration" in line]
+    warning = [
+        line for line in result.stderr.splitlines() if "no client registration" in line
+    ]
     assert len(warning) == 1, result.stderr
     assert "`grim install` restores it" in warning[0], warning[0]
     assert "the restore needs no `--force`" in warning[0], warning[0]
     followed = runner.run("install", check=False)
     assert followed.returncode == 65, followed.stderr
-    assert "deny" in _fire_bash(project_dir).stdout, "the printed install restored nothing"
-    assert skill.read_text(encoding="utf-8").endswith("my edit\n"), "the plain install overwrote the edit"
+    assert "deny" in _fire_bash(project_dir).stdout, (
+        "the printed install restored nothing"
+    )
+    assert skill.read_text(encoding="utf-8").endswith("my edit\n"), (
+        "the plain install overwrote the edit"
+    )
 
 
 def test_an_unregistered_gatekeeper_remedy_names_the_consent_a_drifted_record_needs(
@@ -1056,7 +1203,10 @@ def test_an_unregistered_gatekeeper_remedy_names_the_consent_a_drifted_record_ne
     gatekeeper that still runs, so the warning names `grim hook allow` first.
     Found by review: it said the install restores the registration."""
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     carrier = _carrier(unique_repo, "v1")
     pulled = make_hook(f"{unique_repo}/pulled", "pulled", tag="1", matcher="Write")
@@ -1066,7 +1216,11 @@ def test_an_unregistered_gatekeeper_remedy_names_the_consent_a_drifted_record_ne
     runner.run("lock")
     runner.run("hook", "allow")
     runner.run("install")
-    write_config(project_dir, skills={"carrier": carrier.fq}, hooks={"gate": gate.fq, "pulled": pulled.fq})
+    write_config(
+        project_dir,
+        skills={"carrier": carrier.fq},
+        hooks={"gate": gate.fq, "pulled": pulled.fq},
+    )
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
     (project_dir / ".claude" / "settings.local.json").unlink()
@@ -1074,15 +1228,23 @@ def test_an_unregistered_gatekeeper_remedy_names_the_consent_a_drifted_record_ne
     result = runner.run("uninstall", "skill", "carrier", check=False)
 
     assert result.returncode == 0, result.stderr
-    warning = [line for line in result.stderr.splitlines() if "no client registration" in line]
+    warning = [
+        line for line in result.stderr.splitlines() if "no client registration" in line
+    ]
     assert len(warning) == 1, result.stderr
     assert "hook 'gate'" in warning[0], warning[0]
-    assert warning[0].index("run `grim hook allow` before the install") < warning[0].index("`grim install` restores it")
+    assert warning[0].index("run `grim hook allow` before the install") < warning[
+        0
+    ].index("`grim install` restores it")
     # `hook allow` records every locked hook and settings key: the steps consent to both.
-    assert "consents to every locked hook and settings package" in warning[0], warning[0]
+    assert "consents to every locked hook and settings package" in warning[0], warning[
+        0
+    ]
     runner.run("hook", "allow")
     runner.run("install")
-    assert "deny" in _fire_bash(project_dir).stdout, "the printed steps restored nothing"
+    assert "deny" in _fire_bash(project_dir).stdout, (
+        "the printed steps restored nothing"
+    )
     assert {row["artifact"] for row in _rows(runner)} == {"gate", "pulled"}
 
 
@@ -1098,7 +1260,10 @@ def test_a_stale_lock_gatekeeper_remedy_names_the_consent_the_config_needs(
     Covers the in-place edit under `--no-relock`; plain `uninstall` is
     covered by `test_remove_relock.py`."""
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     carrier = _carrier(unique_repo, "v1")
     pulled = make_hook(f"{unique_repo}/pulled", "pulled", tag="1", matcher="Write")
@@ -1108,28 +1273,45 @@ def test_a_stale_lock_gatekeeper_remedy_names_the_consent_the_config_needs(
     runner.run("lock")
     runner.run("hook", "allow")
     runner.run("install")
-    write_config(project_dir, skills={"carrier": carrier.fq}, hooks={"gate": gate.fq, "pulled": pulled.fq})
+    write_config(
+        project_dir,
+        skills={"carrier": carrier.fq},
+        hooks={"gate": gate.fq, "pulled": pulled.fq},
+    )
     runner.run("config", "set", "options.experimental.hooks", "true")
     (project_dir / ".claude" / "settings.local.json").unlink()
 
     result = runner.run("uninstall", "--no-relock", "skill", "carrier", check=False)
 
     assert result.returncode == 0, result.stderr
-    warning = [line for line in result.stderr.splitlines() if "no client registration" in line]
+    warning = [
+        line for line in result.stderr.splitlines() if "no client registration" in line
+    ]
     assert len(warning) == 1, result.stderr
     assert "hook 'gate'" in warning[0], warning[0]
     assert "run `grim hook allow` before the install" in warning[0], warning[0]
-    assert warning[0].index("run `grim lock` first") < warning[0].index("run `grim hook allow`")
+    assert warning[0].index("run `grim lock` first") < warning[0].index(
+        "run `grim hook allow`"
+    )
     runner.run("lock")
     runner.run("hook", "allow")
     runner.run("install")
-    assert "deny" in _fire_bash(project_dir).stdout, "the printed steps restored nothing"
+    assert "deny" in _fire_bash(project_dir).stdout, (
+        "the printed steps restored nothing"
+    )
     assert {row["artifact"] for row in _rows(runner)} == {"gate", "pulled"}
 
 
-@pytest.mark.parametrize("command", [("uninstall", "skill", "carrier"), ("update", "--", "carrier")])
+@pytest.mark.parametrize(
+    "command", [("uninstall", "skill", "carrier"), ("update", "--", "carrier")]
+)
 def test_an_unregistered_gatekeeper_remedy_names_no_other_clients_file(
-    grim, grim_home: Path, tmp_path: Path, registry: str, unique_repo: str, command: tuple[str, ...]
+    grim,
+    grim_home: Path,
+    tmp_path: Path,
+    registry: str,
+    unique_repo: str,
+    command: tuple[str, ...],
 ) -> None:
     """At global scope a gatekeeper lost its Claude registration while Qoder's hook
     file, a client it is not registered for, does not parse. The warning names
@@ -1137,21 +1319,30 @@ def test_an_unregistered_gatekeeper_remedy_names_no_other_clients_file(
     from src.helpers import settings_sandbox
 
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     carrier = _carrier(unique_repo, "v1")
     env, _ = settings_sandbox(tmp_path / "s", grim.home)
     grim.env.update(env)
     (grim_home / "grimoire.toml").write_text(
         '[options]\nclients = ["claude"]\n\n[options.experimental]\nhooks = true\n\n'
-        f'[skills]\ncarrier = "{carrier.fq}"\n\n[hooks]\ngate = "{gate.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\ncarrier = "{carrier.fq}"\n\n[hooks]\ngate = "{gate.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     grim.run("--global", "lock")
     grim.run("--global", "install")
     claude = Path(env["CLAUDE_CONFIG_DIR"]) / "settings.json"
-    assert "hooks" in json.loads(claude.read_text(encoding="utf-8")), "precondition: gate is registered"
+    assert "hooks" in json.loads(claude.read_text(encoding="utf-8")), (
+        "precondition: gate is registered"
+    )
     qoder = Path(env["QODER_CONFIG_DIR"]) / "settings.json"
-    qoder.write_text("{ the user's qoder file, not json", encoding="utf-8", newline="\n")
+    qoder.write_text(
+        "{ the user's qoder file, not json", encoding="utf-8", newline="\n"
+    )
     doc = json.loads(claude.read_text(encoding="utf-8"))
     doc.pop("hooks")
     claude.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
@@ -1159,12 +1350,16 @@ def test_an_unregistered_gatekeeper_remedy_names_no_other_clients_file(
     result = grim.run("--global", *command, check=False)
 
     assert result.returncode == 0, result.stderr
-    warning = [line for line in result.stderr.splitlines() if "no client registration" in line]
+    warning = [
+        line for line in result.stderr.splitlines() if "no client registration" in line
+    ]
     assert len(warning) == 1, result.stderr
     assert str(qoder) not in warning[0], warning[0]
     assert "`grim --global install` restores it" in warning[0], warning[0]
     grim.run("--global", "install")
-    assert "hooks" in json.loads(claude.read_text(encoding="utf-8")), "the printed install restored nothing"
+    assert "hooks" in json.loads(claude.read_text(encoding="utf-8")), (
+        "the printed install restored nothing"
+    )
     assert qoder.read_text(encoding="utf-8") == "{ the user's qoder file, not json"
 
 
@@ -1174,9 +1369,14 @@ def test_uninstall_keeps_a_shared_registration_for_the_hook_that_remains(
 ) -> None:
     """One `Bash` element serves both hooks, so uninstalling one leaves it for the other."""
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
-    other = make_hook(f"{unique_repo}/other", "other", tag="1", tier="observer", matcher="Bash")
+    other = make_hook(
+        f"{unique_repo}/other", "other", tag="1", tier="observer", matcher="Bash"
+    )
     write_config(project_dir, hooks={"gate": gate.fq, "other": other.fq})
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
@@ -1190,7 +1390,9 @@ def test_uninstall_keeps_a_shared_registration_for_the_hook_that_remains(
     assert result.returncode == 0, result.stderr
     survivor = "other" if removed == "gate" else "gate"
     assert {row["artifact"] for row in _rows(runner)} == {survivor}, result.stderr
-    assert ("deny" in _fire_bash(project_dir).stdout) == (survivor == "gate"), result.stderr
+    assert ("deny" in _fire_bash(project_dir).stdout) == (survivor == "gate"), (
+        result.stderr
+    )
 
 
 def test_a_named_update_leaves_a_disarmed_unnamed_hook_disarmed(
@@ -1202,7 +1404,10 @@ def test_a_named_update_leaves_a_disarmed_unnamed_hook_disarmed(
     `grim status` says the hook is not armed until something does.
     """
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     carrier = _carrier(unique_repo, "v1")
     write_config(project_dir, skills={"carrier": carrier.fq}, hooks={"gate": gate.fq})
@@ -1211,7 +1416,9 @@ def test_a_named_update_leaves_a_disarmed_unnamed_hook_disarmed(
     runner.run("lock")
     runner.run("hook", "allow")
     runner.run("install")
-    assert {row["artifact"] for row in _rows(runner)} == {"gate"}, "precondition: it arms"
+    assert {row["artifact"] for row in _rows(runner)} == {"gate"}, (
+        "precondition: it arms"
+    )
     runner.run("hook", "revoke")
     runner.run("install")
     assert _rows(runner) == [], "precondition: revoking disarmed it, payload kept"
@@ -1240,7 +1447,10 @@ def test_a_named_update_leaves_a_disarmed_unnamed_hook_disarmed(
 def _consented_gate(grim_at, project_dir: Path, unique_repo: str):
     """A workspace whose consent record covers one armed gatekeeper."""
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     write_config(project_dir, hooks={"gate": gate.fq})
     runner = grim_at(project_dir)
@@ -1248,14 +1458,21 @@ def _consented_gate(grim_at, project_dir: Path, unique_repo: str):
     runner.run("lock")
     runner.run("hook", "allow")
     runner.run("install")
-    assert "deny" in _fire_bash(project_dir).stdout, "precondition: the gatekeeper denies"
+    assert "deny" in _fire_bash(project_dir).stdout, (
+        "precondition: the gatekeeper denies"
+    )
     return runner
 
 
 def _armed_in(runner, workspace: Path) -> set[str]:
     """The hooks armed for `workspace`; one `$GRIM_HOME` serves every project in a test."""
     roots = _dispatch(runner)["roots"].values()
-    return {row["artifact"] for root in roots if root["root"] == str(workspace) for row in root["hooks"]}
+    return {
+        row["artifact"]
+        for root in roots
+        if root["root"] == str(workspace)
+        for row in root["hooks"]
+    }
 
 
 def _stored(grim_at, tmp_path: Path, **declared) -> None:
@@ -1271,7 +1488,12 @@ def _stored(grim_at, tmp_path: Path, **declared) -> None:
 
 @pytest.mark.parametrize("shape", ["bundle", "requires"])
 def test_an_offline_add_keeps_a_consented_gatekeeper_denying(
-    grim_at, tmp_path: Path, project_dir: Path, registry: str, unique_repo: str, shape: str
+    grim_at,
+    tmp_path: Path,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    shape: str,
 ) -> None:
     """CWE-636: an add that brings a hook disarms nothing the record covers.
 
@@ -1280,14 +1502,20 @@ def test_an_offline_add_keeps_a_consented_gatekeeper_denying(
     drifted, and the gatekeeper denies throughout.
     """
     runner = _consented_gate(grim_at, project_dir, unique_repo)
-    mem = make_hook(f"{unique_repo}/mem", "mem", tag="1", tier="observer", matcher="Write")
+    mem = make_hook(
+        f"{unique_repo}/mem", "mem", tag="1", tier="observer", matcher="Write"
+    )
     if shape == "bundle":
         pack = make_bundle(f"{unique_repo}/pack", [("hook", "mem", mem.fq)], tag="1")
         _stored(grim_at, tmp_path, bundles={"pack": pack.fq})
         add = ["--kind", "bundle", pack.fq]
     else:
-        files = {"wanted/SKILL.md": "---\nname: wanted\ndescription: d\n---\n# wanted\n"}
-        wanted = make_dependent(f"{unique_repo}/wanted", "1", "skill", files, [("hook", "mem", mem.fq)])
+        files = {
+            "wanted/SKILL.md": "---\nname: wanted\ndescription: d\n---\n# wanted\n"
+        }
+        wanted = make_dependent(
+            f"{unique_repo}/wanted", "1", "skill", files, [("hook", "mem", mem.fq)]
+        )
         _stored(grim_at, tmp_path, skills={"wanted": wanted.fq})
         add = [wanted.fq]
 
@@ -1305,10 +1533,16 @@ def test_an_offline_add_keeps_a_consented_gatekeeper_denying(
 def _failed_bundle_add(runner, project_dir: Path, unique_repo: str):
     """Add bundle `pack` (hook `mem`, skill `clash`) over the user's own `clash`:
     the add exits 65 and keeps its declaration and lock. Returns the user's file."""
-    mem = make_hook(f"{unique_repo}/mem", "mem", tag="1", tier="observer", matcher="Write")
+    mem = make_hook(
+        f"{unique_repo}/mem", "mem", tag="1", tier="observer", matcher="Write"
+    )
     files = {"clash/SKILL.md": "---\nname: clash\ndescription: d\n---\n# clash\n"}
     clash = make_artifact(f"{unique_repo}/clash", "skill", files, tag="1")
-    pack = make_bundle(f"{unique_repo}/pack", [("hook", "mem", mem.fq), ("skill", "clash", clash.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack",
+        [("hook", "mem", mem.fq), ("skill", "clash", clash.fq)],
+        tag="1",
+    )
     theirs = project_dir / ".claude" / "skills" / "clash" / "SKILL.md"
     theirs.parent.mkdir(parents=True)
     theirs.write_text("not grim's\n", encoding="utf-8", newline="\n")
@@ -1349,7 +1583,9 @@ def test_a_no_install_add_then_install_keeps_a_consented_gatekeeper_denying(
     """CWE-636: `--no-install` declares and locks all the same, so it records the
     gesture, and the install it defers reads no drift."""
     runner = _consented_gate(grim_at, project_dir, unique_repo)
-    mem = make_hook(f"{unique_repo}/mem", "mem", tag="1", tier="observer", matcher="Write")
+    mem = make_hook(
+        f"{unique_repo}/mem", "mem", tag="1", tier="observer", matcher="Write"
+    )
 
     runner.run("add", "--no-install", "--kind", "hook", mem.fq)
 
@@ -1399,7 +1635,9 @@ def _dispatchers(project_dir: Path) -> list[dict]:
     ]
 
 
-def test_marker_loss_keeps_one_registration(grim_at, project_dir: Path, registry: str, unique_repo: str) -> None:
+def test_marker_loss_keeps_one_registration(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
     """A client rewrite that drops the marker leaves one element after the next
     install, marked again, and the uninstall leaves none behind."""
     hook = _publish_hook(unique_repo)
@@ -1412,11 +1650,15 @@ def test_marker_loss_keeps_one_registration(grim_at, project_dir: Path, registry
     assert len(_dispatchers(project_dir)) == 1, "precondition: one registration"
 
     strip_unknown_hook_members(surface)
-    assert [MARKER_KEY in e for e in _dispatchers(project_dir)] == [False], "precondition: the marker is gone"
+    assert [MARKER_KEY in e for e in _dispatchers(project_dir)] == [False], (
+        "precondition: the marker is gone"
+    )
     runner.run("install", "--trust-hooks")
 
     elements = _dispatchers(project_dir)
-    assert len(elements) == 1, f"expected 1 dispatcher element, found {len(elements)}: {elements}"
+    assert len(elements) == 1, (
+        f"expected 1 dispatcher element, found {len(elements)}: {elements}"
+    )
     assert elements[0].get(MARKER_KEY) == MARKER_VALUE, elements
 
     runner.run("uninstall", "hook", "shell-guard")
@@ -1429,7 +1671,10 @@ def test_marker_loss_leaves_no_registered_nowhere_warning(
     """A gatekeeper whose element lost its marker still counts as registered, in
     a run that leaves its group alone."""
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     carrier = _carrier(unique_repo, "v1")
     write_config(project_dir, skills={"carrier": carrier.fq}, hooks={"gate": gate.fq})
@@ -1446,20 +1691,29 @@ def test_marker_loss_leaves_no_registered_nowhere_warning(
     assert result.returncode == 0, result.stderr
     assert "no client registration" not in result.stderr, result.stderr
     elements = _dispatchers(project_dir)
-    assert len(elements) == 1, f"expected 1 dispatcher element, found {len(elements)}: {elements}"
+    assert len(elements) == 1, (
+        f"expected 1 dispatcher element, found {len(elements)}: {elements}"
+    )
 
 
 def _global_claude_dispatchers(grim) -> list[dict]:
     path = Path(grim.home) / ".claude" / "settings.json"
     doc = json.loads(path.read_text(encoding="utf-8"))
-    return [e for g in doc["hooks"]["PreToolUse"] for e in g["hooks"] if "grim-hook" in e.get("command", "")]
+    return [
+        e
+        for g in doc["hooks"]["PreToolUse"]
+        for e in g["hooks"]
+        if "grim-hook" in e.get("command", "")
+    ]
 
 
 def _arm_global_claude(grim, hook_fq: str, name: str) -> None:
     home = Path(grim.grim_home)
     home.mkdir(parents=True, exist_ok=True)
     (home / "grimoire.toml").write_text(
-        f'[hooks]\n{name} = "{hook_fq}"\n\n[options.experimental]\nhooks = true\n', encoding="utf-8", newline="\n"
+        f'[hooks]\n{name} = "{hook_fq}"\n\n[options.experimental]\nhooks = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     (Path(grim.home) / ".claude").mkdir(parents=True, exist_ok=True)
     grim.run("lock", "--global")
@@ -1473,23 +1727,32 @@ def test_a_global_claude_hook_registers_in_exec_form_and_the_launcher_runs_it(
     a client rewrite that drops the marker still leaves one element; the launcher
     started with exactly that argv, no shell, dispatches the hook."""
     gate = make_artifact(
-        f"{unique_repo}/gate", "hook", {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH}, tag="1"
+        f"{unique_repo}/gate",
+        "hook",
+        {"gate/hook.toml": GATE_TOML, "gate/deny.sh": DENY_SH},
+        tag="1",
     )
     home = Path(grim.grim_home)
     _arm_global_claude(grim, gate.fq, "gate")
 
     launcher = home / "hooks" / "grim-hook"
-    (token,) = json.loads((home / "hooks" / "dispatch.json").read_text(encoding="utf-8"))["roots"]
+    (token,) = json.loads(
+        (home / "hooks" / "dispatch.json").read_text(encoding="utf-8")
+    )["roots"]
     [element] = _global_claude_dispatchers(grim)
     assert element["command"] == str(launcher), element
     assert element["args"] == ["claude", "PreToolUse", token], element
     assert "shell" not in element, element
     assert element[MARKER_KEY] == MARKER_VALUE, element
     fired = run_launcher(element["command"], *element["args"], stdin=BASH_CALL)
-    assert "deny" in fired.stdout, f"the gatekeeper behind the registration did not run\n{fired}"
+    assert "deny" in fired.stdout, (
+        f"the gatekeeper behind the registration did not run\n{fired}"
+    )
 
     strip_unknown_hook_members(Path(grim.home) / ".claude" / "settings.json")
-    assert [MARKER_KEY in e for e in _global_claude_dispatchers(grim)] == [False], "precondition: the marker is gone"
+    assert [MARKER_KEY in e for e in _global_claude_dispatchers(grim)] == [False], (
+        "precondition: the marker is gone"
+    )
     grim.run("install", "--global", "--trust-hooks")
     [element] = _global_claude_dispatchers(grim)
     assert element[MARKER_KEY] == MARKER_VALUE, element
@@ -1510,10 +1773,14 @@ def test_a_global_shell_form_registration_is_replaced_by_the_exec_form(
     for group in doc["hooks"]["PreToolUse"]:
         for element in group["hooks"]:
             if "grim-hook" in element.get("command", ""):
-                element["command"] = " ".join([element["command"], *element.pop("args")])
+                element["command"] = " ".join(
+                    [element["command"], *element.pop("args")]
+                )
                 if not keep_marker:
                     element.pop(MARKER_KEY)
-    settings.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+    settings.write_text(
+        json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
     [shell_form] = _global_claude_dispatchers(grim)
     assert "args" not in shell_form, f"precondition: shell form\n{shell_form}"
 

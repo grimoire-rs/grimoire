@@ -101,13 +101,21 @@ class World:
         return cold_runner(self.bob.runner, self.tmp, f"cold{self.renders}")
 
 
-def _world(team: Callable[[str], Team], tmp_path: Path, unique_repo: str, model: str) -> World:
+def _world(
+    team: Callable[[str], Team], tmp_path: Path, unique_repo: str, model: str
+) -> World:
     t = team(model)
     w = World(t, tmp_path, unique_repo, model)
     for v in ("v1", "v2", "v3"):
-        w.arts[f"helper:{v}"] = make_artifact(f"{unique_repo}/helper", "skill", _helper_files(v), tag=v)
-    make_artifact(f"{unique_repo}/extra", "skill", {"extra/SKILL.md": "# extra\n"}, tag="v1")
-    make_artifact(f"{unique_repo}/solo", "skill", {"solo/SKILL.md": "# solo v1\n"}, tag="stable")
+        w.arts[f"helper:{v}"] = make_artifact(
+            f"{unique_repo}/helper", "skill", _helper_files(v), tag=v
+        )
+    make_artifact(
+        f"{unique_repo}/extra", "skill", {"extra/SKILL.md": "# extra\n"}, tag="v1"
+    )
+    make_artifact(
+        f"{unique_repo}/solo", "skill", {"solo/SKILL.md": "# solo v1\n"}, tag="stable"
+    )
     _bundle(w, "v1", with_extra=True)
     write_config(
         t.alice.work,
@@ -177,7 +185,9 @@ def _row4(w: World) -> None:
     """Lock and files at B, record at A (a pull, or a render copied in)."""
     _alice_to_b(w, lock_only=False)
     if w.model == "GO":
-        shutil.copytree(w.alice.work / ".claude", w.work / ".claude", dirs_exist_ok=True)
+        shutil.copytree(
+            w.alice.work / ".claude", w.work / ".claude", dirs_exist_ok=True
+        )
 
 
 def _row5(w: World) -> None:
@@ -189,7 +199,9 @@ def _row5(w: World) -> None:
 def _edit(w: World, *names: str) -> None:
     for name in names:
         path = w.skill_dir(name) / "SKILL.md"
-        path.write_text(path.read_text(encoding="utf-8") + EDIT, encoding="utf-8", newline="\n")
+        path.write_text(
+            path.read_text(encoding="utf-8") + EDIT, encoding="utf-8", newline="\n"
+        )
 
 
 def _mismatch(w: World, name: str) -> None:
@@ -283,7 +295,9 @@ def _record(w: World, name: str) -> dict:
     return next(r for r in doc["records"] if r["name"] == name)
 
 
-def _assert_recorded_then_silent(w: World, runner: GrimRunner, snap: Snapshot, states: dict[str, str]) -> None:
+def _assert_recorded_then_silent(
+    w: World, runner: GrimRunner, snap: Snapshot, states: dict[str, str]
+) -> None:
     """Status wrote the state file and kept every output; a second run reads ``states`` and writes nothing."""
     state, *outputs = snap.files
     assert w.state_path.read_bytes() != state.content
@@ -291,7 +305,9 @@ def _assert_recorded_then_silent(w: World, runner: GrimRunner, snap: Snapshot, s
     again = _snap(w, "helper", "solo", "extra")
     rc, doc, _ = _go(runner, "status", offline=True)
     assert rc == 0
-    assert {r["name"]: r["state"] for r in doc["items"] if r["kind"] == "skill"} == states
+    assert {
+        r["name"]: r["state"] for r in doc["items"] if r["kind"] == "skill"
+    } == states
     assert_unchanged(again)
     pins, recorded = _lock_pins(w), _record_pins(w)
     for name, state_name in states.items():
@@ -305,7 +321,9 @@ def _assert_recorded_then_silent(w: World, runner: GrimRunner, snap: Snapshot, s
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_steady_state_status_reads_installed_without_content_or_write(team, tmp_path, unique_repo, model):
+def test_steady_state_status_reads_installed_without_content_or_write(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M01a, M02a
     w = _world(team, tmp_path, unique_repo, model)
     _empty_store(w.bob.runner)
@@ -321,7 +339,9 @@ def test_steady_state_status_reads_installed_without_content_or_write(team, tmp_
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_steady_state_install_is_unchanged_and_writes_nothing(team, tmp_path, unique_repo, model):
+def test_steady_state_install_is_unchanged_and_writes_nothing(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M01c, M02c
     w = _world(team, tmp_path, unique_repo, model)
     check = _frozen(w, "helper", "solo", "extra")
@@ -356,7 +376,9 @@ def test_steady_state_bare_update(team, tmp_path, unique_repo, model, moved):
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_steady_state_named_update_moves_the_closure_only(team, tmp_path, unique_repo, model):
+def test_steady_state_named_update_moves_the_closure_only(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M01e, M02e
     w = _world(team, tmp_path, unique_repo, model)
     before = _record_pins(w)
@@ -372,7 +394,9 @@ def test_steady_state_named_update_moves_the_closure_only(team, tmp_path, unique
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_steady_state_uninstall_deletes_files_and_record(team, tmp_path, unique_repo, model):
+def test_steady_state_uninstall_deletes_files_and_record(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M01f, M02f
     w = _world(team, tmp_path, unique_repo, model)
     rc, doc, _ = _go(w.bob.runner, "uninstall", "skill", "solo")
@@ -384,7 +408,9 @@ def test_steady_state_uninstall_deletes_files_and_record(team, tmp_path, unique_
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_steady_state_remove_keeps_files_then_update_prunes(team, tmp_path, unique_repo, model):
+def test_steady_state_remove_keeps_files_then_update_prunes(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M01g, M02g
     w = _world(team, tmp_path, unique_repo, model)
     rc, doc, _ = _go(w.bob.runner, "remove", "skill", "solo")
@@ -399,7 +425,9 @@ def test_steady_state_remove_keeps_files_then_update_prunes(team, tmp_path, uniq
 
 @pytest.mark.parametrize("command", ["install", "update"])
 @pytest.mark.parametrize("model", MODELS)
-def test_steady_state_force_writes_nothing_over_intact_files(team, tmp_path, unique_repo, model, command):
+def test_steady_state_force_writes_nothing_over_intact_files(
+    team, tmp_path, unique_repo, model, command
+):
     # research_install_record_cache_test_matrix.md M01h, M02h
     w = _world(team, tmp_path, unique_repo, model)
     check = _frozen(w, "helper", "solo", "extra")
@@ -416,7 +444,9 @@ def test_steady_state_force_writes_nothing_over_intact_files(team, tmp_path, uni
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_lock_ahead_status_reads_outdated_without_content_or_write(team, tmp_path, unique_repo, model):
+def test_lock_ahead_status_reads_outdated_without_content_or_write(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M03a, M04a
     w = _world(team, tmp_path, unique_repo, model)
     _row2(w)
@@ -444,7 +474,9 @@ def test_lock_ahead_install_re_renders_to_the_lock(team, tmp_path, unique_repo, 
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_lock_ahead_bare_update_re_renders_to_the_carried_pin(team, tmp_path, unique_repo, model):
+def test_lock_ahead_bare_update_re_renders_to_the_carried_pin(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M03d, M04d
     w = _world(team, tmp_path, unique_repo, model)
     _row2(w)
@@ -456,7 +488,9 @@ def test_lock_ahead_bare_update_re_renders_to_the_carried_pin(team, tmp_path, un
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_lock_ahead_named_update_re_renders_the_closure(team, tmp_path, unique_repo, model):
+def test_lock_ahead_named_update_re_renders_the_closure(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M03e, M04e
     w = _world(team, tmp_path, unique_repo, model)
     _row2(w)
@@ -494,7 +528,9 @@ def test_lock_ahead_remove_then_update_prunes(team, tmp_path, unique_repo, model
 
 @pytest.mark.parametrize("command", ["install", "update"])
 @pytest.mark.parametrize("model", MODELS)
-def test_lock_ahead_force_re_renders_like_the_plain_run(team, tmp_path, unique_repo, model, command):
+def test_lock_ahead_force_re_renders_like_the_plain_run(
+    team, tmp_path, unique_repo, model, command
+):
     # research_install_record_cache_test_matrix.md M03h, M04h
     w = _world(team, tmp_path, unique_repo, model)
     _row2(w)
@@ -510,7 +546,9 @@ def test_lock_ahead_force_re_renders_like_the_plain_run(team, tmp_path, unique_r
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_hand_edit_status_reads_modified_without_content_or_write(team, tmp_path, unique_repo, model):
+def test_hand_edit_status_reads_modified_without_content_or_write(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M05a, M06a
     w = _world(team, tmp_path, unique_repo, model)
     _edit(w, "helper", "solo")
@@ -524,7 +562,9 @@ def test_hand_edit_status_reads_modified_without_content_or_write(team, tmp_path
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_hand_edit_install_refuses_and_keeps_file_and_record(team, tmp_path, unique_repo, model):
+def test_hand_edit_install_refuses_and_keeps_file_and_record(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M05c, M06c
     w = _world(team, tmp_path, unique_repo, model)
     _edit(w, "helper")
@@ -537,7 +577,9 @@ def test_hand_edit_install_refuses_and_keeps_file_and_record(team, tmp_path, uni
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_hand_edit_bare_update_refuses_and_keeps_the_dropped_edited_node(team, tmp_path, unique_repo, model):
+def test_hand_edit_bare_update_refuses_and_keeps_the_dropped_edited_node(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M05d, M06d
     w = _world(team, tmp_path, unique_repo, model)
     _roll_c(w)
@@ -552,7 +594,9 @@ def test_hand_edit_bare_update_refuses_and_keeps_the_dropped_edited_node(team, t
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_hand_edit_named_update_refuses_inside_the_closure_only(team, tmp_path, unique_repo, model):
+def test_hand_edit_named_update_refuses_inside_the_closure_only(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M05e, M06e
     w = _world(team, tmp_path, unique_repo, model)
     _roll_c(w)
@@ -567,7 +611,9 @@ def test_hand_edit_named_update_refuses_inside_the_closure_only(team, tmp_path, 
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_hand_edit_uninstall_deletes_the_files_anyway(team, tmp_path, unique_repo, model):
+def test_hand_edit_uninstall_deletes_the_files_anyway(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M05f, M06f
     w = _world(team, tmp_path, unique_repo, model)
     _edit(w, "solo")
@@ -578,7 +624,9 @@ def test_hand_edit_uninstall_deletes_the_files_anyway(team, tmp_path, unique_rep
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_hand_edit_remove_then_update_keeps_the_edited_files(team, tmp_path, unique_repo, model):
+def test_hand_edit_remove_then_update_keeps_the_edited_files(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M05g, M06g
     w = _world(team, tmp_path, unique_repo, model)
     _edit(w, "solo")
@@ -592,7 +640,9 @@ def test_hand_edit_remove_then_update_keeps_the_edited_files(team, tmp_path, uni
 
 @pytest.mark.parametrize("command", ["install", "update"])
 @pytest.mark.parametrize("model", MODELS)
-def test_hand_edit_force_overwrites_the_edit(team, tmp_path, unique_repo, model, command):
+def test_hand_edit_force_overwrites_the_edit(
+    team, tmp_path, unique_repo, model, command
+):
     # research_install_record_cache_test_matrix.md M05h, M06h
     w = _world(team, tmp_path, unique_repo, model)
     _edit(w, "helper")
@@ -610,7 +660,9 @@ def test_hand_edit_force_overwrites_the_edit(team, tmp_path, unique_repo, model,
 
 @pytest.mark.parametrize("store", ["warm", "cold"])
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_status_reads_installed_when_the_lock_pin_is_stored(team, tmp_path, unique_repo, model, store):
+def test_lagging_record_status_reads_installed_when_the_lock_pin_is_stored(
+    team, tmp_path, unique_repo, model, store
+):
     # research_install_record_cache_test_matrix.md M07a, M08a
     w = _world(team, tmp_path, unique_repo, model)
     _row4(w)
@@ -620,7 +672,11 @@ def test_lagging_record_status_reads_installed_when_the_lock_pin_is_stored(team,
     states = {r["name"]: r["state"] for r in doc["items"] if r["kind"] == "skill"}
     assert rc == 0
     if store == "warm":
-        assert states == {"helper": "installed", "solo": "installed", "extra": "installed"}
+        assert states == {
+            "helper": "installed",
+            "solo": "installed",
+            "extra": "installed",
+        }
         # Part B (M07b): status records the proven pins.
         _assert_recorded_then_silent(w, runner, snap, states)
     else:
@@ -630,7 +686,9 @@ def test_lagging_record_status_reads_installed_when_the_lock_pin_is_stored(team,
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_install_re_pins_and_exits_zero(team, tmp_path, unique_repo, model):
+def test_lagging_record_install_re_pins_and_exits_zero(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M07c, M08c
     w = _world(team, tmp_path, unique_repo, model)
     _row4(w)
@@ -644,7 +702,9 @@ def test_lagging_record_install_re_pins_and_exits_zero(team, tmp_path, unique_re
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_bare_update_re_pins_then_rolls_forward(team, tmp_path, unique_repo, model):
+def test_lagging_record_bare_update_re_pins_then_rolls_forward(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M07d, M08d
     w = _world(team, tmp_path, unique_repo, model)
     _row4(w)
@@ -661,7 +721,9 @@ def test_lagging_record_bare_update_re_pins_then_rolls_forward(team, tmp_path, u
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_named_update_re_pins_the_closure_only(team, tmp_path, unique_repo, model):
+def test_lagging_record_named_update_re_pins_the_closure_only(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M07e, M08e
     w = _world(team, tmp_path, unique_repo, model)
     _row4(w)
@@ -689,7 +751,9 @@ def test_lagging_record_uninstall_deletes_files(team, tmp_path, unique_repo, mod
 
 @pytest.mark.parametrize("store", ["warm", "cold"])
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_remove_then_update_prunes_only_when_proven(team, tmp_path, unique_repo, model, store):
+def test_lagging_record_remove_then_update_prunes_only_when_proven(
+    team, tmp_path, unique_repo, model, store
+):
     # research_install_record_cache_test_matrix.md M07g, M08g
     w = _world(team, tmp_path, unique_repo, model)
     _row4(w)
@@ -710,7 +774,9 @@ def test_lagging_record_remove_then_update_prunes_only_when_proven(team, tmp_pat
 
 @pytest.mark.parametrize("command", ["install", "update"])
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_force_overwrites_identical_bytes(team, tmp_path, unique_repo, model, command):
+def test_lagging_record_force_overwrites_identical_bytes(
+    team, tmp_path, unique_repo, model, command
+):
     # research_install_record_cache_test_matrix.md M07h, M08h
     w = _world(team, tmp_path, unique_repo, model)
     _row4(w)
@@ -720,15 +786,25 @@ def test_lagging_record_force_overwrites_identical_bytes(team, tmp_path, unique_
     assert _record_pins(w) == _lock_pins(w)
 
 
-def test_lagging_record_uninstall_removes_a_drifted_mcp_entry(unique_repo, grim_at, project_dir, registry):
+def test_lagging_record_uninstall_removes_a_drifted_mcp_entry(
+    unique_repo, grim_at, project_dir, registry
+):
     # research_install_record_cache_test_matrix.md M07f (MCP half)
     descriptor = 'description = "t"\n\n[server]\ntransport = "stdio"\ncommand = "{cmd}"\nargs = ["mcp"]\n'
     runner = grim_at(project_dir)
     src = project_dir / "src"
     src.mkdir()
     for version, cmd in (("1.0.0", "grim"), ("1.0.1", "grim2")):
-        (src / "d.toml").write_text(descriptor.format(cmd=cmd), encoding="utf-8", newline="\n")
-        runner.json("release", str(src / "d.toml"), f"{registry}/{unique_repo}/mcp/m:{version}", "--kind", "mcp")
+        (src / "d.toml").write_text(
+            descriptor.format(cmd=cmd), encoding="utf-8", newline="\n"
+        )
+        runner.json(
+            "release",
+            str(src / "d.toml"),
+            f"{registry}/{unique_repo}/mcp/m:{version}",
+            "--kind",
+            "mcp",
+        )
     write_config(project_dir)
     runner.json("add", "--no-install", f"{registry}/{unique_repo}/mcp/m:1.0.0")
     runner.run("install")
@@ -738,12 +814,18 @@ def test_lagging_record_uninstall_removes_a_drifted_mcp_entry(unique_repo, grim_
     (name,) = doc["mcpServers"]
     doc["mcpServers"][name]["command"] = "grim2"
     config.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
-    text = (project_dir / "grimoire.toml").read_text(encoding="utf-8").replace(":1.0.0", ":1.0.1")
+    text = (
+        (project_dir / "grimoire.toml")
+        .read_text(encoding="utf-8")
+        .replace(":1.0.0", ":1.0.1")
+    )
     (project_dir / "grimoire.toml").write_text(text, encoding="utf-8", newline="\n")
     runner.run("lock")
     result = runner.run("uninstall", "mcp", name, check=False)
     assert result.returncode == 0
-    assert name not in json.loads(config.read_text(encoding="utf-8")).get("mcpServers", {})
+    assert name not in json.loads(config.read_text(encoding="utf-8")).get(
+        "mcpServers", {}
+    )
 
 
 # ===========================================================================
@@ -767,11 +849,18 @@ def test_lagging_record_with_foreign_files_status_reads_modified_and_records_the
     assert _rows(doc)["solo"]["state"] == "installed"
     # Part B (M09b): the proven `solo` is recorded; `helper`'s record is left as it was.
     assert _record(w, "helper") == helper
-    _assert_recorded_then_silent(w, w.warm(), snap, {"helper": "modified", "solo": "installed", "extra": "installed"})
+    _assert_recorded_then_silent(
+        w,
+        w.warm(),
+        snap,
+        {"helper": "modified", "solo": "installed", "extra": "installed"},
+    )
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_with_foreign_files_install_refuses_and_keeps_the_record(team, tmp_path, unique_repo, model):
+def test_lagging_record_with_foreign_files_install_refuses_and_keeps_the_record(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M09c, M10c
     w = _world(team, tmp_path, unique_repo, model)
     _row4_nomatch(w, "helper")
@@ -809,7 +898,9 @@ def test_lagging_record_with_foreign_files_bare_update_refuses_shipped_and_keeps
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_with_foreign_files_named_update_refuses_inside_the_closure(team, tmp_path, unique_repo, model):
+def test_lagging_record_with_foreign_files_named_update_refuses_inside_the_closure(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M09e, M10e
     w = _world(team, tmp_path, unique_repo, model)
     _row4_nomatch(w, "helper", "solo")
@@ -824,7 +915,9 @@ def test_lagging_record_with_foreign_files_named_update_refuses_inside_the_closu
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_with_foreign_files_uninstall_deletes_the_files(team, tmp_path, unique_repo, model):
+def test_lagging_record_with_foreign_files_uninstall_deletes_the_files(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M09f, M10f
     w = _world(team, tmp_path, unique_repo, model)
     _row4_nomatch(w, "solo")
@@ -835,7 +928,9 @@ def test_lagging_record_with_foreign_files_uninstall_deletes_the_files(team, tmp
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_with_foreign_files_remove_then_update_keeps_them(team, tmp_path, unique_repo, model):
+def test_lagging_record_with_foreign_files_remove_then_update_keeps_them(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M09g, M10g
     w = _world(team, tmp_path, unique_repo, model)
     _row4_nomatch(w, "solo")
@@ -849,7 +944,9 @@ def test_lagging_record_with_foreign_files_remove_then_update_keeps_them(team, t
 
 @pytest.mark.parametrize("command", ["install", "update"])
 @pytest.mark.parametrize("model", MODELS)
-def test_lagging_record_with_foreign_files_force_overwrites(team, tmp_path, unique_repo, model, command):
+def test_lagging_record_with_foreign_files_force_overwrites(
+    team, tmp_path, unique_repo, model, command
+):
     # research_install_record_cache_test_matrix.md M09h, M10h
     w = _world(team, tmp_path, unique_repo, model)
     _row4_nomatch(w, "helper")
@@ -866,7 +963,9 @@ def test_lagging_record_with_foreign_files_force_overwrites(team, tmp_path, uniq
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_no_record_status_reads_installed_and_records_every_proven_node(team, tmp_path, unique_repo, model):
+def test_no_record_status_reads_installed_and_records_every_proven_node(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M11a, M12a
     w = _world(team, tmp_path, unique_repo, model)
     _row5(w)
@@ -876,7 +975,12 @@ def test_no_record_status_reads_installed_and_records_every_proven_node(team, tm
     # Part B (M11b): status adopts every proven render and records it.
     assert {r["state"] for r in doc["items"] if r["kind"] == "skill"} == {"installed"}
     assert _record_pins(w) == _lock_pins(w)
-    _assert_recorded_then_silent(w, w.warm(), snap, {"helper": "installed", "solo": "installed", "extra": "installed"})
+    _assert_recorded_then_silent(
+        w,
+        w.warm(),
+        snap,
+        {"helper": "installed", "solo": "installed", "extra": "installed"},
+    )
 
 
 @pytest.mark.parametrize("model", MODELS)
@@ -891,7 +995,9 @@ def test_no_record_install_adopts_matching_files(team, tmp_path, unique_repo, mo
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_no_record_bare_update_removes_dropped_files_it_proves(team, tmp_path, unique_repo, model):
+def test_no_record_bare_update_removes_dropped_files_it_proves(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M11d, M12d
     w = _world(team, tmp_path, unique_repo, model)
     _row5(w)
@@ -907,7 +1013,9 @@ def test_no_record_bare_update_removes_dropped_files_it_proves(team, tmp_path, u
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_no_record_named_update_proves_the_closure_only(team, tmp_path, unique_repo, model):
+def test_no_record_named_update_proves_the_closure_only(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M11e, M12e
     w = _world(team, tmp_path, unique_repo, model)
     _row5(w)
@@ -923,7 +1031,9 @@ def test_no_record_named_update_proves_the_closure_only(team, tmp_path, unique_r
 
 @pytest.mark.parametrize("store", ["warm", "cold"])
 @pytest.mark.parametrize("model", MODELS)
-def test_no_record_uninstall_deletes_only_what_it_proves(team, tmp_path, unique_repo, model, store):
+def test_no_record_uninstall_deletes_only_what_it_proves(
+    team, tmp_path, unique_repo, model, store
+):
     # research_install_record_cache_test_matrix.md M11f, M12f
     w = _world(team, tmp_path, unique_repo, model)
     _row5(w)
@@ -940,7 +1050,9 @@ def test_no_record_uninstall_deletes_only_what_it_proves(team, tmp_path, unique_
 
 @pytest.mark.parametrize("store", ["warm", "cold"])
 @pytest.mark.parametrize("model", MODELS)
-def test_no_record_remove_then_update_prunes_only_what_it_proves(team, tmp_path, unique_repo, model, store):
+def test_no_record_remove_then_update_prunes_only_what_it_proves(
+    team, tmp_path, unique_repo, model, store
+):
     # research_install_record_cache_test_matrix.md M11g, M12g
     w = _world(team, tmp_path, unique_repo, model)
     _row5(w)
@@ -957,7 +1069,9 @@ def test_no_record_remove_then_update_prunes_only_what_it_proves(team, tmp_path,
         assert w.skill_dir("solo").is_dir()
         # Unproven at `remove`, solo leaves the lock with no record: `remove` names it.
         assert _lines_naming(removed, "solo")
-        (line,) = [line for line in _lines_naming(removed, "'solo'") if "on disk" in line]
+        (line,) = [
+            line for line in _lines_naming(removed, "'solo'") if "on disk" in line
+        ]
         assert "skill" in line
         assert ".claude/skills/solo" in line.replace("\\", "/")
         assert (w.skill_dir("solo") / "SKILL.md").is_file()
@@ -995,7 +1109,9 @@ def test_no_record_force_adopts_on_install_and_removes_only_proven_drops_on_upda
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_no_record_with_foreign_files_status_reads_missing_and_records_the_proven_nodes(team, tmp_path, unique_repo, model):
+def test_no_record_with_foreign_files_status_reads_missing_and_records_the_proven_nodes(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M13a, M14a
     w = _world(team, tmp_path, unique_repo, model)
     _row5_nomatch(w, "helper")
@@ -1005,11 +1121,18 @@ def test_no_record_with_foreign_files_status_reads_missing_and_records_the_prove
     assert _rows(doc)["helper"]["state"] == "missing"
     # Part B (M13b): the proven `solo` and `extra` are recorded; `helper` gets no record.
     assert "helper" not in _record_pins(w)
-    _assert_recorded_then_silent(w, w.warm(), snap, {"helper": "missing", "solo": "installed", "extra": "installed"})
+    _assert_recorded_then_silent(
+        w,
+        w.warm(),
+        snap,
+        {"helper": "missing", "solo": "installed", "extra": "installed"},
+    )
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_no_record_with_foreign_files_install_refuses_untracked(team, tmp_path, unique_repo, model):
+def test_no_record_with_foreign_files_install_refuses_untracked(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M13c, M14c
     w = _world(team, tmp_path, unique_repo, model)
     _row5_nomatch(w, "helper")
@@ -1036,7 +1159,9 @@ def test_no_record_with_foreign_files_bare_update_refuses_shipped_and_names_drop
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_no_record_with_foreign_files_named_update_refuses_inside_the_closure(team, tmp_path, unique_repo, model):
+def test_no_record_with_foreign_files_named_update_refuses_inside_the_closure(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M13e, M14e
     w = _world(team, tmp_path, unique_repo, model)
     _row5_nomatch(w, "helper", "solo")
@@ -1052,7 +1177,9 @@ def test_no_record_with_foreign_files_named_update_refuses_inside_the_closure(te
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_no_record_with_foreign_files_uninstall_leaves_them_and_names_them(team, tmp_path, unique_repo, model):
+def test_no_record_with_foreign_files_uninstall_leaves_them_and_names_them(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M13f, M14f
     w = _world(team, tmp_path, unique_repo, model)
     _row5_nomatch(w, "solo")
@@ -1064,7 +1191,9 @@ def test_no_record_with_foreign_files_uninstall_leaves_them_and_names_them(team,
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_no_record_with_foreign_files_remove_then_update_leaves_them_named(team, tmp_path, unique_repo, model):
+def test_no_record_with_foreign_files_remove_then_update_leaves_them_named(
+    team, tmp_path, unique_repo, model
+):
     # research_install_record_cache_test_matrix.md M13g, M14g
     w = _world(team, tmp_path, unique_repo, model)
     _row5_nomatch(w, "solo")

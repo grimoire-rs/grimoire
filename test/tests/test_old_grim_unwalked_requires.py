@@ -374,7 +374,9 @@ def test_an_add_keeps_the_pin_where_only_its_moved_manifest_refuses(
     _delete_tag(f"{unique_repo}/gone", "v1")
     if case == "cycle-at-another-digest":
         _skill(unique_repo, "held", "v7", tag="7")
-        w = _dependent(unique_repo, "w", [("skill", "held", f"{REGISTRY_HOST}/{repo}:7")])
+        w = _dependent(
+            unique_repo, "w", [("skill", "held", f"{REGISTRY_HOST}/{repo}:7")]
+        )
         asks = [("skill", "w", w.fq)]
     elif case == "gone-direct":
         asks = [("skill", "gone", gone.fq)]
@@ -396,9 +398,7 @@ def test_an_add_keeps_the_pin_where_only_its_moved_manifest_refuses(
         bundles={"pack": pack.fq},
     )
     locked = by_hand.run("lock", check=False)
-    added = current.run(
-        "add", "--no-install", "--kind", "skill", held.fq, check=False
-    )
+    added = current.run("add", "--no-install", "--kind", "skill", held.fq, check=False)
 
     assert (first.returncode, locked.returncode) == (0, 0), locked.stderr
     assert added.returncode == 0, added.stderr
@@ -441,7 +441,9 @@ def test_an_add_keeps_its_exit_where_the_moved_manifest_reaches_an_unreachable_r
     write_config(work, skills={"x": x.fq}, bundles={"pack": pack.fq})
     assert old.run("lock").returncode == 0
     retag(repo, "keep", held.digest)
-    moved = _dependent(unique_repo, "held", [("skill", "bad", "localhost:1/acme/bad:1")])
+    moved = _dependent(
+        unique_repo, "held", [("skill", "bad", "localhost:1/acme/bad:1")]
+    )
     assert moved.digest != held.digest
     typed = tmp_path / "typed"
     shutil.copytree(work, typed)
@@ -456,9 +458,7 @@ def test_an_add_keeps_its_exit_where_the_moved_manifest_reaches_an_unreachable_r
     before = (work / "grimoire.lock").read_text(encoding="utf-8")
 
     locked = by_hand.run("lock", check=False)
-    added = current.run(
-        "add", "--no-install", "--kind", "skill", held.fq, check=False
-    )
+    added = current.run("add", "--no-install", "--kind", "skill", held.fq, check=False)
 
     assert (locked.returncode, added.returncode) == (69, 69), added.stderr
     assert "registry unreachable" in added.stderr, added.stderr
@@ -592,7 +592,9 @@ def test_the_recovery_from_a_subdirectory_names_the_projects_pair_by_path(
     here = work.resolve()
     named = f"restore {here}/grimoire.toml and {here}/grimoire.lock, run `grim lock`"
     assert named in edited.stderr, edited.stderr
-    assert not any(sub.iterdir()), "the recovery's pair is not a pair in the shell's directory"
+    assert not any(sub.iterdir()), (
+        "the recovery's pair is not a pair in the shell's directory"
+    )
     for path, text in zip(pair, saved, strict=True):
         path.write_bytes(text)
 

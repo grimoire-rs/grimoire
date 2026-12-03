@@ -83,35 +83,39 @@ def is_vendored_path(md: Path) -> bool:
 # first-party file that quietly grows a `license:` line — fails loudly instead
 # of silently opting out of the authoring gates. Enforced by
 # `TestVendoredArtifacts`; update it in the same commit as the sync.
-VENDORED_RULES = frozenset({
-    "code-docs.md",
-    "docs-quality.md",
-    "hex-state.md",
-    "python-packaging.md",
-    "python-quality.md",
-    "rust-cargo.md",
-    "rust-quality.md",
-    "typescript-packaging.md",
-    "typescript-quality.md",
-})
+VENDORED_RULES = frozenset(
+    {
+        "code-docs.md",
+        "docs-quality.md",
+        "hex-state.md",
+        "python-packaging.md",
+        "python-quality.md",
+        "rust-cargo.md",
+        "rust-quality.md",
+        "typescript-packaging.md",
+        "typescript-quality.md",
+    }
+)
 
-VENDORED_SKILLS = frozenset({
-    "code-docs-cleanup",
-    "docs-instrument",
-    "docs-plan",
-    "docs-review",
-    "hex-architect",
-    "hex-core",
-    "hex-discuss",
-    "hex-execute",
-    "hex-finalize",
-    "hex-init",
-    "hex-loop",
-    "hex-plan",
-    "hex-retro",
-    "hex-review",
-    "nox-review",
-})
+VENDORED_SKILLS = frozenset(
+    {
+        "code-docs-cleanup",
+        "docs-instrument",
+        "docs-plan",
+        "docs-review",
+        "hex-architect",
+        "hex-core",
+        "hex-discuss",
+        "hex-execute",
+        "hex-finalize",
+        "hex-init",
+        "hex-loop",
+        "hex-plan",
+        "hex-retro",
+        "hex-review",
+        "nox-review",
+    }
+)
 
 
 class TestVendoredArtifacts:
@@ -314,7 +318,9 @@ class TestSkillsLayout:
             frontmatter_name = None
             for line in front.splitlines():
                 if line.strip().startswith("name:"):
-                    frontmatter_name = line.split(":", 1)[1].strip().strip('"').strip("'")
+                    frontmatter_name = (
+                        line.split(":", 1)[1].strip().strip('"').strip("'")
+                    )
                     break
             if frontmatter_name is None:
                 continue
@@ -331,9 +337,7 @@ class TestSkillsLayout:
         """No `personas/`, `operations/`, `languages/`, etc. under `.claude/skills/`."""
         skills_dir = CLAUDE_DIR / "skills"
         violating = [
-            name
-            for name in self._CATEGORY_DIRS
-            if (skills_dir / name).is_dir()
+            name for name in self._CATEGORY_DIRS if (skills_dir / name).is_dir()
         ]
         assert not violating, (
             f"Category subdirectories are forbidden under `.claude/skills/` "
@@ -500,10 +504,20 @@ class TestContextMd:
         actual = len(headings)
 
         word_to_num = {
-            "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
-            "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+            "one": 1,
+            "two": 2,
+            "three": 3,
+            "four": 4,
+            "five": 5,
+            "six": 6,
+            "seven": 7,
+            "eight": 8,
+            "nine": 9,
+            "ten": 10,
         }
-        stated_num = word_to_num.get(stated.lower(), int(stated) if stated.isdigit() else None)
+        stated_num = word_to_num.get(
+            stated.lower(), int(stated) if stated.isdigit() else None
+        )
         assert stated_num == actual, (
             f"AGENTS.md says '{stated}' principles but has {actual} headings"
         )
@@ -520,9 +534,9 @@ class TestContextMd:
         assert "grimoire-wt-" in context_md_text, (
             "AGENTS.md should document the ../grimoire-wt-<topic> worktree convention"
         )
-        assert not re.search(r"\*\*Worktrees\*\*: \w+ git worktrees", context_md_text), (
-            "AGENTS.md should not reassert a fixed worktree count/table"
-        )
+        assert not re.search(
+            r"\*\*Worktrees\*\*: \w+ git worktrees", context_md_text
+        ), "AGENTS.md should not reassert a fixed worktree count/table"
 
 
 # ---------------------------------------------------------------------------
@@ -625,9 +639,7 @@ class TestRuleCatalog:
             candidate = CLAUDE_DIR / "rules" / ref
             if not candidate.exists():
                 missing.append(ref)
-        assert not missing, (
-            f"Catalog references non-existent rule files: {missing}"
-        )
+        assert not missing, f"Catalog references non-existent rule files: {missing}"
 
     def test_claude_md_points_to_catalog(self) -> None:
         """AGENTS.md must link to `.claude/rules.md` so the catalog stays
@@ -707,7 +719,11 @@ class TestRuleCatalog:
             matches = list(CLAUDE_DIR.rglob(name))
             if matches:
                 return True
-            matches = list((ROOT / "website").rglob(name)) if (ROOT / "website").exists() else []
+            matches = (
+                list((ROOT / "website").rglob(name))
+                if (ROOT / "website").exists()
+                else []
+            )
             if matches:
                 return True
             return False
@@ -741,8 +757,8 @@ class TestRuleCatalog:
 
         assert not missing, (
             f"Markdown files reference non-existent `.md` files. Each tuple "
-            f"is (file with broken ref, missing target):\n" +
-            "\n".join(f"  {src} → {tgt}" for src, tgt in missing)
+            f"is (file with broken ref, missing target):\n"
+            + "\n".join(f"  {src} → {tgt}" for src, tgt in missing)
         )
 
     def test_catalog_subsystem_coverage(self) -> None:
@@ -790,7 +806,9 @@ class TestReleaseImplementation:
         # Also capture standalone .yml refs that look like workflow names
         # (contain "release", "verify", "publish", "test")
         for match in re.findall(r"`(\w[\w-]+\.yml)`", body):
-            if any(w in match for w in ("release", "verify", "publish", "test", "install")):
+            if any(
+                w in match for w in ("release", "verify", "publish", "test", "install")
+            ):
                 referenced.add(match)
 
         # Check each referenced workflow exists
@@ -800,8 +818,7 @@ class TestReleaseImplementation:
                 missing.append(wf)
 
         assert not missing, (
-            f"workflow-release.md references non-existent workflows: "
-            f"{missing}"
+            f"workflow-release.md references non-existent workflows: {missing}"
         )
 
 
@@ -819,7 +836,9 @@ class TestHookScript:
         sh_files = list(hooks_dir.glob("*.sh"))
         ts_files = list(hooks_dir.glob("*.ts"))
         assert not sh_files, f"Bash hooks still exist: {[f.name for f in sh_files]}"
-        assert not ts_files, f"TypeScript hooks still exist: {[f.name for f in ts_files]}"
+        assert not ts_files, (
+            f"TypeScript hooks still exist: {[f.name for f in ts_files]}"
+        )
 
     def test_all_hooks_have_pep723_header(self) -> None:
         """Every Python hook must have a PEP 723 inline script header."""
@@ -871,16 +890,17 @@ class TestTaskfileLint:
         text = taskfile.read_text()
 
         # There should be a precondition or guard for empty file lists
-        has_guard = bool(re.search(
-            r"(preconditions|status|\[ -[nz]|\[\[ -[nz]|test -[nz]|exit 0)",
-            text,
-        ))
+        has_guard = bool(
+            re.search(
+                r"(preconditions|status|\[ -[nz]|\[\[ -[nz]|test -[nz]|exit 0)",
+                text,
+            )
+        )
         assert has_guard, (
             "grimoire.taskfile.yml has no guard for empty file lists. "
             "When no matching files exist, the tool is called with no "
             "arguments and fails."
         )
-
 
     def test_rust_unit_test_sources_cover_the_docs_pages_rust_reads(self) -> None:
         """Bug captured (#290): `task rust:test:unit` caches on `sources`, and a
@@ -888,9 +908,7 @@ class TestTaskfileLint:
         only (no YAML dependency here): the anchor list is read as text."""
         taskfile = ROOT / "taskfiles" / "rust.taskfile.yml"
         text = taskfile.read_text()
-        anchor = re.search(
-            r"rust-sources: &rust-sources\n((?:    .*\n)+)", text
-        )
+        anchor = re.search(r"rust-sources: &rust-sources\n((?:    .*\n)+)", text)
         assert anchor, "rust-sources anchor not found in rust.taskfile.yml"
         assert re.search(
             r"  test:unit:\n(?:    .*\n|\n)*?    sources: \*rust-sources\n", text
@@ -1185,9 +1203,7 @@ class TestAiConfigOverhaulPhase2:
                 )
             match = self._FORBIDDEN_VERB_RE.search(desc)
             if match:
-                violations.append(
-                    (name, f"contains forbidden verb {match.group(0)!r}")
-                )
+                violations.append((name, f"contains forbidden verb {match.group(0)!r}"))
         assert not violations, (
             f"Skill descriptions violate CSO policy: {violations}. "
             f"See `.agents/adr/adr_ai_config_skill_description_csopolicy.md`."
@@ -1438,7 +1454,6 @@ class TestAiConfigOverhaulPhase5:
             f"Review-Fix Loop in `workflow-bugfix.md`."
         )
 
-
     def test_skill_body_budget(self) -> None:
         """Every `.claude/skills/*/SKILL.md` must be ≤200 lines.
 
@@ -1559,9 +1574,7 @@ class TestPromptRoutingTriggers:
                 violations.append((name, "missing or empty triggers: list"))
                 continue
             if not (self._MIN_TRIGGERS <= len(triggers) <= self._MAX_TRIGGERS):
-                violations.append(
-                    (name, f"has {len(triggers)} triggers (want 3–7)")
-                )
+                violations.append((name, f"has {len(triggers)} triggers (want 3–7)"))
         assert not violations, (
             f"User-invocable skills missing or malformed `triggers:` "
             f"frontmatter: {violations}. The UserPromptSubmit routing hook "
@@ -1676,13 +1689,9 @@ class TestUserPromptRouter:
         hooks = settings.get("hooks", {})
         ups = hooks.get("UserPromptSubmit") or []
         commands = [
-            h.get("command", "")
-            for entry in ups
-            for h in entry.get("hooks", [])
+            h.get("command", "") for entry in ups for h in entry.get("hooks", [])
         ]
-        assert any(
-            "user_prompt_router.py" in cmd for cmd in commands
-        ), (
+        assert any("user_prompt_router.py" in cmd for cmd in commands), (
             "user_prompt_router.py is not registered under "
             "`hooks.UserPromptSubmit` in `.claude/settings.json`."
         )
@@ -1713,9 +1722,11 @@ class TestUserPromptRouter:
                 continue
             if isinstance(arg, ast.JoinedStr):
                 for part in arg.values:
-                    if isinstance(part, ast.Constant) and isinstance(
-                        part.value, str
-                    ) and "\n" in part.value:
+                    if (
+                        isinstance(part, ast.Constant)
+                        and isinstance(part.value, str)
+                        and "\n" in part.value
+                    ):
                         bad.append((node.lineno, ast.unparse(arg)))
                         break
                 continue
@@ -1846,7 +1857,9 @@ class TestPlanStatusBlock:
                 f"TestPlanStatusBlock invariants."
             )
             block = self._extract_status_block(text)
-            assert block is not None, f"Status heading present but block parse failed: {tmpl}"
+            assert block is not None, (
+                f"Status heading present but block parse failed: {tmpl}"
+            )
             for field in self._MANDATORY_FIELDS:
                 assert field in block, (
                     f"{tmpl.relative_to(ROOT)} Status block missing field {field}"
@@ -1936,7 +1949,9 @@ class TestAdrIndex:
         whole-file scan is equivalent to (and simpler than) extracting the
         section first.
         """
-        return set(re.findall(r"^\| \[(adr_[^\]]+\.md)\]", arch_principles_text, re.MULTILINE))
+        return set(
+            re.findall(r"^\| \[(adr_[^\]]+\.md)\]", arch_principles_text, re.MULTILINE)
+        )
 
     @staticmethod
     def _adr_status(adr_text: str) -> str | None:

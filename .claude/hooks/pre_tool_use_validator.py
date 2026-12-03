@@ -163,9 +163,7 @@ def main() -> None:
 
     # --- Secret detection (Write/Edit only, skip test files) ---
     if tool_name in ("Write", "Edit") and not is_test_file(rel_path):
-        content: str = (
-            tool_input.get("content") or tool_input.get("new_string") or ""
-        )
+        content: str = tool_input.get("content") or tool_input.get("new_string") or ""
         secret_type = detect_secrets(content)
         if secret_type:
             hook_utils.output_json(

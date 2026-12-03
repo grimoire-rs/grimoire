@@ -13,6 +13,7 @@ render loop is not acceptance-tested (its decision logic is covered by
 headless Rust unit tests); only the non-TTY guard of `grim tui` is
 smoke-checked here.
 """
+
 from __future__ import annotations
 
 import json
@@ -50,15 +51,15 @@ def test_search_finds_matching_entries_with_kind_and_status(
     # The namespaced registry scopes the bounded build to just this
     # test's repos (deterministic on the shared registry).
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     by_repo = {r["repo"]: r for r in rows}
-    sk = next(
-        v for k, v in by_repo.items() if k.endswith(f"{unique_repo}/code-review")
-    )
-    ru = next(
-        v for k, v in by_repo.items() if k.endswith(f"{unique_repo}/rust-style")
-    )
+    sk = next(v for k, v in by_repo.items() if k.endswith(f"{unique_repo}/code-review"))
+    ru = next(v for k, v in by_repo.items() if k.endswith(f"{unique_repo}/rust-style"))
     assert sk["kind"] == "skill"
     assert sk["status"] == "not-installed"
     assert sk["description"] == "Review code quality"
@@ -96,7 +97,11 @@ def test_search_exposes_summary_and_full_description(
     runner = grim_at(project_dir)
 
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     by_repo = {r["repo"]: r for r in rows}
     with_summary = next(
@@ -140,7 +145,11 @@ def test_search_exposes_repository_url_with_https_guard(
     runner = grim_at(project_dir)
 
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     by_repo = {r["repo"]: r for r in rows}
     with_repo = next(
@@ -174,7 +183,11 @@ def test_search_surfaces_replaced_by(
     runner = grim_at(project_dir)
 
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     by_repo = {r["repo"]: r for r in rows}
     superseded = next(
@@ -202,7 +215,9 @@ def test_search_flag_registry_reports_unaliased_source(
     runner = grim_at(project_dir)
     locator = f"{REGISTRY_HOST}/{unique_repo}"
 
-    rows = runner.json("search", unique_repo, "--registry", locator, "--refresh")["items"]
+    rows = runner.json("search", unique_repo, "--registry", locator, "--refresh")[
+        "items"
+    ]
     assert rows, "the published artifact must be browsed"
     for row in rows:
         assert row["source"] == {"alias": None, "locator": locator}
@@ -241,7 +256,11 @@ def test_search_refresh_repopulates(
     runner = grim_at(project_dir)
     # Cold catalog before the artifact exists (namespace-scoped).
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     assert rows == []
 
@@ -252,7 +271,11 @@ def test_search_refresh_repopulates(
         tag="latest",
     )
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     assert [r for r in rows if r["repo"].endswith(f"{unique_repo}/late")], (
         f"--refresh must repopulate the catalog, got {rows}"
@@ -275,11 +298,13 @@ def test_search_status_flips_to_installed_after_install(
     runner.run("install", check=False)
 
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
-    match = [
-        r for r in rows if r["repo"].endswith(f"{unique_repo}/installable")
-    ]
+    match = [r for r in rows if r["repo"].endswith(f"{unique_repo}/installable")]
     assert match, f"expected the installed repo in results, got {rows}"
     assert match[0]["status"] == "installed", match[0]
 
@@ -293,14 +318,20 @@ def test_search_status_of_an_installed_bundle_is_installed(
         {"member/SKILL.md": "---\nname: member\n---\n# m\n"},
         tag="1",
     )
-    suite = make_bundle(f"{unique_repo}/suite", [("skill", "member", member.fq)], tag="1")
+    suite = make_bundle(
+        f"{unique_repo}/suite", [("skill", "member", member.fq)], tag="1"
+    )
     write_config(project_dir, bundles={"suite": suite.fq})
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     runner.run("install", check=False)
 
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
 
     match = [r for r in rows if r["repo"].endswith(f"{unique_repo}/suite")]
@@ -336,7 +367,11 @@ def test_search_status_reports_pending_for_a_client_added_after_install(
     runner.run("install", check=False)
 
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     match = [r for r in rows if r["repo"].endswith(f"{unique_repo}/installable")]
     assert match, f"expected the installed repo in results, got {rows}"
@@ -347,7 +382,11 @@ def test_search_status_reports_pending_for_a_client_added_after_install(
     (project_dir / ".cursor").mkdir(exist_ok=True)
 
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     match = [r for r in rows if r["repo"].endswith(f"{unique_repo}/installable")]
     assert match, f"expected the installed repo in results, got {rows}"
@@ -366,7 +405,11 @@ def test_search_offline_serves_cached_exit_0(
     runner = grim_at(project_dir)
     # Warm the catalog cache online (namespace-scoped).
     warm = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     assert [r for r in warm if r["repo"].endswith(f"{unique_repo}/cached")]
 
@@ -381,8 +424,7 @@ def test_search_offline_serves_cached_exit_0(
         check=False,
     )
     assert result.returncode == 0, (
-        f"offline search must exit 0, got {result.returncode}; "
-        f"{result.stderr}"
+        f"offline search must exit 0, got {result.returncode}; {result.stderr}"
     )
     arr = json.loads(result.stdout)["items"]
     assert [r for r in arr if r["repo"].endswith(f"{unique_repo}/cached")], (
@@ -426,7 +468,11 @@ def test_search_multi_term_is_and(
 
     # Warm a catalog scoped to this test's repos (namespaced registry).
     warm = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     warm_repos = {r["repo"].split("/")[-1] for r in warm}
     assert {"rust-lint", "rust-fmt"} <= warm_repos, (
@@ -436,7 +482,11 @@ def test_search_multi_term_is_and(
     # `<unique_repo> lint` over the warm cache: `lint` ANDs in memory and
     # matches only rust-lint (rust-fmt's keywords/description lack `lint`).
     rows = runner.json(
-        "--offline", "search", f"{unique_repo} lint", "--registry", f"{REGISTRY_HOST}/{unique_repo}"
+        "--offline",
+        "search",
+        f"{unique_repo} lint",
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
     )["items"]
     repos = [r["repo"] for r in rows]
     assert any(r.endswith(f"{unique_repo}/rust-lint") for r in repos), (
@@ -484,7 +534,11 @@ def test_search_is_fuzzy_and_ranks_a_name_hit_first(
     runner = grim_at(project_dir)
 
     warm = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     warm_repos = {r["repo"].split("/")[-1] for r in warm}
     assert {"kube-control", "aaa-decoy"} <= warm_repos, (
@@ -524,10 +578,18 @@ def test_search_fuzzy_does_not_forgive_a_mistyped_letter(
     runner = grim_at(project_dir)
 
     runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )
     rows = runner.json(
-        "--offline", "search", "kuberentes", "--registry", f"{REGISTRY_HOST}/{unique_repo}"
+        "--offline",
+        "search",
+        "kuberentes",
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
     )["items"]
     assert rows == [], f"a transposed query must not match, got {rows}"
 
@@ -561,7 +623,11 @@ def test_search_kind_keyword_filters(
 
     # Warm a catalog scoped to this test's repos (namespaced registry).
     warm = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     warm_repos = {r["repo"].split("/")[-1] for r in warm}
     assert {"a-skill", "a-rule"} <= warm_repos, (
@@ -570,7 +636,11 @@ def test_search_kind_keyword_filters(
 
     # `<unique_repo> rule` over the warm cache ⇒ only the rule survives.
     rule_rows = runner.json(
-        "--offline", "search", f"{unique_repo} rule", "--registry", f"{REGISTRY_HOST}/{unique_repo}"
+        "--offline",
+        "search",
+        f"{unique_repo} rule",
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
     )["items"]
     rule_repos = [r["repo"] for r in rule_rows]
     assert all(r["kind"] == "rule" for r in rule_rows), rule_rows
@@ -581,7 +651,11 @@ def test_search_kind_keyword_filters(
 
     # `<unique_repo> skill` over the warm cache ⇒ only the skill survives.
     skill_rows = runner.json(
-        "--offline", "search", f"{unique_repo} skill", "--registry", f"{REGISTRY_HOST}/{unique_repo}"
+        "--offline",
+        "search",
+        f"{unique_repo} skill",
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
     )["items"]
     skill_repos = [r["repo"] for r in skill_rows]
     assert all(r["kind"] == "skill" for r in skill_rows), skill_rows
@@ -604,7 +678,9 @@ def test_search_kind_agent_keyword_filters_to_agents_only(
     make_artifact(
         f"{unique_repo}/my-agent",
         "agent",
-        {"my-agent.md": "---\nname: my-agent\ndescription: An agent.\nmodel: sonnet\n---\n# Agent\n"},
+        {
+            "my-agent.md": "---\nname: my-agent\ndescription: An agent.\nmodel: sonnet\n---\n# Agent\n"
+        },
         tag="latest",
     )
     make_artifact(
@@ -617,7 +693,11 @@ def test_search_kind_agent_keyword_filters_to_agents_only(
 
     # Warm the catalog scoped to this test's repos.
     warm = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     warm_repos = {r["repo"].split("/")[-1] for r in warm}
     assert {"my-agent", "my-rule"} <= warm_repos, (
@@ -626,7 +706,11 @@ def test_search_kind_agent_keyword_filters_to_agents_only(
 
     # `<unique_repo> agent` over the warm cache ⇒ only the agent survives.
     agent_rows = runner.json(
-        "--offline", "search", f"{unique_repo} agent", "--registry", f"{REGISTRY_HOST}/{unique_repo}"
+        "--offline",
+        "search",
+        f"{unique_repo} agent",
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
     )["items"]
     agent_repos = [r["repo"] for r in agent_rows]
     assert all(r["kind"] == "agent" for r in agent_rows), agent_rows
@@ -645,10 +729,7 @@ def test_tui_non_tty_exits_0_with_message(
     assert result.returncode == 0, (
         f"non-TTY tui must exit 0, got {result.returncode}; {result.stderr}"
     )
-    assert (
-        "not a TTY" in result.stdout
-        or "interactive terminal" in result.stdout
-    )
+    assert "not a TTY" in result.stdout or "interactive terminal" in result.stdout
 
 
 def test_tui_refresh_flag_non_tty_exits_0(
@@ -662,13 +743,9 @@ def test_tui_refresh_flag_non_tty_exits_0(
         "tui", "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh", check=False
     )
     assert result.returncode == 0, (
-        f"non-TTY tui --refresh must exit 0, got {result.returncode}; "
-        f"{result.stderr}"
+        f"non-TTY tui --refresh must exit 0, got {result.returncode}; {result.stderr}"
     )
-    assert (
-        "not a TTY" in result.stdout
-        or "interactive terminal" in result.stdout
-    )
+    assert "not a TTY" in result.stdout or "interactive terminal" in result.stdout
 
 
 def test_search_json_reports_a_healthy_source(
@@ -695,7 +772,9 @@ def test_search_json_reports_a_healthy_source(
 
     assert doc["sources"] == [
         {"alias": None, "locator": locator, "ok": True, "error": None, "capped": False}
-    ], f"a healthy `--registry` browse reports exactly one clean source: {doc['sources']!r}"
+    ], (
+        f"a healthy `--registry` browse reports exactly one clean source: {doc['sources']!r}"
+    )
     # Each row's `source` is the same alias/locator pair, so the join is direct.
     for row in doc["items"]:
         assert row["source"] == {"alias": None, "locator": locator}
@@ -728,7 +807,9 @@ def test_search_offline_ignores_a_sync_sidecar_beside_the_cache(
     caches = _catalog_files(runner.grim_home)
     assert caches, "the browse must have written a catalog cache"
     for cache in caches:
-        cache.with_suffix(".sync.json").write_text("{ not json at all", encoding="utf-8", newline="\n")
+        cache.with_suffix(".sync.json").write_text(
+            "{ not json at all", encoding="utf-8", newline="\n"
+        )
 
     offline = runner.json("search", "--offline", "--registry", locator)
 
@@ -776,7 +857,9 @@ def test_search_json_names_a_source_whose_cache_will_not_parse(
     assert doc["items"] == [], f"nothing loaded, so nothing is listed: {doc['items']!r}"
     assert len(doc["sources"]) == 1, f"one browsed source, got {doc['sources']!r}"
     source = doc["sources"][0]
-    assert source["ok"] is False, f"the unreadable source must be marked failed: {source!r}"
+    assert source["ok"] is False, (
+        f"the unreadable source must be marked failed: {source!r}"
+    )
     assert source["error"] == "invalid catalog file", (
         f"the parse failure is reported verbatim as the kind — the same wording "
         f"the stderr warning carries, with no local path: {source!r}"
@@ -806,7 +889,9 @@ def test_search_kind_flag_filters(
     make_artifact(
         f"{unique_repo}/an-agent",
         "agent",
-        {"an-agent.md": "---\nname: an-agent\ndescription: An agent.\nmodel: sonnet\n---\n# Agent\n"},
+        {
+            "an-agent.md": "---\nname: an-agent\ndescription: An agent.\nmodel: sonnet\n---\n# Agent\n"
+        },
         tag="latest",
     )
     runner = grim_at(project_dir)
@@ -853,7 +938,9 @@ def test_search_kind_flag_makes_a_kind_word_text(
         f"bare `settings` is the kind keyword, got {bare}"
     )
 
-    rows = runner.json("--offline", "search", "--kind", "skill", "settings", *scoped)["items"]
+    rows = runner.json("--offline", "search", "--kind", "skill", "settings", *scoped)[
+        "items"
+    ]
     leaves = {r["repo"].split("/")[-1] for r in rows}
     assert "vscode-settings" in leaves, leaves
     assert "unrelated" not in leaves, leaves
@@ -872,9 +959,21 @@ def test_search_unquoted_words_equal_one_quoted_argument(
     """Several positional words search exactly as the same words in one
     quoted argument; every older invocation keeps its meaning."""
     for name, kind, files in (
-        ("code-review", "skill", {"code-review/SKILL.md": "---\nname: code-review\n---\n# c\n"}),
-        ("rust-review", "rule", {"rust-review.md": "---\npaths: ['**/*.rs']\n---\n# r\n"}),
-        ("vscode-settings", "skill", {"vscode-settings/SKILL.md": "---\nname: vscode-settings\n---\n# s\n"}),
+        (
+            "code-review",
+            "skill",
+            {"code-review/SKILL.md": "---\nname: code-review\n---\n# c\n"},
+        ),
+        (
+            "rust-review",
+            "rule",
+            {"rust-review.md": "---\npaths: ['**/*.rs']\n---\n# r\n"},
+        ),
+        (
+            "vscode-settings",
+            "skill",
+            {"vscode-settings/SKILL.md": "---\nname: vscode-settings\n---\n# s\n"},
+        ),
     ):
         make_artifact(f"{unique_repo}/{name}", kind, files, tag="latest")
     runner = grim_at(project_dir)
@@ -882,9 +981,15 @@ def test_search_unquoted_words_equal_one_quoted_argument(
     runner.json("search", unique_repo, *scoped, "--refresh")
 
     def leaves(*argv: str) -> list[str]:
-        return [r["repo"].split("/")[-1] for r in runner.json("--offline", "search", *argv)["items"]]
+        return [
+            r["repo"].split("/")[-1]
+            for r in runner.json("--offline", "search", *argv)["items"]
+        ]
 
-    assert sorted(leaves("review", *scoped)) == ["code-review", "rust-review"]  # one word, unchanged
+    assert sorted(leaves("review", *scoped)) == [
+        "code-review",
+        "rust-review",
+    ]  # one word, unchanged
     quoted = leaves("skill review", *scoped)
     assert quoted == ["code-review"], quoted  # bare kind keyword first filters by kind
     assert leaves("skill", "review", *scoped) == quoted
@@ -896,5 +1001,7 @@ def test_search_unquoted_words_equal_one_quoted_argument(
     kinded = leaves("--kind", "skill", "settings", *scoped)
     assert kinded == ["vscode-settings"], kinded
     assert leaves("--kind=skill", "settings", *scoped) == kinded
-    assert sorted(leaves(*scoped)) == sorted(leaves("", *scoped))  # empty query lists everything
+    assert sorted(leaves(*scoped)) == sorted(
+        leaves("", *scoped)
+    )  # empty query lists everything
     assert len(leaves(*scoped)) == 3

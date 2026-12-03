@@ -21,6 +21,7 @@ dispatch table exactly once. Without that control the gated assertions are
 satisfied by a build in which a bundle member can never arm at all, which is a
 different (and silently broken) product.
 """
+
 from __future__ import annotations
 
 import json
@@ -37,7 +38,8 @@ from src.registry import REGISTRY_HOST
 # authoring/locking tests in this file are platform-independent, so the skip is
 # per-test rather than module-wide.
 _POSIX_ONLY = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 MARKER_KEY = "com.grimoire.managed"
@@ -60,7 +62,9 @@ def _dispatch_rows(runner) -> list[dict]:
 def _managed_elements(project_dir: Path) -> list[dict]:
     """Claude's grim-owned handler elements, across every event and group."""
     path = project_dir / ".claude" / "settings.local.json"
-    hooks = (json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}).get("hooks", {})
+    hooks = (
+        json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    ).get("hooks", {})
     return [
         element
         for groups in hooks.values()
@@ -79,7 +83,9 @@ def _lock_hook_names(project_dir: Path) -> list[str]:
     """
     names: list[str] = []
     in_hook = False
-    for line in (project_dir / "grimoire.lock").read_text(encoding="utf-8").splitlines():
+    for line in (
+        (project_dir / "grimoire.lock").read_text(encoding="utf-8").splitlines()
+    ):
         stripped = line.strip()
         if stripped.startswith("[["):
             in_hook = stripped == "[[hook]]"
@@ -114,10 +120,12 @@ def test_bundle_source_with_a_hooks_table_builds(
     """
     src = project_dir / "guard-stack.toml"
     src.write_text(
-        "summary = \"a bundle carrying a hook\"\n"
+        'summary = "a bundle carrying a hook"\n'
         "\n"
         "[hooks]\n"
-        f'shell-guard = "{REGISTRY_HOST}/{unique_repo}/hooks/shell-guard:1"\n', encoding="utf-8", newline="\n"
+        f'shell-guard = "{REGISTRY_HOST}/{unique_repo}/hooks/shell-guard:1"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     report = grim.json("build", "--kind", "bundle", str(src))
@@ -153,7 +161,9 @@ def test_built_bundle_layer_names_the_hook_member_last(
         f'rust-style = "{REGISTRY_HOST}/{unique_repo}/rust-style:1"\n'
         "\n"
         "[agents]\n"
-        f'reviewer = "{REGISTRY_HOST}/{unique_repo}/reviewer:1"\n', encoding="utf-8", newline="\n"
+        f'reviewer = "{REGISTRY_HOST}/{unique_repo}/reviewer:1"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     ref = f"{REGISTRY_HOST}/{unique_repo}/bundles/full-stack:1"
@@ -190,7 +200,9 @@ def test_rebuilding_a_hook_bundle_is_byte_identical(
     src.write_text(
         "[hooks]\n"
         f'b-guard = "{REGISTRY_HOST}/{unique_repo}/hooks/b:1"\n'
-        f'a-guard = "{REGISTRY_HOST}/{unique_repo}/hooks/a:1"\n', encoding="utf-8", newline="\n"
+        f'a-guard = "{REGISTRY_HOST}/{unique_repo}/hooks/a:1"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     first = grim.json("build", "--kind", "bundle", str(src))["layer_digest"]
@@ -222,7 +234,9 @@ def test_adding_a_hooks_table_leaves_the_other_members_byte_identical(
     withhook.write_text(
         legacy_body
         + "\n[hooks]\n"
-        + f'shell-guard = "{REGISTRY_HOST}/{unique_repo}/hooks/shell-guard:1"\n', encoding="utf-8", newline="\n"
+        + f'shell-guard = "{REGISTRY_HOST}/{unique_repo}/hooks/shell-guard:1"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     legacy_digest = grim.json("build", "--kind", "bundle", str(legacy))["layer_digest"]
@@ -237,9 +251,7 @@ def test_adding_a_hooks_table_leaves_the_other_members_byte_identical(
     def members_of(src: Path, repo_leaf: str) -> list[dict]:
         grim.json("release", str(src), f"{REGISTRY_HOST}/{unique_repo}/{repo_leaf}:1")
         manifest = fetch_manifest(f"{unique_repo}/{repo_leaf}", "1")
-        blob = fetch_blob(
-            f"{unique_repo}/{repo_leaf}", manifest["layers"][0]["digest"]
-        )
+        blob = fetch_blob(f"{unique_repo}/{repo_leaf}", manifest["layers"][0]["digest"])
         return json.loads(blob)["members"]
 
     legacy_members = members_of(legacy, "bundles/legacy")
@@ -420,9 +432,9 @@ def test_a_directly_declared_hook_survives_the_bundles_removal(
         + (project_dir / "grimoire.lock").read_text(encoding="utf-8")
     )
     lock = (project_dir / "grimoire.lock").read_text(encoding="utf-8")
-    assert f'bundle = "{REGISTRY_HOST}/{unique_repo}/bundles/guard-stack"' not in lock, (
-        "the removed bundle's provenance must be gone from the surviving entry"
-    )
+    assert (
+        f'bundle = "{REGISTRY_HOST}/{unique_repo}/bundles/guard-stack"' not in lock
+    ), "the removed bundle's provenance must be gone from the surviving entry"
 
 
 def test_removing_a_directly_declared_hook_drops_it_from_the_lock(

@@ -187,7 +187,9 @@ def _confirm_cache(grim_home: Path) -> None:
                 "fallbacks": 0,
                 "failures": 0,
             }
-        ), encoding="utf-8", newline="\n"
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
 
 

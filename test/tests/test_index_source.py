@@ -13,6 +13,7 @@ The index is a phone book: entries carry ``ref`` (registry/repository),
 kind, and description — never versions. Search rows therefore surface with
 no version data; installs resolve tags live from the registry.
 """
+
 from __future__ import annotations
 
 import json
@@ -45,7 +46,10 @@ def _git_index_repo(tmp_path: Path, packages: list[dict]) -> Path:
     for pkg in packages:
         d = repo / "index" / "github.com" / "acme" / pkg["name"]
         d.mkdir(parents=True)
-        (d / "metadata.json").write_text(json.dumps(pkg), encoding="utf-8", newline="\n")
+        (d / "metadata.json").write_text(
+            json.dumps(pkg), encoding="utf-8", newline="\n"
+        )
+
     def git(*args: str) -> None:
         subprocess.run(
             ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
@@ -53,6 +57,7 @@ def _git_index_repo(tmp_path: Path, packages: list[dict]) -> Path:
             check=True,
             capture_output=True,
         )
+
     subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
     git("add", "-A")
     git("commit", "-q", "-m", "seed")
@@ -74,15 +79,24 @@ def _search_rows(runner) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
-def test_search_http_index_lists_packages(grim_at, project_dir: Path, kind_index) -> None:
+def test_search_http_index_lists_packages(
+    grim_at, project_dir: Path, kind_index
+) -> None:
     """``grim search`` against an ``index = http://…`` source lists the
     packages from ``all.json`` — no OCI registry involved at all."""
     root, base = kind_index
     write_all_json(
         root,
         [
-            package("idx-skill", "skill", "ghcr.io/acme/skills/idx-skill", "From the index"),
-            package("idx-rule", "rule", "registry.example/acme/rules/idx-rule", "Rule pointer"),
+            package(
+                "idx-skill", "skill", "ghcr.io/acme/skills/idx-skill", "From the index"
+            ),
+            package(
+                "idx-rule",
+                "rule",
+                "registry.example/acme/rules/idx-rule",
+                "Rule pointer",
+            ),
         ],
     )
     index_config(project_dir, base)
@@ -99,7 +113,9 @@ def test_search_http_index_lists_packages(grim_at, project_dir: Path, kind_index
     assert not skill.get("version"), f"index rows carry no version, got {skill!r}"
 
 
-def test_search_http_index_filters_by_query(grim_at, project_dir: Path, kind_index) -> None:
+def test_search_http_index_filters_by_query(
+    grim_at, project_dir: Path, kind_index
+) -> None:
     root, base = kind_index
     write_all_json(
         root,
@@ -152,7 +168,9 @@ def test_one_malformed_record_does_not_blank_the_index(
     assert "skipped 1 malformed entries" in result.stderr, result.stderr
 
 
-def test_search_http_index_matches_by_keyword(grim_at, project_dir: Path, kind_index) -> None:
+def test_search_http_index_matches_by_keyword(
+    grim_at, project_dir: Path, kind_index
+) -> None:
     """A query term present only in an index pointer's ``keywords`` (never in
     the repo name or description) still matches — the index now carries the
     search metadata the phone book used to drop."""
@@ -177,10 +195,14 @@ def test_search_http_index_matches_by_keyword(grim_at, project_dir: Path, kind_i
     result = runner.run("--format", "json", "search", "--refresh", "fetch", check=False)
     assert result.returncode == 0, result.stderr
     repos = [r.get("repo", "") for r in json.loads(result.stdout)["items"]]
-    assert repos == ["ghcr.io/grimoire-rs/mcp/grim"], f"keyword-only match failed: {repos}"
+    assert repos == ["ghcr.io/grimoire-rs/mcp/grim"], (
+        f"keyword-only match failed: {repos}"
+    )
 
 
-def test_search_http_index_summary_reaches_search_row(grim_at, project_dir: Path, kind_index) -> None:
+def test_search_http_index_summary_reaches_search_row(
+    grim_at, project_dir: Path, kind_index
+) -> None:
     """A package's ``summary`` from the index ``all.json`` surfaces on the
     search row (``row["summary"]``) — the index now carries the catalog blurb
     the phone book used to drop."""
@@ -206,7 +228,9 @@ def test_search_http_index_summary_reaches_search_row(grim_at, project_dir: Path
     )
 
 
-def test_search_http_index_hides_and_marks_deprecated(grim_at, project_dir: Path, kind_index) -> None:
+def test_search_http_index_hides_and_marks_deprecated(
+    grim_at, project_dir: Path, kind_index
+) -> None:
     """A deprecated, *not installed*, index-sourced package is hidden by
     default and marked once shown — the same contract a registry-catalog
     source already honours. The pointer is the only browse-time source, so
@@ -216,7 +240,12 @@ def test_search_http_index_hides_and_marks_deprecated(grim_at, project_dir: Path
     write_all_json(
         root,
         [
-            package("fresh-skill", "skill", "ghcr.io/acme/skills/fresh-skill", "A current one"),
+            package(
+                "fresh-skill",
+                "skill",
+                "ghcr.io/acme/skills/fresh-skill",
+                "A current one",
+            ),
             package(
                 "old-skill",
                 "skill",
@@ -235,7 +264,9 @@ def test_search_http_index_hides_and_marks_deprecated(grim_at, project_dir: Path
         f"a deprecated, uninstalled index row must be hidden by default: {repos}"
     )
 
-    result = runner.run("--format", "json", "search", "--refresh", "--show-deprecated", check=False)
+    result = runner.run(
+        "--format", "json", "search", "--refresh", "--show-deprecated", check=False
+    )
     assert result.returncode == 0, result.stderr
     rows = json.loads(result.stdout)["items"]
     old = next(r for r in rows if r.get("repo") == "ghcr.io/acme/skills/old-skill")
@@ -251,7 +282,9 @@ def test_search_http_index_hides_and_marks_deprecated(grim_at, project_dir: Path
     assert marked and "not-installed,deprecated" in marked[0], f"got {marked!r}"
 
 
-def test_search_unreachable_http_index_degrades_to_empty(grim_at, project_dir: Path) -> None:
+def test_search_unreachable_http_index_degrades_to_empty(
+    grim_at, project_dir: Path
+) -> None:
     """An unreachable index degrades that source to an empty group — the
     browse still exits 0 (same contract as an unreachable registry)."""
     index_config(project_dir, f"http://127.0.0.1:{closed_port()}/absent")
@@ -293,15 +326,24 @@ def test_search_json_names_the_failed_index_source(grim_at, project_dir: Path) -
 # ---------------------------------------------------------------------------
 
 
-def test_search_git_index_lists_packages(grim_at, project_dir: Path, tmp_path: Path) -> None:
+def test_search_git_index_lists_packages(
+    grim_at, project_dir: Path, tmp_path: Path
+) -> None:
     """``index = <repo>.git`` shallow-clones the index repository and walks
     ``index/**/metadata.json`` — works against GitHub, GitLab, or any plain
     git host; here a local repository stands in."""
     repo = _git_index_repo(
         tmp_path,
         [
-            package("git-skill", "skill", "ghcr.io/acme/skills/git-skill", "Cloned pointer"),
-            package("git-bundle", "bundle", "gitlab.example/acme/bundles/git-bundle", "Bundle pointer"),
+            package(
+                "git-skill", "skill", "ghcr.io/acme/skills/git-skill", "Cloned pointer"
+            ),
+            package(
+                "git-bundle",
+                "bundle",
+                "gitlab.example/acme/bundles/git-bundle",
+                "Bundle pointer",
+            ),
         ],
     )
     index_config(project_dir, repo.as_posix())
@@ -328,7 +370,9 @@ def test_git_index_keeps_a_pointer_with_null_keywords(
     assert repos == ["ghcr.io/acme/skills/bare", "ghcr.io/acme/skills/good"], repos
 
 
-def test_git_index_refresh_picks_up_new_packages(grim_at, project_dir: Path, tmp_path: Path) -> None:
+def test_git_index_refresh_picks_up_new_packages(
+    grim_at, project_dir: Path, tmp_path: Path
+) -> None:
     """A second ``--refresh`` re-clones and surfaces newly announced packages."""
     repo = _git_index_repo(
         tmp_path,
@@ -342,15 +386,31 @@ def test_git_index_refresh_picks_up_new_packages(grim_at, project_dir: Path, tmp
     d = repo / "index" / "github.com" / "acme" / "second"
     d.mkdir(parents=True)
     (d / "metadata.json").write_text(
-        json.dumps(package("second", "rule", "ghcr.io/acme/rules/second", "Second")), encoding="utf-8", newline="\n"
+        json.dumps(package("second", "rule", "ghcr.io/acme/rules/second", "Second")),
+        encoding="utf-8",
+        newline="\n",
     )
     subprocess.run(
         ["git", "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A"],
-        cwd=repo, check=True, capture_output=True,
+        cwd=repo,
+        check=True,
+        capture_output=True,
     )
     subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "announce"],
-        cwd=repo, check=True, capture_output=True,
+        [
+            "git",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-q",
+            "-m",
+            "announce",
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
     )
 
     repos = [r.get("repo", "") for r in _search_rows(runner)]
@@ -372,15 +432,26 @@ def test_search_outside_project_browses_global_index_source(
     root, base = kind_index
     write_all_json(
         root,
-        [package("outside-skill", "skill", "ghcr.io/acme/skills/outside-skill", "From the index")],
+        [
+            package(
+                "outside-skill",
+                "skill",
+                "ghcr.io/acme/skills/outside-skill",
+                "From the index",
+            )
+        ],
     )
     (grim_home / "grimoire.toml").write_text(
-        f'[[registries]]\nalias = "hub"\nindex = "{base}"\ndefault = true\n', encoding="utf-8", newline="\n"
+        f'[[registries]]\nalias = "hub"\nindex = "{base}"\ndefault = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     outside = tmp_path / "outside"
     outside.mkdir()
 
-    result = grim_at(outside).run("--format", "json", "search", "--refresh", check=False)
+    result = grim_at(outside).run(
+        "--format", "json", "search", "--refresh", check=False
+    )
     assert result.returncode == 0, result.stderr
     repos = [r.get("repo", "") for r in json.loads(result.stdout)["items"]]
     assert "ghcr.io/acme/skills/outside-skill" in repos, f"got {repos}"
@@ -408,26 +479,34 @@ def test_index_and_registry_sources_combine(
     make_artifact(
         f"{ns}/reg-skill",
         "skill",
-        {"reg-skill/SKILL.md": "---\nname: reg-skill\ndescription: from registry\n---\n# S\n"},
+        {
+            "reg-skill/SKILL.md": "---\nname: reg-skill\ndescription: from registry\n---\n# S\n"
+        },
         tag="latest",
     )
 
     root, base = kind_index
     write_all_json(
         root,
-        [package("hub-skill", "skill", "ghcr.io/acme/skills/hub-skill", "From the index")],
+        [
+            package(
+                "hub-skill", "skill", "ghcr.io/acme/skills/hub-skill", "From the index"
+            )
+        ],
     )
 
     (project_dir / "grimoire.toml").write_text(
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "reg"\n'
         f'oci = "{REGISTRY_HOST}/{ns}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"default = true\n"
+        f"\n"
+        f"[[registries]]\n"
         f'alias = "hub"\n'
         f'index = "{base}"\n'
-        f'\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        f"\n[skills]\n\n[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
     repos = [r.get("repo", "") for r in _search_rows(grim_at(project_dir))]
@@ -530,10 +609,20 @@ def test_browse_filter_addresses_either_candidate(
 
 
 def test_config_registry_add_index_roundtrip(grim_at, project_dir: Path) -> None:
-    (project_dir / "grimoire.toml").write_text("[skills]\n\n[rules]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
-    r = runner.run("config", "registry", "add", "hub", "--index", "https://index.grimoire.rs", check=False)
+    r = runner.run(
+        "config",
+        "registry",
+        "add",
+        "hub",
+        "--index",
+        "https://index.grimoire.rs",
+        check=False,
+    )
     assert r.returncode == 0, r.stderr
 
     r = runner.run("--format", "json", "config", "registry", "show", "hub", check=False)
@@ -547,8 +636,12 @@ def test_config_registry_add_index_roundtrip(grim_at, project_dir: Path) -> None
     assert r.stdout.strip() == "https://index.grimoire.rs"
 
 
-def test_config_registry_add_requires_exactly_one_source(grim_at, project_dir: Path) -> None:
-    (project_dir / "grimoire.toml").write_text("[skills]\n\n[rules]\n", encoding="utf-8", newline="\n")
+def test_config_registry_add_requires_exactly_one_source(
+    grim_at, project_dir: Path
+) -> None:
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     # Neither --oci nor --index: usage error 64.
@@ -558,16 +651,29 @@ def test_config_registry_add_requires_exactly_one_source(grim_at, project_dir: P
     # Both: rejected at the clap layer (usage error 2 from clap → 64 mapping
     # or clap's own exit; accept any non-zero usage-shaped failure).
     r = runner.run(
-        "config", "registry", "add", "hub",
-        "--oci", "ghcr.io/acme", "--index", "https://idx", check=False,
+        "config",
+        "registry",
+        "add",
+        "hub",
+        "--oci",
+        "ghcr.io/acme",
+        "--index",
+        "https://idx",
+        check=False,
     )
     assert r.returncode != 0
 
 
-def test_config_registry_add_rejects_bad_index_locator(grim_at, project_dir: Path) -> None:
-    (project_dir / "grimoire.toml").write_text("[skills]\n\n[rules]\n", encoding="utf-8", newline="\n")
+def test_config_registry_add_rejects_bad_index_locator(
+    grim_at, project_dir: Path
+) -> None:
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
-    r = runner.run("config", "registry", "add", "hub", "--index", "ftp://nope", check=False)
+    r = runner.run(
+        "config", "registry", "add", "hub", "--index", "ftp://nope", check=False
+    )
     assert r.returncode == 65, f"expected 65, got {r.returncode}: {r.stderr}"
 
 
@@ -579,10 +685,14 @@ def test_config_set_index_on_oci_entry_rejected(grim_at, project_dir: Path) -> N
     keep parsing as ``oci`` (serde alias, 0.6.x back-compat).
     """
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\nalias = "acme"\nurl = "ghcr.io/acme"\n\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        '[[registries]]\nalias = "acme"\nurl = "ghcr.io/acme"\n\n[skills]\n\n[rules]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
-    r = runner.run("config", "set", "registry.acme.index", "https://idx.example", check=False)
+    r = runner.run(
+        "config", "set", "registry.acme.index", "https://idx.example", check=False
+    )
     assert r.returncode == 65, f"expected 65, got {r.returncode}: {r.stderr}"
 
     # Unsetting the only source is refused (the entry would be sourceless).
@@ -593,11 +703,13 @@ def test_config_set_index_on_oci_entry_rejected(grim_at, project_dir: Path) -> N
 def test_config_file_with_oci_and_index_rejected(grim_at, project_dir: Path) -> None:
     """A hand-edited entry setting both oci and index fails config parse (78)."""
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\n'
+        "[[registries]]\n"
         'alias = "bad"\n'
         'oci = "ghcr.io/acme"\n'
         'index = "https://idx.example"\n'
-        '\n[skills]\n\n[rules]\n', encoding="utf-8", newline="\n"
+        "\n[skills]\n\n[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     r = runner.run("config", "list", check=False)
@@ -654,11 +766,17 @@ def test_install_from_http_index_lands_in_claude_config_dir(
     config_dir.mkdir(parents=True, exist_ok=True)
     runner.env["CLAUDE_CONFIG_DIR"] = str(config_dir)
 
-    runner.run("config", "registry", "add", "hub", "--index", base, "--default", "--global")
+    runner.run(
+        "config", "registry", "add", "hub", "--index", base, "--default", "--global"
+    )
 
-    rows = json.loads(runner.run("--format", "json", "search", "--refresh", "--global").stdout)["items"]
+    rows = json.loads(
+        runner.run("--format", "json", "search", "--refresh", "--global").stdout
+    )["items"]
     repos = [r.get("repo", "") for r in rows]
-    assert f"{registry}/{art.repo}" in repos, f"index must list the package; got {repos}"
+    assert f"{registry}/{art.repo}" in repos, (
+        f"index must list the package; got {repos}"
+    )
 
     # Declare and install in the SAME scope — a project-scope `add` writes a
     # config `install --global` cannot see.
@@ -720,7 +838,9 @@ def test_http_index_joins_the_ratings_sidecar_by_ref(
             },
             # A ref the index does not list at all: joined onto nothing,
             # never invented as a row.
-            "ghcr.io/acme/skills/ghost": {"rating": {"up": 99, "target": "t", "url": "u"}},
+            "ghcr.io/acme/skills/ghost": {
+                "rating": {"up": 99, "target": "t", "url": "u"}
+            },
         },
     )
     index_config(project_dir, base)
@@ -785,10 +905,16 @@ def test_http_index_joins_the_downloads_sidecar_by_ref(
     counted = by_repo["ghcr.io/acme/skills/counted"]["downloads"]
     assert counted["total"] == 1416
     assert counted["as_of"] == "2026-09-10T21:48:47Z"
-    assert set(counted) == {"total", "as_of", "versions"}, f"unexpected shape: {counted}"
+    assert set(counted) == {"total", "as_of", "versions"}, (
+        f"unexpected shape: {counted}"
+    )
     # An ordered ARRAY, highest release first — semver, not string order, so
     # 1.35.10 leads and does not sort between 1.35.1 and 1.35.2.
-    assert [v["version"] for v in counted["versions"]] == ["1.35.10", "1.35.2", "1.35.1"]
+    assert [v["version"] for v in counted["versions"]] == [
+        "1.35.10",
+        "1.35.2",
+        "1.35.1",
+    ]
     assert counted["versions"][0]["total"] == 116
     # The producer's total stands; it is never re-derived from the breakdown.
     assert sum(v["total"] for v in counted["versions"]) == 1416
@@ -822,7 +948,9 @@ def test_a_declared_rating_host_lands_in_the_cache_normalised(
     onto every rated entry, already normalised, so what the cache holds is
     what `grim rate` would dial."""
     root, base = kind_index
-    write_all_json(root, [package("rated", "skill", "ghcr.io/acme/skills/rated", "Rated")])
+    write_all_json(
+        root, [package("rated", "skill", "ghcr.io/acme/skills/rated", "Rated")]
+    )
     write_stats(
         root,
         {"ghcr.io/acme/skills/rated": {"rating": {"up": 1, "target": "t", "url": "u"}}},
@@ -832,7 +960,9 @@ def test_a_declared_rating_host_lands_in_the_cache_normalised(
     _search_rows(grim_at(project_dir))
 
     rating = _cached_entries(grim_home)["ghcr.io/acme/skills/rated"]["rating"]
-    assert rating["host"] == "gitlab.corp.example", "case-folded, trailing root dot stripped"
+    assert rating["host"] == "gitlab.corp.example", (
+        "case-folded, trailing root dot stripped"
+    )
 
 
 def test_a_rejected_rating_host_leaves_the_entry_hostless(
@@ -842,7 +972,9 @@ def test_a_rejected_rating_host_leaves_the_entry_hostless(
     row stays readable and the vote falls back to the provider default,
     the same degradation an unrecognised `providers.rating` gets."""
     root, base = kind_index
-    write_all_json(root, [package("rated", "skill", "ghcr.io/acme/skills/rated", "Rated")])
+    write_all_json(
+        root, [package("rated", "skill", "ghcr.io/acme/skills/rated", "Rated")]
+    )
     write_stats(
         root,
         {"ghcr.io/acme/skills/rated": {"rating": {"up": 1, "target": "t", "url": "u"}}},
@@ -852,7 +984,9 @@ def test_a_rejected_rating_host_leaves_the_entry_hostless(
     _search_rows(grim_at(project_dir))
 
     rating = _cached_entries(grim_home)["ghcr.io/acme/skills/rated"]["rating"]
-    assert "host" not in rating, f"a rejected declaration is stored as nothing: {rating}"
+    assert "host" not in rating, (
+        f"a rejected declaration is stored as nothing: {rating}"
+    )
 
 
 def test_http_index_without_a_sidecar_reads_unrated_and_warns_nothing(
@@ -862,12 +996,16 @@ def test_http_index_without_a_sidecar_reads_unrated_and_warns_nothing(
     has not enabled ratings — the catalog builds, rows are unrated, and
     nothing is said above ``debug``."""
     root, base = kind_index
-    write_all_json(root, [package("plain", "skill", "ghcr.io/acme/skills/plain", "Plain")])
+    write_all_json(
+        root, [package("plain", "skill", "ghcr.io/acme/skills/plain", "Plain")]
+    )
     index_config(project_dir, base)
 
     runner = grim_at(project_dir)
     result = runner.run("--format", "json", "search", "--refresh", check=False)
-    assert result.returncode == 0, f"a missing sidecar must not fail the build: {result.stderr}"
+    assert result.returncode == 0, (
+        f"a missing sidecar must not fail the build: {result.stderr}"
+    )
     assert len(json.loads(result.stdout)["items"]) == 1
     assert "rating" not in _cached_entries(grim_home)["ghcr.io/acme/skills/plain"]
     # Default filter is `warn`, so anything logged above `debug` shows here.
@@ -888,8 +1026,12 @@ def test_http_index_sidecar_server_error_reads_unrated(
     kind_server.fault("stats", Fault(status=500))
     index_config(project_dir, kind_server.base)
 
-    result = grim_at(project_dir).run("--format", "json", "search", "--refresh", check=False)
-    assert result.returncode == 0, f"a failing sidecar must not fail the build: {result.stderr}"
+    result = grim_at(project_dir).run(
+        "--format", "json", "search", "--refresh", check=False
+    )
+    assert result.returncode == 0, (
+        f"a failing sidecar must not fail the build: {result.stderr}"
+    )
     assert len(json.loads(result.stdout)["items"]) == 1
     assert "rating" not in _cached_entries(grim_home)[ref]
 
@@ -902,10 +1044,16 @@ def test_sidecar_503_leaves_a_warm_cache_rated(
     serving must not publish "nothing is rated" into the cache for a whole
     TTL, so the previous build's rating carries forward."""
     root = kind_server.root
-    write_all_json(root, [package("rated", "skill", "ghcr.io/acme/skills/rated", "Rated")])
+    write_all_json(
+        root, [package("rated", "skill", "ghcr.io/acme/skills/rated", "Rated")]
+    )
     write_stats(
         root,
-        {"ghcr.io/acme/skills/rated": {"rating": {"up": 12, "target": "t", "url": "u"}}},
+        {
+            "ghcr.io/acme/skills/rated": {
+                "rating": {"up": 12, "target": "t", "url": "u"}
+            }
+        },
     )
     index_config(project_dir, kind_server.base)
     runner = grim_at(project_dir)
@@ -927,10 +1075,14 @@ def test_sidecar_503_leaves_a_warm_cache_rated(
     # And the shipped surface, not just the cache behind it: the JSON row
     # is the contract consumers read.
     row = next(r for r in rows if r["repo"] == "ghcr.io/acme/skills/rated")
-    assert row["rating"]["up"] == 12, f"the served row keeps the rating too; got {row['rating']}"
+    assert row["rating"]["up"] == 12, (
+        f"the served row keeps the rating too; got {row['rating']}"
+    )
 
 
-def test_git_index_reads_unrated(grim_at, grim_home: Path, project_dir: Path, tmp_path: Path) -> None:
+def test_git_index_reads_unrated(
+    grim_at, grim_home: Path, project_dir: Path, tmp_path: Path
+) -> None:
     """C-003: ratings ride the HTTP index only. A git-transport index is a
     tree of ``metadata.json`` files with no sidecar — unrated, not an
     error."""
@@ -951,8 +1103,13 @@ def test_offline_browse_is_unchanged_by_the_sidecar(
     cached rating is served, and no sidecar request is made because no
     rebuild happens at all."""
     root, base = kind_index
-    write_all_json(root, [package("rated", "skill", "ghcr.io/acme/skills/rated", "Rated")])
-    write_stats(root, {"ghcr.io/acme/skills/rated": {"rating": {"up": 3, "target": "t", "url": "u"}}})
+    write_all_json(
+        root, [package("rated", "skill", "ghcr.io/acme/skills/rated", "Rated")]
+    )
+    write_stats(
+        root,
+        {"ghcr.io/acme/skills/rated": {"rating": {"up": 3, "target": "t", "url": "u"}}},
+    )
     index_config(project_dir, base)
 
     runner = grim_at(project_dir)
@@ -1060,13 +1217,20 @@ def test_sort_downloads_orders_the_browse_with_uncounted_last(
     ]
 
 
-def test_sort_name_is_case_insensitive_ascending(grim_at, project_dir: Path, kind_index) -> None:
+def test_sort_name_is_case_insensitive_ascending(
+    grim_at, project_dir: Path, kind_index
+) -> None:
     """C-017: ``--sort name`` is ascending and case-insensitive, so ``Zulu``
     sorts by its letters rather than ahead of every lowercase name on its
     capital (a byte-wise sort would put it first)."""
     root, base = kind_index
     _sorted_index(root, project_dir, base)
-    assert _repos(grim_at(project_dir), "--sort", "name") == ["apex", "tool-tool", "unrated", "Zulu"]
+    assert _repos(grim_at(project_dir), "--sort", "name") == [
+        "apex",
+        "tool-tool",
+        "unrated",
+        "Zulu",
+    ]
 
 
 def test_sort_updated_is_deterministic_when_every_row_is_undated(
@@ -1081,10 +1245,14 @@ def test_sort_updated_is_deterministic_when_every_row_is_undated(
     runner = grim_at(project_dir)
     first = _repos(runner, "--sort", "updated")
     assert first == ["apex", "tool-tool", "unrated", "Zulu"]
-    assert _repos(runner, "--sort", "updated") == first, "an undated browse is stable across runs"
+    assert _repos(runner, "--sort", "updated") == first, (
+        "an undated browse is stable across runs"
+    )
 
 
-def test_description_only_mentions_drop_below_a_name_hit(grim_at, project_dir: Path, kind_index) -> None:
+def test_description_only_mentions_drop_below_a_name_hit(
+    grim_at, project_dir: Path, kind_index
+) -> None:
     """A query that names an artifact returns that artifact, not every
     artifact whose description merely mentions the word — the relevance
     cutoff drops hits scoring below options.search_min_relevance percent of
@@ -1094,9 +1262,24 @@ def test_description_only_mentions_drop_below_a_name_hit(grim_at, project_dir: P
     write_all_json(
         root,
         [
-            package("grim-usage", "skill", "ghcr.io/acme/skills/grim-usage", "how to use grim"),
-            package("hex", "skill", "ghcr.io/acme/skills/hex", "a swarm, installed with grim"),
-            package("nox", "skill", "ghcr.io/acme/skills/nox", "a reviewer, installed with grim"),
+            package(
+                "grim-usage",
+                "skill",
+                "ghcr.io/acme/skills/grim-usage",
+                "how to use grim",
+            ),
+            package(
+                "hex",
+                "skill",
+                "ghcr.io/acme/skills/hex",
+                "a swarm, installed with grim",
+            ),
+            package(
+                "nox",
+                "skill",
+                "ghcr.io/acme/skills/nox",
+                "a reviewer, installed with grim",
+            ),
         ],
     )
     index_config(project_dir, base)
@@ -1106,12 +1289,19 @@ def test_description_only_mentions_drop_below_a_name_hit(grim_at, project_dir: P
 
     # `options.search_min_relevance = 0` turns the cutoff off; above 100 is
     # a bad value (65) and writes nothing.
-    assert runner.run("config", "set", "options.search_min_relevance", "101", check=False).returncode == 65
+    assert (
+        runner.run(
+            "config", "set", "options.search_min_relevance", "101", check=False
+        ).returncode
+        == 65
+    )
     runner.run("config", "set", "options.search_min_relevance", "0")
     assert sorted(_repos(runner, "grim")) == ["grim-usage", "hex", "nox"]
 
 
-def test_sort_does_not_widen_the_relevance_set(grim_at, project_dir: Path, kind_index) -> None:
+def test_sort_does_not_widen_the_relevance_set(
+    grim_at, project_dir: Path, kind_index
+) -> None:
     """``--sort`` reorders the rows a query returns; it never decides *which*
     rows those are. The relevance cutoff still drops the description-only
     mentions of ``grim`` before the rating order is applied."""
@@ -1119,9 +1309,24 @@ def test_sort_does_not_widen_the_relevance_set(grim_at, project_dir: Path, kind_
     write_all_json(
         root,
         [
-            package("grim-usage", "skill", "ghcr.io/acme/skills/grim-usage", "how to use grim"),
-            package("hex", "skill", "ghcr.io/acme/skills/hex", "a swarm, installed with grim"),
-            package("nox", "skill", "ghcr.io/acme/skills/nox", "a reviewer, installed with grim"),
+            package(
+                "grim-usage",
+                "skill",
+                "ghcr.io/acme/skills/grim-usage",
+                "how to use grim",
+            ),
+            package(
+                "hex",
+                "skill",
+                "ghcr.io/acme/skills/hex",
+                "a swarm, installed with grim",
+            ),
+            package(
+                "nox",
+                "skill",
+                "ghcr.io/acme/skills/nox",
+                "a reviewer, installed with grim",
+            ),
         ],
     )
     index_config(project_dir, base)
@@ -1139,8 +1344,15 @@ def test_prose_and_namespace_match_whole_word_prefixes_only(
     write_all_json(
         root,
         [
-            package("nox", "skill", "ghcr.io/michael-herwig/arcana/nox", "the latest release"),
-            package("other", "skill", "ghcr.io/acme/skills/other", "the latest release"),
+            package(
+                "nox",
+                "skill",
+                "ghcr.io/michael-herwig/arcana/nox",
+                "the latest release",
+            ),
+            package(
+                "other", "skill", "ghcr.io/acme/skills/other", "the latest release"
+            ),
         ],
     )
     index_config(project_dir, base)
@@ -1151,7 +1363,9 @@ def test_prose_and_namespace_match_whole_word_prefixes_only(
     assert sorted(_repos(runner, "lat")) == ["nox", "other"]
 
 
-def test_sort_overrides_relevance_on_a_query(grim_at, project_dir: Path, kind_index) -> None:
+def test_sort_overrides_relevance_on_a_query(
+    grim_at, project_dir: Path, kind_index
+) -> None:
     """S-011: with a query present ``--sort`` replaces relevance ranking.
     ``tool-tool`` is the strongest match for ``tool`` and heads the unsorted
     query; under ``--sort rating`` it drops to its rating position instead."""
@@ -1160,11 +1374,16 @@ def test_sort_overrides_relevance_on_a_query(grim_at, project_dir: Path, kind_in
     runner = grim_at(project_dir)
 
     by_relevance = _repos(runner, "tool")
-    assert by_relevance[0] == "tool-tool", f"relevance puts the best match first; got {by_relevance}"
-
-    assert _repos(runner, "tool", "--sort", "rating") == ["Zulu", "apex", "tool-tool", "unrated"], (
-        "--sort must replace the relevance ranking, not compose with it"
+    assert by_relevance[0] == "tool-tool", (
+        f"relevance puts the best match first; got {by_relevance}"
     )
+
+    assert _repos(runner, "tool", "--sort", "rating") == [
+        "Zulu",
+        "apex",
+        "tool-tool",
+        "unrated",
+    ], "--sort must replace the relevance ranking, not compose with it"
 
 
 def test_absent_sort_leaves_the_browse_exactly_as_it_was(
@@ -1214,7 +1433,10 @@ def test_http_index_caches_the_index_placement(
     # The JSON interface is unchanged: the placement is TUI-only.
     assert all("index_path" not in r for r in rows), rows
     cached = _cached_entries(grim_home)
-    assert cached["ghcr.io/acme/skills/grim-usage"]["index_path"] == "github.com/acme/grim-usage"
+    assert (
+        cached["ghcr.io/acme/skills/grim-usage"]["index_path"]
+        == "github.com/acme/grim-usage"
+    )
     assert "index_path" not in cached["ghcr.io/acme/skills/evil"]
     assert "index_path" not in cached["ghcr.io/acme/skills/bare"]
 
@@ -1230,4 +1452,7 @@ def test_git_index_caches_the_index_placement(
     index_config(project_dir, repo.as_posix())
 
     _search_rows(grim_at(project_dir))
-    assert _cached_entries(grim_home)["ghcr.io/acme/skills/gitpkg"]["index_path"] == "github.com/acme/gitpkg"
+    assert (
+        _cached_entries(grim_home)["ghcr.io/acme/skills/gitpkg"]["index_path"]
+        == "github.com/acme/gitpkg"
+    )

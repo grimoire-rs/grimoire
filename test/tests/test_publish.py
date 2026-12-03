@@ -14,6 +14,7 @@ Source layout mirrors the manifest path convention (ADR D2):
   agents/<name>.md
   bundles/<name>.toml
 """
+
 from __future__ import annotations
 
 import json
@@ -24,7 +25,13 @@ from pathlib import Path
 
 import pytest
 
-from src.registry import REGISTRY_BASE, REGISTRY_HOST, fetch_manifest, list_tags, tag_digest
+from src.registry import (
+    REGISTRY_BASE,
+    REGISTRY_HOST,
+    fetch_manifest,
+    list_tags,
+    tag_digest,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -79,7 +86,7 @@ def _make_bundle_source(
     bundle_file = project_dir / "bundles" / f"{name}.toml"
     _write(
         bundle_file,
-        f"[skills]\nskill-member = \"{skill_ref}\"\n",
+        f'[skills]\nskill-member = "{skill_ref}"\n',
     )
     return bundle_file
 
@@ -168,7 +175,8 @@ def test_publish_all_kinds_reports_pushed_and_exit_0(
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
+        "--manifest",
+        str(manifest_path),
         format="json",
         check=False,
     )
@@ -255,7 +263,8 @@ def test_publish_rerun_skips_existing_and_exits_0(
     # Second run: skip
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
+        "--manifest",
+        str(manifest_path),
         format="json",
         check=False,
     )
@@ -287,7 +296,8 @@ def test_publish_dry_run_pushes_nothing(
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
+        "--manifest",
+        str(manifest_path),
         "--dry-run",
         format="json",
         check=False,
@@ -317,9 +327,7 @@ def test_publish_dry_run_pushes_nothing(
     try:
         # tag_digest raises on 404; if it does not raise, tag was pushed
         digest = tag_digest(f"skills/{skill_name}", "0.1.0")
-        pytest.fail(
-            f"--dry-run must not push; tag 0.1.0 resolved to {digest}"
-        )
+        pytest.fail(f"--dry-run must not push; tag 0.1.0 resolved to {digest}")
     except urllib.error.HTTPError:
         pass  # expected: tag not found (404)
 
@@ -351,12 +359,17 @@ def test_publish_force_moves_existing_tag(
     skill_name = f"{prefix}-skill"
     skill_md = project_dir / "skills" / skill_name / "SKILL.md"
     original = skill_md.read_text(encoding="utf-8")
-    skill_md.write_text(original + "\n## Updated\n\nForce-push test modification.\n", encoding="utf-8", newline="\n")
+    skill_md.write_text(
+        original + "\n## Updated\n\nForce-push test modification.\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
     # --force must push (not skip) even though version already exists
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
+        "--manifest",
+        str(manifest_path),
         "--force",
         format="json",
         check=False,
@@ -396,8 +409,10 @@ def test_publish_only_single_entry(
     skill_name = f"{prefix}-skill"
     rows = runner.json(
         "publish",
-        "--manifest", str(manifest_path),
-        "--only", skill_name,
+        "--manifest",
+        str(manifest_path),
+        "--only",
+        skill_name,
     )["items"]
 
     assert len(rows) == 1, f"--only {skill_name} must yield 1 row, got {rows}"
@@ -423,8 +438,10 @@ def test_publish_only_unknown_name_exits_65(
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
-        "--only", "this-does-not-exist-in-manifest",
+        "--manifest",
+        str(manifest_path),
+        "--only",
+        "this-does-not-exist-in-manifest",
         check=False,
     )
     assert result.returncode == 65, (
@@ -449,8 +466,10 @@ def test_publish_version_channel_uses_movable_tag_version_absent(
 
     rows = runner.json(
         "publish",
-        "--manifest", str(manifest_path),
-        "--version", "canary",
+        "--manifest",
+        str(manifest_path),
+        "--version",
+        "canary",
     )["items"]
     assert len(rows) >= 1
     assert rows[0]["status"] == "pushed", (
@@ -512,13 +531,19 @@ def test_publish_channel_rerun_skips_then_force_moves(
     # Mutate SKILL.md content so a re-push (if it happened) would differ.
     skill_md = project_dir / "skills" / skill_name / "SKILL.md"
     original = skill_md.read_text(encoding="utf-8")
-    skill_md.write_text(original + "\n## Updated\n\nChannel rerun test modification.\n", encoding="utf-8", newline="\n")
+    skill_md.write_text(
+        original + "\n## Updated\n\nChannel rerun test modification.\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
     # Re-run without --force: must skip, and the tag must stay unmoved.
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
-        "--version", "canary",
+        "--manifest",
+        str(manifest_path),
+        "--version",
+        "canary",
         format="json",
         check=False,
     )
@@ -539,8 +564,10 @@ def test_publish_channel_rerun_skips_then_force_moves(
     # Re-run with --force: must push, and the tag must move.
     forced = runner.json(
         "publish",
-        "--manifest", str(manifest_path),
-        "--version", "canary",
+        "--manifest",
+        str(manifest_path),
+        "--version",
+        "canary",
         "--force",
     )["items"]
     assert forced[0]["status"] == "pushed", (
@@ -575,15 +602,17 @@ def test_publish_version_semver_cascade_and_no_cascade(
     _make_rule_source(project_dir, rule_name)
     cascade_manifest = project_dir / "publish-cascade.toml"
     cascade_manifest.write_text(
-        f'registry = "{registry}"\n\n'
-        f"[skills.{skill_name}]\n\n"
-        f"[rules.{rule_name}]\n", encoding="utf-8", newline="\n"
+        f'registry = "{registry}"\n\n[skills.{skill_name}]\n\n[rules.{rule_name}]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     rows = runner.json(
         "publish",
-        "--manifest", str(cascade_manifest),
-        "--version", "1.4.0",
+        "--manifest",
+        str(cascade_manifest),
+        "--version",
+        "1.4.0",
         "--cascade",
     )["items"]
     assert len(rows) == 2, f"expected 2 rows, got {rows}"
@@ -602,12 +631,16 @@ def test_publish_version_semver_cascade_and_no_cascade(
     plain_manifest.write_text(
         f'registry = "{registry}"\n\n'
         f"[skills.{plain_skill_name}]\n\n"
-        f"[rules.{plain_rule_name}]\n", encoding="utf-8", newline="\n"
+        f"[rules.{plain_rule_name}]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     rows2 = runner.json(
         "publish",
-        "--manifest", str(plain_manifest),
-        "--version", "1.4.0",
+        "--manifest",
+        str(plain_manifest),
+        "--version",
+        "1.4.0",
         "--no-cascade",
     )["items"]
     assert len(rows2) == 2, f"expected 2 rows, got {rows2}"
@@ -635,8 +668,10 @@ def test_publish_tag_flag_removed_exits_nonzero(
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
-        "--tag", "canary",
+        "--manifest",
+        str(manifest_path),
+        "--tag",
+        "canary",
         check=False,
     )
     assert result.returncode == 64, (
@@ -676,8 +711,10 @@ def test_publish_version_invalid_channel_values_exit_65(
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
-        "--version", channel_value,
+        "--manifest",
+        str(manifest_path),
+        "--version",
+        channel_value,
         check=False,
     )
     assert result.returncode == 65, (
@@ -729,8 +766,10 @@ def test_publish_version_reserved_tag_is_usage_error_before_network(
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
-        "--version", reserved_tag,
+        "--manifest",
+        str(manifest_path),
+        "--version",
+        reserved_tag,
         check=False,
     )
     assert result.returncode == 64, (
@@ -761,8 +800,10 @@ def test_publish_version_valid_channel_still_exits_0(
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
-        "--version", "canary",
+        "--manifest",
+        str(manifest_path),
+        "--version",
+        "canary",
         format="json",
         check=False,
     )
@@ -788,8 +829,10 @@ def test_publish_cascade_with_channel_version_exits_65(
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
-        "--version", "canary",
+        "--manifest",
+        str(manifest_path),
+        "--version",
+        "canary",
         "--cascade",
         check=False,
     )
@@ -812,7 +855,8 @@ def test_publish_missing_manifest_exits_65(
 
     result = runner.run(
         "publish",
-        "--manifest", manifest_path,
+        "--manifest",
+        manifest_path,
         check=False,
     )
     assert result.returncode == 65, (
@@ -866,7 +910,8 @@ def test_publish_format_json_wrapper_object(
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
+        "--manifest",
+        str(manifest_path),
         format="json",
         check=False,
     )
@@ -895,7 +940,8 @@ def test_publish_plain_output_has_table_headers(
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
+        "--manifest",
+        str(manifest_path),
         check=False,
     )
     assert result.returncode == 0
@@ -968,11 +1014,14 @@ def test_publish_empty_manifest_exits_65(
     runner = grim_at(project_dir)
 
     manifest_path = project_dir / "publish.toml"
-    manifest_path.write_text(f'registry = "{registry}"\n', encoding="utf-8", newline="\n")
+    manifest_path.write_text(
+        f'registry = "{registry}"\n', encoding="utf-8", newline="\n"
+    )
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
+        "--manifest",
+        str(manifest_path),
         check=False,
     )
     assert result.returncode == 65, (
@@ -1023,11 +1072,14 @@ def test_publish_mid_batch_fail_fast(
         'version = "0.1.0"',
     ]
     manifest_path = project_dir / "publish.toml"
-    manifest_path.write_text("\n".join(manifest_lines) + "\n", encoding="utf-8", newline="\n")
+    manifest_path.write_text(
+        "\n".join(manifest_lines) + "\n", encoding="utf-8", newline="\n"
+    )
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
+        "--manifest",
+        str(manifest_path),
         format="json",
         check=False,
     )
@@ -1046,7 +1098,9 @@ def test_publish_mid_batch_fail_fast(
     )
 
     rows = json.loads(result.stdout)["items"]
-    assert isinstance(rows, list), "entries must be a JSON array even on partial failure"
+    assert isinstance(rows, list), (
+        "entries must be a JSON array even on partial failure"
+    )
     assert len(rows) >= 1, f"report must contain at least the failed entry, got {rows}"
 
     # First entry (skill_a) must have succeeded
@@ -1093,9 +1147,12 @@ def test_publish_only_and_channel_version_combined(
     skill_name = f"{prefix}-skill"
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
-        "--only", skill_name,
-        "--version", "canary",
+        "--manifest",
+        str(manifest_path),
+        "--only",
+        skill_name,
+        "--version",
+        "canary",
         format="json",
         check=False,
     )
@@ -1104,9 +1161,7 @@ def test_publish_only_and_channel_version_combined(
     )
 
     rows = json.loads(result.stdout)["items"]
-    assert len(rows) == 1, (
-        f"--only {skill_name} must yield exactly 1 row, got {rows}"
-    )
+    assert len(rows) == 1, f"--only {skill_name} must yield exactly 1 row, got {rows}"
     assert rows[0]["kind"] == "skill", f"row kind must be skill, got {rows[0]['kind']}"
     assert rows[0]["ref"].endswith(":canary"), (
         f"ref must end with :canary when --version canary, got {rows[0]['ref']}"
@@ -1119,7 +1174,9 @@ def test_publish_only_and_channel_version_combined(
     rule_name = f"{prefix}-rule"
     try:
         rule_d = tag_digest(f"rules/{rule_name}", "canary")
-        pytest.fail(f"--only {skill_name} must not push the rule; canary resolved to {rule_d}")
+        pytest.fail(
+            f"--only {skill_name} must not push the rule; canary resolved to {rule_d}"
+        )
     except urllib.error.HTTPError:
         pass  # expected: rule tag absent
 
@@ -1156,7 +1213,9 @@ def test_publish_pin_true_bundle_member_references_digest(
         "pin = true",
     ]
     manifest_path = project_dir / "publish.toml"
-    manifest_path.write_text("\n".join(manifest_lines) + "\n", encoding="utf-8", newline="\n")
+    manifest_path.write_text(
+        "\n".join(manifest_lines) + "\n", encoding="utf-8", newline="\n"
+    )
 
     rows = runner.json("publish", "--manifest", str(manifest_path))["items"]
     assert len(rows) == 2, f"expected skill+bundle, got {rows}"
@@ -1169,7 +1228,9 @@ def test_publish_pin_true_bundle_member_references_digest(
     # Fetch the OCI manifest for the published bundle
     oci_manifest = fetch_manifest(f"bundles/{bundle_name}", "0.1.0")
     layers = oci_manifest.get("layers", [])
-    assert len(layers) == 1, f"bundle OCI manifest must have exactly 1 layer; got {layers}"
+    assert len(layers) == 1, (
+        f"bundle OCI manifest must have exactly 1 layer; got {layers}"
+    )
 
     layer_digest = layers[0]["digest"]
     assert layer_digest.startswith("sha256:"), (
@@ -1183,7 +1244,9 @@ def test_publish_pin_true_bundle_member_references_digest(
         members_doc = json.loads(resp.read())
 
     members = members_doc.get("members", [])
-    assert len(members) >= 1, f"bundle members layer must have at least 1 member; got {members_doc}"
+    assert len(members) >= 1, (
+        f"bundle members layer must have at least 1 member; got {members_doc}"
+    )
 
     for member in members:
         member_id = member.get("id", "")
@@ -1214,7 +1277,9 @@ def test_publish_nested_repository_prefix(
         f'registry = "{registry}"\n'
         f'repository_prefix = "{repo_prefix}"\n\n'
         f"[skills.{skill_name}]\n"
-        f'version = "0.1.0"\n', encoding="utf-8", newline="\n"
+        f'version = "0.1.0"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     rows = runner.json("publish", "--manifest", str(manifest_path))["items"]
@@ -1252,7 +1317,9 @@ def test_publish_per_entry_repository(
         f'repository_prefix = "{prefix}-ignored/prefix"\n\n'
         f"[skills.{skill_name}]\n"
         f'version = "0.1.0"\n'
-        f'repository = "{full_repo}"\n', encoding="utf-8", newline="\n"
+        f'repository = "{full_repo}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     rows = runner.json("publish", "--manifest", str(manifest_path))["items"]
@@ -1294,7 +1361,9 @@ def test_publish_registry_flag_prefix_nests_all_entries(
         f'version = "0.1.0"\n\n'
         f"[skills.{skill_b}]\n"
         f'version = "0.1.0"\n'
-        f'repository = "{verbatim_repo}"\n', encoding="utf-8", newline="\n"
+        f'repository = "{verbatim_repo}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     cli_prefix = f"{prefix}-enforced/ns"
@@ -1345,9 +1414,9 @@ def test_publish_wire_shape_empty_config(
     _make_skill_source(project_dir, skill_name)
     manifest_path = project_dir / "publish.toml"
     manifest_path.write_text(
-        f'registry = "{registry}"\n\n'
-        f"[skills.{skill_name}]\n"
-        f'version = "0.1.0"\n', encoding="utf-8", newline="\n"
+        f'registry = "{registry}"\n\n[skills.{skill_name}]\nversion = "0.1.0"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     rows = runner.json("publish", "--manifest", str(manifest_path))["items"]
@@ -1396,10 +1465,14 @@ def test_publish_top_level_version_inherited_and_placeholder(
         f"[rules.{rule_name}]\n"
         f'version = "${{version}}"\n\n'
         f"[agents.{agent_name}]\n"
-        f'version = "0.2.0"\n', encoding="utf-8", newline="\n"
+        f'version = "0.2.0"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
-    rows = runner.json("publish", "--manifest", str(manifest_path), "--dry-run")["items"]
+    rows = runner.json("publish", "--manifest", str(manifest_path), "--dry-run")[
+        "items"
+    ]
     by_ref = {r["ref"]: r for r in rows}
     assert any(ref.endswith(f"skills/{skill_name}:0.9.0") for ref in by_ref), (
         f"omitted version must inherit the top-level 0.9.0, got {list(by_ref)}"
@@ -1424,9 +1497,9 @@ def test_publish_cli_version_overrides_and_strips_v_prefix(
     _make_skill_source(project_dir, skill_name)
     manifest_path = project_dir / "publish.toml"
     manifest_path.write_text(
-        f'registry = "{registry}"\n'
-        f'version = "0.1.0"\n\n'
-        f"[skills.{skill_name}]\n", encoding="utf-8", newline="\n"
+        f'registry = "{registry}"\nversion = "0.1.0"\n\n[skills.{skill_name}]\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     rows = runner.json(
@@ -1451,10 +1524,14 @@ def test_publish_custom_version_prefix(
         f'registry = "{registry}"\n'
         f'version = "release-1.2.3"\n'
         f'version_prefix = "release-"\n\n'
-        f"[skills.{skill_name}]\n", encoding="utf-8", newline="\n"
+        f"[skills.{skill_name}]\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
-    rows = runner.json("publish", "--manifest", str(manifest_path), "--dry-run")["items"]
+    rows = runner.json("publish", "--manifest", str(manifest_path), "--dry-run")[
+        "items"
+    ]
     assert rows[0]["ref"].endswith(":1.2.3"), (
         f"'release-' prefix must be stripped, got {rows[0]['reference']}"
     )
@@ -1472,8 +1549,9 @@ def test_publish_missing_version_everywhere_exits_65(
     _make_skill_source(project_dir, skill_name)
     manifest_path = project_dir / "publish.toml"
     manifest_path.write_text(
-        f'registry = "{registry}"\n\n'
-        f"[skills.{skill_name}]\n", encoding="utf-8", newline="\n"
+        f'registry = "{registry}"\n\n[skills.{skill_name}]\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     result = runner.run(
@@ -1518,10 +1596,14 @@ def test_publish_push_registry_pushes_to_endpoint_and_bakes_pull_refs(
         f'registry = "{PULL_HOST}"\n'
         f'push_registry = "{registry}"\n\n'
         f"[skills.{skill_name}]\n"
-        f'version = "0.1.0"\n', encoding="utf-8", newline="\n"
+        f'version = "0.1.0"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
-    result = runner.run("publish", "--manifest", str(manifest_path), format="json", check=False)
+    result = runner.run(
+        "publish", "--manifest", str(manifest_path), format="json", check=False
+    )
     assert result.returncode == 0, (
         f"publish with push_registry must exit 0, got {result.returncode}; "
         f"stderr: {result.stderr.strip()}"
@@ -1573,13 +1655,17 @@ def test_publish_push_registry_flag_overrides_manifest(
         f'registry = "{PULL_HOST}"\n'
         f'push_registry = "push-manifest.invalid"\n\n'
         f"[skills.{skill_name}]\n"
-        f'version = "0.1.0"\n', encoding="utf-8", newline="\n"
+        f'version = "0.1.0"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     result = runner.run(
         "publish",
-        "--manifest", str(manifest_path),
-        "--push-registry", registry,
+        "--manifest",
+        str(manifest_path),
+        "--push-registry",
+        registry,
         format="json",
         check=False,
     )
@@ -1610,13 +1696,17 @@ def test_publish_push_registry_rerun_skip_existing(
         f'registry = "{PULL_HOST}"\n'
         f'push_registry = "{registry}"\n\n'
         f"[skills.{skill_name}]\n"
-        f'version = "0.1.0"\n', encoding="utf-8", newline="\n"
+        f'version = "0.1.0"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     first = runner.json("publish", "--manifest", str(manifest_path))["items"]
     assert first[0]["status"] == "pushed", f"first run must push, got {first}"
 
-    result = runner.run("publish", "--manifest", str(manifest_path), format="json", check=False)
+    result = runner.run(
+        "publish", "--manifest", str(manifest_path), format="json", check=False
+    )
     assert result.returncode == 0, (
         f"re-run must exit 0 (skip-existing via the push endpoint), got "
         f"{result.returncode}; stderr: {result.stderr.strip()}"
@@ -1650,11 +1740,15 @@ def test_publish_pin_bundle_under_push_registry_bakes_pull_member_ids(
         f'version = "0.1.0"\n\n'
         f"[bundles.{bundle_name}]\n"
         f'version = "0.1.0"\n'
-        f"pin = true\n", encoding="utf-8", newline="\n"
+        f"pin = true\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
     rows = runner.json("publish", "--manifest", str(manifest_path))["items"]
-    assert {r["status"] for r in rows} == {"pushed"}, f"both entries must push, got {rows}"
+    assert {r["status"] for r in rows} == {"pushed"}, (
+        f"both entries must push, got {rows}"
+    )
 
     # Read the bundle layer back from the PUSH registry.
     oci_manifest = fetch_manifest(f"bundles/{bundle_name}", "0.1.0")
@@ -1686,7 +1780,9 @@ def test_publish_push_registry_invalid_value_exits_65(
             f'registry = "{registry}"\n'
             f'push_registry = "{bad}"\n\n'
             f"[skills.{skill_name}]\n"
-            f'version = "0.1.0"\n', encoding="utf-8", newline="\n"
+            f'version = "0.1.0"\n',
+            encoding="utf-8",
+            newline="\n",
         )
         result = runner.run("publish", "--manifest", str(manifest_path), check=False)
         assert result.returncode == 65, (
@@ -1696,12 +1792,17 @@ def test_publish_push_registry_invalid_value_exits_65(
 
     # The flag form fails the same way (empty host).
     manifest_path.write_text(
-        f'registry = "{registry}"\n\n'
-        f"[skills.{skill_name}]\n"
-        f'version = "0.1.0"\n', encoding="utf-8", newline="\n"
+        f'registry = "{registry}"\n\n[skills.{skill_name}]\nversion = "0.1.0"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     result = runner.run(
-        "publish", "--manifest", str(manifest_path), "--push-registry", "/x", check=False
+        "publish",
+        "--manifest",
+        str(manifest_path),
+        "--push-registry",
+        "/x",
+        check=False,
     )
     assert result.returncode == 65, (
         f"--push-registry '/x' must exit 65, got {result.returncode}; "
@@ -1732,21 +1833,29 @@ def test_publish_dry_run_reports_pushed_to(
         f'registry = "{PULL_HOST}"\n'
         f'push_registry = "{registry}"\n\n'
         f"[skills.{skill_name}]\n"
-        f'version = "0.1.0"\n', encoding="utf-8", newline="\n"
+        f'version = "0.1.0"\n',
+        encoding="utf-8",
+        newline="\n",
     )
-    row = runner.json("publish", "--manifest", str(manifest_path), "--dry-run")["items"][0]
+    row = runner.json("publish", "--manifest", str(manifest_path), "--dry-run")[
+        "items"
+    ][0]
     assert row["status"] == "dry-run"
     assert row["pushed_to"] == f"{registry}/skills/{skill_name}:0.1.0", (
         f"dry-run must preview the push-side reference, got {row['pushed_to']!r}"
     )
 
     manifest_path.write_text(
-        f'registry = "{registry}"\n\n'
-        f"[skills.{skill_name}]\n"
-        f'version = "0.1.0"\n', encoding="utf-8", newline="\n"
+        f'registry = "{registry}"\n\n[skills.{skill_name}]\nversion = "0.1.0"\n',
+        encoding="utf-8",
+        newline="\n",
     )
-    row = runner.json("publish", "--manifest", str(manifest_path), "--dry-run")["items"][0]
-    assert "pushed_to" in row, "pushed_to must always be present (additive-field policy)"
+    row = runner.json("publish", "--manifest", str(manifest_path), "--dry-run")[
+        "items"
+    ][0]
+    assert "pushed_to" in row, (
+        "pushed_to must always be present (additive-field policy)"
+    )
     assert row["pushed_to"] is None, (
         f"pushed_to must be explicit null when the knob is unset, got {row['pushed_to']!r}"
     )
@@ -1765,13 +1874,19 @@ def test_publish_backport_entry_keeps_newer_floats(
     runner = grim_at(project_dir)
 
     def manifest(version: str) -> str:
-        return str(_write_publish_manifest(project_dir, registry, prefix, skill_version=version))
+        return str(
+            _write_publish_manifest(
+                project_dir, registry, prefix, skill_version=version
+            )
+        )
 
     newer = runner.json("publish", "--manifest", manifest("2.9.0"))["items"][0]
 
     plain = runner.run("publish", "--manifest", manifest("2.3.7"))
     reference = f"{registry}/{repo_path}:2.3.7"
-    assert [line for line in plain.stderr.splitlines() if "above this release" in line] == [
+    assert [
+        line for line in plain.stderr.splitlines() if "above this release" in line
+    ] == [
         f"{reference}: kept '2' on 2.9.0, above this release 2.3.7",
         f"{reference}: kept 'latest' on 2.9.0, above this release 2.3.7",
     ], plain.stderr
@@ -1801,24 +1916,40 @@ def test_publish_dry_run_backport_plans_kept_floats_and_moves_nothing(
     runner = grim_at(project_dir)
 
     def manifest(version: str) -> str:
-        return str(_write_publish_manifest(project_dir, registry, prefix, skill_version=version))
+        return str(
+            _write_publish_manifest(
+                project_dir, registry, prefix, skill_version=version
+            )
+        )
 
     newer = runner.json("publish", "--manifest", manifest("2.9.0"))["items"][0]
 
     for flags in ([], ["--force"]):
-        row = runner.json("publish", "--manifest", manifest("2.3.7"), "--dry-run", *flags)["items"][0]
+        row = runner.json(
+            "publish", "--manifest", manifest("2.3.7"), "--dry-run", *flags
+        )["items"][0]
         assert row["status"] == "dry-run", flags
         assert row["tags"] == ["2.3.7", "2.3"], flags
         assert row["floats_kept"] == kept, flags
 
         offline = runner.run(
-            "--offline", "publish", "--manifest", manifest("2.3.7"), "--dry-run", *flags, format="json"
+            "--offline",
+            "publish",
+            "--manifest",
+            manifest("2.3.7"),
+            "--dry-run",
+            *flags,
+            format="json",
         )
         row = json.loads(offline.stdout)["items"][0]
         assert row["status"] == "dry-run", flags
         assert row["tags"] == ["2.3.7", "2.3", "2", "latest"], flags
         assert row["floats_kept"] == [], flags
-        warnings = [line for line in offline.stderr.splitlines() if "could not check the floats" in line]
+        warnings = [
+            line
+            for line in offline.stderr.splitlines()
+            if "could not check the floats" in line
+        ]
         assert len(warnings) == 1, offline.stderr
 
     for tag in ("2.9.0", "2", "latest"):
@@ -1847,8 +1978,12 @@ def test_publish_refused_support_files_push_nothing(
         newline="\n",
     )
 
-    result = grim_at(project_dir).run("publish", "--manifest", str(manifest), check=False)
+    result = grim_at(project_dir).run(
+        "publish", "--manifest", str(manifest), check=False
+    )
 
-    assert result.returncode == 65, f"got {result.returncode}; stderr: {result.stderr.strip()}"
+    assert result.returncode == 65, (
+        f"got {result.returncode}; stderr: {result.stderr.strip()}"
+    )
     with pytest.raises(urllib.error.HTTPError):
         list_tags(f"skills/{skill}")

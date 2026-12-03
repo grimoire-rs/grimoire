@@ -28,7 +28,9 @@ _CONVENTIONAL_RE = re.compile(
 # Also handles heredoc: git commit -m "$(cat <<'EOF'\nmessage\nEOF\n)"
 _MSG_SINGLE_QUOTE_RE = re.compile(r"""-m\s+'([^']+)'""")
 _MSG_DOUBLE_QUOTE_RE = re.compile(r'''-m\s+"([^"]+)"''')
-_MSG_HEREDOC_RE = re.compile(r"-m\s+\"\$\(cat\s+<<'?EOF'?\n(.+?)(?:\n\s*EOF)", re.DOTALL)
+_MSG_HEREDOC_RE = re.compile(
+    r"-m\s+\"\$\(cat\s+<<'?EOF'?\n(.+?)(?:\n\s*EOF)", re.DOTALL
+)
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +101,7 @@ def main() -> None:
         hook_utils.output_json(
             hook_utils.deny(
                 f"BLOCKED: Commit message does not follow conventional commits format.\n\n"
-                f"Got: \"{message}\"\n\n"
+                f'Got: "{message}"\n\n'
                 f"Expected: <type>(<optional scope>): <description>\n"
                 f"Types: feat, fix, refactor, ci, chore, docs, test, perf, build, style, release\n"
                 f"Examples:\n"

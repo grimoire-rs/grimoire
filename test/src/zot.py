@@ -9,6 +9,7 @@ repo's ``ocx.toml`` (``ocx exec -- …`` or ``task test`` puts it on PATH).
 zot runs under a watchdog that kills it when the starting process dies, so
 no registry outlives the test session — not even after a SIGKILL.
 """
+
 from __future__ import annotations
 
 import json
@@ -70,7 +71,9 @@ def start_zot(*, htpasswd: str | None = None) -> Zot:
     for _ in range(_ATTEMPTS):
         port = _free_port()
         config = root / "config.json"
-        config.write_text(json.dumps(_config(root, port, htpasswd)), encoding="utf-8", newline="\n")
+        config.write_text(
+            json.dumps(_config(root, port, htpasswd)), encoding="utf-8", newline="\n"
+        )
         with log.open("ab") as out:
             proc = subprocess.Popen(
                 [sys.executable, "-c", _WATCHDOG, zot, "serve", str(config)],
@@ -116,7 +119,9 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _wait_ours(proc: subprocess.Popen[bytes], host: str, timeout_s: float = 30.0) -> bool:
+def _wait_ours(
+    proc: subprocess.Popen[bytes], host: str, timeout_s: float = 30.0
+) -> bool:
     """Whether zot answers on ``host`` while still alive — i.e. it owns the port."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline and proc.poll() is None:

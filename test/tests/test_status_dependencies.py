@@ -5,6 +5,7 @@
 The locks are hand-written, so none of this needs a registry: `status`
 without `--check` reads the config and the lock alone.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -19,12 +20,16 @@ def _digest(byte: str) -> str:
     return "sha256:" + byte * 64
 
 
-def _entry(table: str, name: str, repo: str, byte: str, *, requires=(), bundle=None) -> str:
+def _entry(
+    table: str, name: str, repo: str, byte: str, *, requires=(), bundle=None
+) -> str:
     out = f'[[{table}]]\nname = "{name}"\npinned = "{HOST}/{repo}@{_digest(byte)}"\n'
     if bundle:
         out += f'bundle = "{HOST}/{bundle[0]}"\nbundle_tag = "{bundle[1]}"\n'
     for kind, dep, ident in requires:
-        out += f'\n[[{table}.requires]]\nkind = "{kind}"\nname = "{dep}"\nid = "{ident}"\n'
+        out += (
+            f'\n[[{table}.requires]]\nkind = "{kind}"\nname = "{dep}"\nid = "{ident}"\n'
+        )
     return out + "\n"
 
 
@@ -34,7 +39,9 @@ def _bundle(name: str, repo: str, tag: str, byte: str, members) -> str:
         f'pinned = "{HOST}/{repo}@{_digest(byte)}"\n'
     )
     for kind, member, ident in members:
-        out += f'\n[[bundle.member]]\nkind = "{kind}"\nname = "{member}"\nid = "{ident}"\n'
+        out += (
+            f'\n[[bundle.member]]\nkind = "{kind}"\nname = "{member}"\nid = "{ident}"\n'
+        )
     return out + "\n"
 
 
@@ -44,7 +51,9 @@ def _write_lock(project_dir: Path, *sections: str) -> None:
         f'declaration_hash = "{DECLARATION_HASH}"\n'
         'generated_by = "grim 0.1.0"\ngenerated_at = "2026-04-19T00:00:00Z"\n\n'
     )
-    (project_dir / "grimoire.lock").write_text(head + "".join(sections), encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.lock").write_text(
+        head + "".join(sections), encoding="utf-8", newline="\n"
+    )
 
 
 def _rows(runner) -> dict[str, dict]:
@@ -67,9 +76,7 @@ def test_required_by_fields(grim_at, project_dir: Path) -> None:
         _entry("skill", "a", "skills/a", "a", requires=[shared]),
         _entry("skill", "b", "skills/b", "b", requires=[shared]),
         _entry("skill", "shared", "skills/shared", "c"),
-        _entry(
-            "skill", "m", "skills/m", "e", bundle=("bundles/stack", "1")
-        ),
+        _entry("skill", "m", "skills/m", "e", bundle=("bundles/stack", "1")),
         _bundle("stack", "bundles/stack", "1", "f", [("skill", "m", _skill_ref("m"))]),
     )
 
@@ -153,8 +160,14 @@ def test_source_literals(grim_at, project_dir: Path, tmp_path: Path) -> None:
     (local / ".claude").mkdir(parents=True)
     skill = local / "skills" / "loc"
     skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: loc\ndescription: Demo.\n---\nbody\n", encoding="utf-8", newline="\n")
-    (local / "grimoire.toml").write_text('[skills]\nloc = "./skills/loc"\n', encoding="utf-8", newline="\n")
+    (skill / "SKILL.md").write_text(
+        "---\nname: loc\ndescription: Demo.\n---\nbody\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (local / "grimoire.toml").write_text(
+        '[skills]\nloc = "./skills/loc"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(local)
     runner.env["GRIM_OFFLINE"] = "1"
     runner.run("lock")
@@ -162,9 +175,7 @@ def test_source_literals(grim_at, project_dir: Path, tmp_path: Path) -> None:
 
 
 def test_redundant_direct_note(grim_at, project_dir: Path) -> None:
-    write_config(
-        project_dir, skills={"x": _skill_ref("x"), "y": _skill_ref("y")}
-    )
+    write_config(project_dir, skills={"x": _skill_ref("x"), "y": _skill_ref("y")})
     # `y` requires `x` at the very reference the declaration already pins.
     _write_lock(
         project_dir,

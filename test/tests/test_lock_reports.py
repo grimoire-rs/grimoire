@@ -200,7 +200,11 @@ def test_offline_named_update_warns_once(
     runner.run("install")
     newer = _skill(unique_repo, "pin", tag="2", body="newer")
     lock = project_dir / "grimoire.lock"
-    lock.write_text(lock.read_text(encoding="utf-8").replace(cached.digest, newer.digest), encoding="utf-8", newline="\n")
+    lock.write_text(
+        lock.read_text(encoding="utf-8").replace(cached.digest, newer.digest),
+        encoding="utf-8",
+        newline="\n",
+    )
 
     result = runner.run("update", "--offline", "pin", format="json")
 
@@ -214,10 +218,18 @@ def test_offline_named_update_warns_once(
 def _damage(project_dir: Path, damage: str) -> None:
     lock = project_dir / "grimoire.lock"
     if damage == "conflict-markers":
-        lock.write_text(f"<<<<<<< ours\n{lock.read_text(encoding="utf-8")}=======\n>>>>>>> theirs\n", encoding="utf-8", newline="\n")
+        lock.write_text(
+            f"<<<<<<< ours\n{lock.read_text(encoding='utf-8')}=======\n>>>>>>> theirs\n",
+            encoding="utf-8",
+            newline="\n",
+        )
     elif damage == "too-new":
         lock.write_text(
-            lock.read_text(encoding="utf-8").replace("lock_version = 1", "lock_version = 99"), encoding="utf-8", newline="\n"
+            lock.read_text(encoding="utf-8").replace(
+                "lock_version = 1", "lock_version = 99"
+            ),
+            encoding="utf-8",
+            newline="\n",
         )
     else:
         notes = project_dir / "notes.md"

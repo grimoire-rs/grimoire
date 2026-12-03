@@ -68,7 +68,9 @@ def _relock_offline(runner: GrimRunner, project_dir: Path) -> bool:
 def _snapshot(project_dir: Path) -> dict[str, bytes]:
     """The bytes of every file a refused edit must leave alone."""
     files = ["grimoire.toml", "grimoire.lock", ".grimoire/state.json"]
-    return {f: (project_dir / f).read_bytes() for f in files if (project_dir / f).is_file()}
+    return {
+        f: (project_dir / f).read_bytes() for f in files if (project_dir / f).is_file()
+    }
 
 
 def _refused(result: subprocess.CompletedProcess[str], exit_code: int) -> dict:
@@ -149,7 +151,9 @@ def _forget_offline(grim_home: Path, repo: str, tags: list[str], digest: str) ->
                 cache["tags"].pop(tag, None)
             path.write_text(json.dumps(cache), encoding="utf-8", newline="\n")
     algorithm, hex_digest = digest.split(":")
-    (grim_home / "blobs" / algorithm / hex_digest[:2] / hex_digest).unlink(missing_ok=True)
+    (grim_home / "blobs" / algorithm / hex_digest[:2] / hex_digest).unlink(
+        missing_ok=True
+    )
 
 
 # ── remove ────────────────────────────────────────────────────────────────
@@ -196,7 +200,9 @@ def test_remove_no_relock_edits_in_place_and_leaves_the_lock_stale(
     assert "The lock is marked stale" in result.stderr, result.stderr
     assert "c" not in _declared(project_dir)
     assert _pins(project_dir)["c"].endswith(f"@{v230.digest}")
-    assert not _relock_offline(runner, project_dir), "the in-place edit restamped the lock"
+    assert not _relock_offline(runner, project_dir), (
+        "the in-place edit restamped the lock"
+    )
 
 
 def test_a_remove_that_uncovers_two_majors_exits_78_and_changes_nothing(
@@ -275,14 +281,18 @@ def test_an_offline_remove_missing_a_manifest_fails_and_names_the_flag(
 ) -> None:
     """Offline, `p`'s claim `x:2` needs a tag this machine never cached."""
     runner, _, v200 = _x_held_off_by_a_tagged_line(grim_at, project_dir, unique_repo)
-    _forget_offline(grim_home, f"{unique_repo}/x", ["2", "2.0", "2.0.0", "latest"], v200.digest)
+    _forget_offline(
+        grim_home, f"{unique_repo}/x", ["2", "2.0", "2.0.0", "latest"], v200.digest
+    )
     before = _snapshot(project_dir)
 
     error = _refused(
         runner.run("--offline", "remove", "skill", "x", format="json", check=False), 69
     )
 
-    assert "offline mode blocked a required network operation" in error["message"], error
+    assert "offline mode blocked a required network operation" in error["message"], (
+        error
+    )
     assert _snapshot(project_dir) == before
     flag = _printed(r"`(grim remove --no-relock skill x)`", error["message"])
 
@@ -344,7 +354,9 @@ def test_uninstall_no_relock_edits_in_place_and_leaves_the_lock_stale(
     assert result.returncode == 0, result.stderr
     assert "The lock is marked stale" in result.stderr, result.stderr
     assert "c" not in _declared(project_dir)
-    assert not _relock_offline(runner, project_dir), "the in-place edit restamped the lock"
+    assert not _relock_offline(runner, project_dir), (
+        "the in-place edit restamped the lock"
+    )
 
 
 def test_uninstall_keeps_the_files_of_a_row_the_relock_keeps(
@@ -367,7 +379,9 @@ def test_uninstall_keeps_the_files_of_a_row_the_relock_keeps(
     assert result.returncode == 0, result.stderr
     assert "m" not in _declared(project_dir)
     assert "m" in _pins(project_dir)
-    assert (project_dir / ".claude/skills/m/SKILL.md").is_file(), "the relocked lock pins a deleted row"
+    assert (project_dir / ".claude/skills/m/SKILL.md").is_file(), (
+        "the relocked lock pins a deleted row"
+    )
     assert _relock_offline(runner, project_dir), "the uninstall left the lock stale"
 
 
@@ -395,7 +409,9 @@ def test_uninstall_deletes_the_files_of_a_row_the_relock_drops(
     assert result.returncode == 0, result.stderr
     assert "d" not in _pins(project_dir)
     assert _pins(project_dir)["x"].endswith(f"@{v200.digest}")
-    assert not (project_dir / ".claude/skills/d").exists(), "the relocked lock dropped d's row"
+    assert not (project_dir / ".claude/skills/d").exists(), (
+        "the relocked lock dropped d's row"
+    )
     assert (project_dir / ".claude/skills/x/SKILL.md").is_file(), "p still needs x"
     assert _relock_offline(runner, project_dir), "the uninstall left the lock stale"
 
@@ -410,7 +426,9 @@ def test_an_unregistered_gatekeeper_remedy_names_grim_lock_only_on_a_stale_lock(
     _release(unique_repo, "carrier", "1.0.0")
     gate = make_hook(f"{unique_repo}/gate", "gate", tag="1")
     write_config(
-        project_dir, skills={"carrier": _ref(f"{unique_repo}/carrier", "1")}, hooks={"gate": gate.fq}
+        project_dir,
+        skills={"carrier": _ref(f"{unique_repo}/carrier", "1")},
+        hooks={"gate": gate.fq},
     )
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
@@ -423,7 +441,9 @@ def test_an_unregistered_gatekeeper_remedy_names_grim_lock_only_on_a_stale_lock(
     result = runner.run("uninstall", *flag, "skill", "carrier", check=False)
 
     assert result.returncode == 0, result.stderr
-    warning = [line for line in result.stderr.splitlines() if "no client registration" in line]
+    warning = [
+        line for line in result.stderr.splitlines() if "no client registration" in line
+    ]
     assert len(warning) == 1, result.stderr
     assert "`grim install` restores it" in warning[0], warning[0]
     assert ("run `grim lock` first" in warning[0]) == no_relock, warning[0]

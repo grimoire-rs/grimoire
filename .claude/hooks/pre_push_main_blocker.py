@@ -31,7 +31,9 @@ def _has_explicit_branch_pair(command: str) -> bool:
     """Return True when the push command specifies an explicit remote/branch pair."""
     # Matches patterns like: git push origin feature-branch
     # or: git push --set-upstream origin feature-branch
-    return bool(re.search(r"\bgit\s+push\b.*\s+[a-zA-Z0-9_-]+\s+[a-zA-Z0-9_/.-]+", command))
+    return bool(
+        re.search(r"\bgit\s+push\b.*\s+[a-zA-Z0-9_-]+\s+[a-zA-Z0-9_/.-]+", command)
+    )
 
 
 def _is_plain_push(command: str) -> bool:
@@ -96,7 +98,9 @@ def main() -> None:
     current_branch = get_current_branch(project_dir) if project_dir else "unknown"
 
     if is_push_to_main(command, current_branch):
-        hook_utils.output_json(hook_utils.deny(_DENY_REASON.format(branch=current_branch)))
+        hook_utils.output_json(
+            hook_utils.deny(_DENY_REASON.format(branch=current_branch))
+        )
 
     sys.exit(0)
 

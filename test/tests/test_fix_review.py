@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """Regressions found by the adversarial review of the state-drift branch."""
+
 from __future__ import annotations
 
 import json
@@ -44,7 +45,9 @@ def test_fresh_partial_install_does_not_report_itself_installed(
     (project_dir / "grimoire.toml").write_text(
         '[options]\nclients = ["opencode", "claude"]\n\n'
         "[skills]\n"
-        f'code-review = "{registry}/{repo}:1.0.0"\n', encoding="utf-8", newline="\n"
+        f'code-review = "{registry}/{repo}:1.0.0"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.run("lock")
@@ -83,7 +86,9 @@ ADOPTED_CONFIG = (
 )
 
 
-def _install_adopted_mcp(runner, project_dir: Path, registry: str, unique_repo: str) -> Path:
+def _install_adopted_mcp(
+    runner, project_dir: Path, registry: str, unique_repo: str
+) -> Path:
     """Install an MCP entry that was already in the config, byte-identical."""
     src = project_dir / "src"
     src.mkdir(parents=True, exist_ok=True)
@@ -94,7 +99,9 @@ def _install_adopted_mcp(runner, project_dir: Path, registry: str, unique_repo: 
 
     config = project_dir / ".mcp.json"
     config.write_text(ADOPTED_CONFIG, encoding="utf-8", newline="\n")
-    (project_dir / "grimoire.toml").write_text("[skills]\n[rules]\n[agents]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n[rules]\n[agents]\n", encoding="utf-8", newline="\n"
+    )
     runner.json("add", "--no-install", ref)
     assert {r["status"] for r in runner.json("install")["items"]} == {"unchanged"}
     return config
@@ -113,7 +120,9 @@ def test_force_uninstall_can_remove_an_adopted_mcp_entry(
     config = _install_adopted_mcp(runner, project_dir, registry, unique_repo)
 
     runner.run("uninstall", "--force", "mcp", "grim-mcp")
-    assert "grim-mcp" not in json.loads(config.read_text(encoding="utf-8")).get("mcpServers", {}), (
+    assert "grim-mcp" not in json.loads(config.read_text(encoding="utf-8")).get(
+        "mcpServers", {}
+    ), (
         "--force must be able to remove an adopted entry; nothing else can "
         "reach it after the record is gone"
     )
@@ -155,10 +164,17 @@ def test_adopted_flag_survives_a_second_install_pass(
     # reaches the write pass).
     (project_dir / ".cursor").mkdir(exist_ok=True)
     cfg = project_dir / "grimoire.toml"
-    cfg.write_text('[options]\nclients = ["claude", "cursor"]\n\n' + cfg.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    cfg.write_text(
+        '[options]\nclients = ["claude", "cursor"]\n\n'
+        + cfg.read_text(encoding="utf-8"),
+        encoding="utf-8",
+        newline="\n",
+    )
     runner.json("install")
 
-    state = json.loads((project_dir / ".grimoire/state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire/state.json").read_text(encoding="utf-8")
+    )
     record = next(r for r in state["records"] if r["name"] == "grim-mcp")
     claude_out = next(o for o in record["outputs"] if o["client"] == "claude")
     assert claude_out.get("adopted") is True, (

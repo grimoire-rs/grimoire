@@ -67,7 +67,9 @@ def _edge_claims(kinds: list[str]) -> list[tuple[str, str, str]]:
             word = m.group("kind")
             kind = word if word in kinds else word.removesuffix("s")
             if kind in kinds:
-                found.append((page.relative_to(PROJECT_ROOT).as_posix(), kind, m.group("edge")))
+                found.append(
+                    (page.relative_to(PROJECT_ROOT).as_posix(), kind, m.group("edge"))
+                )
     return found
 
 

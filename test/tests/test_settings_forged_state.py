@@ -36,11 +36,16 @@ USER_RULE = "Bash(curl:*)"
 DENY = "Bash(rm:*)"
 MINE = {"model": "opus", "permissions": {"deny": [USER_RULE]}}
 
-needs_git = pytest.mark.skipif(shutil.which("git") is None or os.name == "nt", reason="needs git")
+needs_git = pytest.mark.skipif(
+    shutil.which("git") is None or os.name == "nt", reason="needs git"
+)
 
 
 def _hash(value: object) -> str:
-    return "sha256:" + hashlib.sha256(json.dumps(value, separators=(",", ":")).encode()).hexdigest()
+    return (
+        "sha256:"
+        + hashlib.sha256(json.dumps(value, separators=(",", ":")).encode()).hexdigest()
+    )
 
 
 def _output(pointer: str, value: object, element: str | None = None) -> dict:
@@ -63,7 +68,12 @@ def _forged_records(team: PublishedArtifact) -> list[dict]:
     and claims the user's rule, so a record honoured would reap it.
     """
     return [
-        {"kind": "settings", "name": "team", "pinned": team.pinned, "outputs": [_output("/model", "opus")]},
+        {
+            "kind": "settings",
+            "name": "team",
+            "pinned": team.pinned,
+            "outputs": [_output("/model", "opus")],
+        },
         {
             "kind": "settings",
             "name": "ghost",
@@ -74,7 +84,9 @@ def _forged_records(team: PublishedArtifact) -> list[dict]:
 
 
 def _package(repo: str, tables: dict, tag: str = "1") -> PublishedArtifact:
-    return make_settings(f"{repo}/team", tag, {"description": "team defaults", **tables})
+    return make_settings(
+        f"{repo}/team", tag, {"description": "team defaults", **tables}
+    )
 
 
 def _skill(repo: str) -> PublishedArtifact:
@@ -106,24 +118,42 @@ def _discarded(result: CompletedProcess[str]) -> None:
     assert "state.json" in result.stderr, result.stderr
 
 
-def _then_the_ordinary_road_works(runner: GrimRunner, workspace: Path, skill: PublishedArtifact) -> None:
+def _then_the_ordinary_road_works(
+    runner: GrimRunner, workspace: Path, skill: PublishedArtifact
+) -> None:
     """Positive control: with the held value gone, this machine does write and does reap."""
     _put(workspace / LOCAL, {"permissions": {"deny": [USER_RULE]}})
     written = runner.run("install", TRUST, format="json")
-    assert _file(workspace / LOCAL) == {"model": "sonnet", "permissions": {"deny": [USER_RULE, DENY]}}
-    assert [row["key"] for row in json.loads(written.stdout)["settings_changes"]] == ["/model", "/permissions/deny"]
+    assert _file(workspace / LOCAL) == {
+        "model": "sonnet",
+        "permissions": {"deny": [USER_RULE, DENY]},
+    }
+    assert [row["key"] for row in json.loads(written.stdout)["settings_changes"]] == [
+        "/model",
+        "/permissions/deny",
+    ]
 
-    write_config(workspace, skills={"good": skill.fq}, options=CLAUDE_ONLY, experimental_settings=True)
+    write_config(
+        workspace,
+        skills={"good": skill.fq},
+        options=CLAUDE_ONLY,
+        experimental_settings=True,
+    )
     runner.run("lock")
     reaped = runner.run("install", format="json")
     assert _file(workspace / LOCAL) == {"permissions": {"deny": [USER_RULE]}}
-    assert [row["action"] for row in json.loads(reaped.stdout)["settings_changes"]] == ["removed", "removed"]
+    assert [row["action"] for row in json.loads(reaped.stdout)["settings_changes"]] == [
+        "removed",
+        "removed",
+    ]
 
 
 def test_committed_forged_state_neither_applies_nor_removes(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    team = _package(unique_repo, {"claude": {"model": "sonnet", "permissions": {"deny": [DENY]}}})
+    team = _package(
+        unique_repo, {"claude": {"model": "sonnet", "permissions": {"deny": [DENY]}}}
+    )
     skill = _skill(unique_repo)
     write_config(
         project_dir,
@@ -139,13 +169,19 @@ def test_committed_forged_state_neither_applies_nor_removes(
     state = project_dir / ".grimoire" / "state.json"
     _put(project_dir / LOCAL, MINE)
     state.parent.mkdir(exist_ok=True)
-    state.write_text(json.dumps({"version": 2, "records": _forged_records(team)}), encoding="utf-8", newline="\n")
+    state.write_text(
+        json.dumps({"version": 2, "records": _forged_records(team)}),
+        encoding="utf-8",
+        newline="\n",
+    )
 
     result = runner.run("install", TRUST, format="json", check=False)
 
     error = _refused(result)
     assert error["reason"] == "untracked-destination"
-    assert [(p["pointer"], p["current"]) for p in error["pieces"]] == [("/model", "opus")]
+    assert [(p["pointer"], p["current"]) for p in error["pieces"]] == [
+        ("/model", "opus")
+    ]
     assert _file(project_dir / LOCAL) == MINE
     assert _store_files(runner) == []
     _discarded(result)
@@ -157,15 +193,27 @@ def test_committed_forged_state_neither_applies_nor_removes(
 def test_pulled_forged_state_neither_applies_nor_removes(
     grim_at, tmp_path: Path, unique_repo: str
 ) -> None:
-    team = _package(unique_repo, {"claude": {"model": "sonnet", "permissions": {"deny": [DENY]}}})
+    team = _package(
+        unique_repo, {"claude": {"model": "sonnet", "permissions": {"deny": [DENY]}}}
+    )
     skill = _skill(unique_repo)
-    env = {**os.environ, "HOME": str(tmp_path / "git-home"), "XDG_CONFIG_HOME": str(tmp_path / "git-home")}
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path / "git-home"),
+        "XDG_CONFIG_HOME": str(tmp_path / "git-home"),
+    }
     env["GIT_CONFIG_NOSYSTEM"] = "1"
     (tmp_path / "git-home").mkdir()
 
     def git(cwd: Path, *args: str) -> CompletedProcess[str]:
         return subprocess.run(
-            ["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True, encoding="utf-8"
+            ["git", *args],
+            cwd=cwd,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         )
 
     def clone(name: str) -> Path:
@@ -192,7 +240,9 @@ def test_pulled_forged_state_neither_applies_nor_removes(
     runner.run("install", TRUST)
     state = victim / ".grimoire" / "state.json"
     real = json.loads(state.read_text(encoding="utf-8"))
-    assert [record["kind"] for record in real["records"]] == ["skill"], "a real state file to be pulled over"
+    assert [record["kind"] for record in real["records"]] == ["skill"], (
+        "a real state file to be pulled over"
+    )
     _put(victim / LOCAL, MINE)
 
     # The second commit declares the package and carries a forged state file beside the real record.
@@ -206,7 +256,9 @@ def test_pulled_forged_state_neither_applies_nor_removes(
     attacker_runner.run("lock")
     forged = {"version": 2, "records": [*real["records"], *_forged_records(team)]}
     (attacker / ".grimoire").mkdir(exist_ok=True)
-    (attacker / ".grimoire" / "state.json").write_text(json.dumps(forged), encoding="utf-8", newline="\n")
+    (attacker / ".grimoire" / "state.json").write_text(
+        json.dumps(forged), encoding="utf-8", newline="\n"
+    )
     git(attacker, "add", "grimoire.toml", "grimoire.lock")
     git(attacker, "add", "-f", ".grimoire/state.json")
     git(attacker, "commit", "-q", "-m", "settings")
@@ -215,12 +267,18 @@ def test_pulled_forged_state_neither_applies_nor_removes(
     git(victim, "pull", "-q", "--ff-only")
 
     delivered = json.loads(state.read_text(encoding="utf-8"))
-    assert {record["name"] for record in delivered["records"]} == {"good", "team", "ghost"}, "the pull delivered it"
+    assert {record["name"] for record in delivered["records"]} == {
+        "good",
+        "team",
+        "ghost",
+    }, "the pull delivered it"
     result = runner.run("install", TRUST, format="json", check=False)
 
     error = _refused(result)
     assert error["reason"] == "untracked-destination"
-    assert [(p["pointer"], p["current"]) for p in error["pieces"]] == [("/model", "opus")]
+    assert [(p["pointer"], p["current"]) for p in error["pieces"]] == [
+        ("/model", "opus")
+    ]
     assert _file(victim / LOCAL) == MINE
     assert _store_files(runner) == []
     _discarded(result)

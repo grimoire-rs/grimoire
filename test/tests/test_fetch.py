@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim fetch` acceptance tests — use != install, payload-plain stdout."""
+
 from __future__ import annotations
 
 import base64
@@ -72,7 +73,9 @@ def test_fetch_json_is_full_report(grim_at, project_dir: Path, registry: str) ->
     assert "fetch-demo/references/notes.md" in paths
 
 
-def test_fetch_vendor_claude_projection(grim_at, project_dir: Path, registry: str) -> None:
+def test_fetch_vendor_claude_projection(
+    grim_at, project_dir: Path, registry: str
+) -> None:
     ref = _publish_skill(registry)
     runner = grim_at(project_dir)
     doc = runner.json("fetch", ref, "--vendor", "claude")
@@ -89,7 +92,9 @@ def test_fetch_bundle_vendor_and_unknown_vendor_error(
     make_bundle(repo, [], tag="latest")
     runner = grim_at(project_dir)
 
-    result = runner.plain("fetch", f"{registry}/{repo}:latest", "--vendor", "claude", check=False)
+    result = runner.plain(
+        "fetch", f"{registry}/{repo}:latest", "--vendor", "claude", check=False
+    )
     assert result.returncode != 0
     assert "vendor projection" in result.stderr
 
@@ -213,7 +218,9 @@ def test_fetch_large_content_is_not_truncated(
     assert result.stdout == doc, "no truncation, no marker"
     assert "truncated" not in result.stdout
 
-    parsed = json.loads(runner.run("fetch", f"{registry}/{repo}:latest", format="json").stdout)
+    parsed = json.loads(
+        runner.run("fetch", f"{registry}/{repo}:latest", format="json").stdout
+    )
     assert parsed.get("truncated") is not True
 
 
@@ -288,13 +295,17 @@ def test_fetch_digest_only_matches_full_fetch_for_artifact_and_companion(
     ref = _publish_with_companion(registry)
     # A resolved project scope keeps the probe to its minimal shape (a degraded
     # scope would add a `warnings` note, like every fetch report).
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     # Artifact.
     full = runner.json("fetch", ref)
     probe = runner.json("fetch", ref, "--digest-only")
-    assert set(probe) == {"ref", "digest"}, f"digest probe is just {{ref, digest}}: {probe}"
+    assert set(probe) == {"ref", "digest"}, (
+        f"digest probe is just {{ref, digest}}: {probe}"
+    )
     assert probe["digest"] == full["digest"]
 
     # Companion.
@@ -302,7 +313,9 @@ def test_fetch_digest_only_matches_full_fetch_for_artifact_and_companion(
     probe_desc = runner.json("fetch", ref, "--description", "--digest-only")
     assert probe_desc["digest"] == full_desc["digest"]
     assert probe_desc["ref"].endswith(":__grimoire")
-    assert probe["digest"] != probe_desc["digest"], "artifact and companion are distinct manifests"
+    assert probe["digest"] != probe_desc["digest"], (
+        "artifact and companion are distinct manifests"
+    )
 
 
 def test_fetch_missing_companion_is_not_found_79(
@@ -312,10 +325,22 @@ def test_fetch_missing_companion_is_not_found_79(
     standard error envelope, parity with a missing `grim fetch`."""
     ns = f"grim-test/{uuid.uuid4().hex[:12]}"
     repo = f"{ns}/skills/lonely"
-    make_artifact(repo, "skill", {"lonely/SKILL.md": "---\nname: lonely\ndescription: d.\n---\n# x\n"}, tag="latest")
+    make_artifact(
+        repo,
+        "skill",
+        {"lonely/SKILL.md": "---\nname: lonely\ndescription: d.\n---\n# x\n"},
+        tag="latest",
+    )
     runner = grim_at(project_dir)
 
-    result = runner.run("--format", "json", "fetch", f"{registry}/{repo}:latest", "--description", check=False)
+    result = runner.run(
+        "--format",
+        "json",
+        "fetch",
+        f"{registry}/{repo}:latest",
+        "--description",
+        check=False,
+    )
     assert result.returncode == 79, result.stderr
     doc = json.loads(result.stdout)
     assert doc["error"]["code"] == "not-found"
@@ -336,9 +361,15 @@ def test_fetch_flag_combination_usage_errors_exit_64(
     assert r1.returncode == 64, r1.stderr
 
     # --digest-only downloads nothing, so it takes no content flag.
-    for extra in (("--path", "README.md"), ("--vendor", "claude"), ("--out", str(project_dir / "o2"))):
+    for extra in (
+        ("--path", "README.md"),
+        ("--vendor", "claude"),
+        ("--out", str(project_dir / "o2")),
+    ):
         r = runner.plain("fetch", ref, "--digest-only", *extra, check=False)
-        assert r.returncode == 64, f"--digest-only {extra} must be a usage error; stderr: {r.stderr}"
+        assert r.returncode == 64, (
+            f"--digest-only {extra} must be a usage error; stderr: {r.stderr}"
+        )
 
     # Plain --description without --out has no single payload to print.
     r3 = runner.plain("fetch", ref, "--description", check=False)
@@ -360,7 +391,16 @@ def test_fetch_vendor_with_description_is_usage_error_64(
     ref = _publish_with_companion(registry)
     runner = grim_at(project_dir)
 
-    r = runner.run("--format", "json", "fetch", ref, "--description", "--vendor", "claude", check=False)
+    r = runner.run(
+        "--format",
+        "json",
+        "fetch",
+        ref,
+        "--description",
+        "--vendor",
+        "claude",
+        check=False,
+    )
     assert r.returncode == 64, (
         f"--vendor + --description must be a usage error (64), got {r.returncode}; stderr: {r.stderr}"
     )
@@ -380,7 +420,9 @@ def test_fetch_offline_uncached_is_offline_blocked_81(
     resolve with `Operation::Resolve` so an offline-uncached miss is 81."""
     ref = _publish_with_companion(registry)
     # A resolved project scope keeps the error envelope to its minimal shape.
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     # Content fetch, uncached + offline → 81.
@@ -393,14 +435,18 @@ def test_fetch_offline_uncached_is_offline_blocked_81(
     assert doc["error"]["exit"] == 81
 
     # Description companion, uncached + offline → 81.
-    rd = runner.run("--format", "json", "fetch", ref, "--description", "--offline", check=False)
+    rd = runner.run(
+        "--format", "json", "fetch", ref, "--description", "--offline", check=False
+    )
     assert rd.returncode == 81, (
         f"uncached offline --description must be 81, got {rd.returncode}; stderr: {rd.stderr}"
     )
     assert json.loads(rd.stdout)["error"]["code"] == "offline-blocked"
 
     # Digest-only probe, uncached + offline → 81.
-    rp = runner.run("--format", "json", "fetch", ref, "--digest-only", "--offline", check=False)
+    rp = runner.run(
+        "--format", "json", "fetch", ref, "--digest-only", "--offline", check=False
+    )
     assert rp.returncode == 81, (
         f"uncached offline --digest-only must be 81, got {rp.returncode}; stderr: {rp.stderr}"
     )
@@ -413,13 +459,17 @@ def test_fetch_digest_only_cached_offline_succeeds(
     """A `--digest-only` probe of a ref warmed by a prior ONLINE resolve still
     succeeds offline — served from the tag cache, no network."""
     ref = _publish_with_companion(registry)
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     # Warm the cache online (a resolve persists the tag pin).
     online = runner.json("fetch", ref, "--digest-only")
     # Offline, the cached pin resolves without the network.
-    cached = runner.run("--format", "json", "fetch", ref, "--digest-only", "--offline", check=False)
+    cached = runner.run(
+        "--format", "json", "fetch", ref, "--digest-only", "--offline", check=False
+    )
     assert cached.returncode == 0, (
         f"a cached --digest-only must still succeed offline, got {cached.returncode}; stderr: {cached.stderr}"
     )

@@ -5,6 +5,7 @@
 ``status`` over a dependency-free project, and ``lock`` / ``why`` / ``remove``
 over a real transitive chain, each exercised through the shipped binary.
 """
+
 from __future__ import annotations
 
 import json
@@ -43,13 +44,19 @@ def test_golden_status_fields(grim_binary, grim_at, tmp_path: Path) -> None:
         ("project", env.project_runner, ()),
         ("global", env.global_runner, ("--global",)),
     ):
-        recorded = json.loads((FIXTURE / "provenance" / f"status.{scope}.json").read_text(encoding="utf-8"))
+        recorded = json.loads(
+            (FIXTURE / "provenance" / f"status.{scope}.json").read_text(
+                encoding="utf-8"
+            )
+        )
         want = {(i["kind"], i["name"]): i["source"] for i in recorded["items"]}
         items = runner.json("status", *args)["items"]
         assert want and items, f"{scope}: no items to check (positive control)"
         for item in items:
             where = f"{scope} {item['kind']}/{item['name']}"
-            assert isinstance(item["direct"], bool), f"{where}: `direct` missing or not a bool"
+            assert isinstance(item["direct"], bool), (
+                f"{where}: `direct` missing or not a bool"
+            )
             assert item["required_by"] is not None, f"{where}: `required_by` is null"
         assert {(i["kind"], i["name"]): i["source"] for i in items} == want, (
             f"{scope}: status `source` per item differs from 0.15.1"
@@ -69,8 +76,12 @@ def test_transitive_chain_lock_why_remove(
 ) -> None:
     # a -> b -> c, published with relative edges as a publisher would write them.
     make_artifact(f"{unique_repo}/c", "skill", _skill("c"), tag="1")
-    make_dependent(f"{unique_repo}/b", "1", "skill", _skill("b"), [("skill", "c", "./c:1")])
-    a = make_dependent(f"{unique_repo}/a", "1", "skill", _skill("a"), [("skill", "b", "./b:1")])
+    make_dependent(
+        f"{unique_repo}/b", "1", "skill", _skill("b"), [("skill", "c", "./c:1")]
+    )
+    a = make_dependent(
+        f"{unique_repo}/a", "1", "skill", _skill("a"), [("skill", "b", "./b:1")]
+    )
     write_config(project_dir, skills={"a": a.fq})
     runner = grim_at(project_dir)
 
@@ -89,14 +100,21 @@ def test_transitive_chain_lock_why_remove(
     out = runner.json("remove", "skill", "a")
 
     assert out["status"] == "removed"
-    assert "a" not in (project_dir / "grimoire.toml").read_text(encoding="utf-8").split("[skills]")[-1]
+    assert (
+        "a"
+        not in (project_dir / "grimoire.toml")
+        .read_text(encoding="utf-8")
+        .split("[skills]")[-1]
+    )
     remaining = (project_dir / "grimoire.lock").read_text(encoding="utf-8")
-    assert not re.findall(r'(?m)^\[\[skill\]\]', remaining), (
+    assert not re.findall(r"(?m)^\[\[skill\]\]", remaining), (
         "b and c leave the lock with a, nothing else reaches them:\n" + remaining
     )
 
 
-WARNING = "grimoire.lock now records dependencies, which grim 0.15.1 and older cannot read"
+WARNING = (
+    "grimoire.lock now records dependencies, which grim 0.15.1 and older cannot read"
+)
 
 
 def test_first_dependency_rows_warn_once_on_stderr(
@@ -104,7 +122,13 @@ def test_first_dependency_rows_warn_once_on_stderr(
 ) -> None:
     """The lock that first gains `requires` rows warns; later writes stay silent."""
     make_artifact(f"{unique_repo}/base", "skill", _skill("base"), tag="1")
-    dep = make_dependent(f"{unique_repo}/dep", "1", "skill", _skill("dep"), [("skill", "base", "./base:1")])
+    dep = make_dependent(
+        f"{unique_repo}/dep",
+        "1",
+        "skill",
+        _skill("dep"),
+        [("skill", "base", "./base:1")],
+    )
     write_config(project_dir, skills={"dep": dep.fq})
     runner = grim_at(project_dir)
 

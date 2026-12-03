@@ -6,6 +6,7 @@ The ``[options].clients`` TOML array drives which client layouts receive
 the materialized artifacts when ``--client`` is absent.  The ``--client``
 flag overrides the config array for a single invocation.
 """
+
 from __future__ import annotations
 
 import json
@@ -66,7 +67,9 @@ def _publish_skill_and_rule(unique_repo: str):
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
     return sk, ru
@@ -153,7 +156,9 @@ def test_no_detected_clients_falls_back_to_the_generic_agents_client(
 
     # Only `agents` is recorded, and the pool directory it just wrote must
     # not change the *next* run's resolution.
-    outputs = {o["client"] for row in runner.json("status")["items"] for o in row["outputs"]}
+    outputs = {
+        o["client"] for row in runner.json("status")["items"] for o in row["outputs"]
+    }
     assert outputs == {"agents"}, f"only the generic client is recorded; got {outputs}"
     assert runner.json("context")["clients"] == ["agents"]
     second = runner.json("install")["items"]
@@ -180,13 +185,17 @@ def test_generic_fallback_install_prints_a_hint_naming_the_pool_and_the_knobs(
     runner.run("lock", check=False)
 
     result = runner.run("install", format="json")
-    assert ".agents/skills" in result.stderr, f"hint must name the pool: {result.stderr}"
+    assert ".agents/skills" in result.stderr, (
+        f"hint must name the pool: {result.stderr}"
+    )
     assert "--client" in result.stderr and "[options].clients" in result.stderr, (
         f"hint must name both knobs: {result.stderr}"
     )
 
     chosen = runner.run("install", "--client", "agents", format="json")
-    assert ".agents/skills" not in chosen.stderr, f"an explicit selection is not a fallback: {chosen.stderr}"
+    assert ".agents/skills" not in chosen.stderr, (
+        f"an explicit selection is not a fallback: {chosen.stderr}"
+    )
 
 
 def test_undetected_workspace_with_no_installable_kind_exits_78(
@@ -199,10 +208,14 @@ def test_undetected_workspace_with_no_installable_kind_exits_78(
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
-    (project_dir / "grimoire.toml").write_text(f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
 
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
@@ -253,11 +266,15 @@ def test_undetected_add_of_a_rule_exits_78_but_keeps_the_declaration(
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
     runner = grim_at(project_dir)
-    (project_dir / "grimoire.toml").write_text("[rules]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[rules]\n", encoding="utf-8", newline="\n"
+    )
 
     result = runner.run("add", ru.fq, check=False)
     assert result.returncode == 78, f"got {result.returncode}: {result.stderr}"
@@ -280,8 +297,12 @@ def test_undetected_dev_install_of_a_rule_exits_78(
     """The dev-install path builds a synthetic single-entry lock and runs the
     same seam, so it refuses identically — no network, no registry."""
     src = tmp_path / "rust-style.md"
-    src.write_text("---\npaths: ['**/*.rs']\n---\n# Rust Style\n", encoding="utf-8", newline="\n")
-    (project_dir / "grimoire.toml").write_text("[rules]\n", encoding="utf-8", newline="\n")
+    src.write_text(
+        "---\npaths: ['**/*.rs']\n---\n# Rust Style\n", encoding="utf-8", newline="\n"
+    )
+    (project_dir / "grimoire.toml").write_text(
+        "[rules]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     result = runner.run("install", str(src), "--kind", "rule", check=False)
@@ -298,15 +319,21 @@ def test_explicit_agents_client_with_only_a_rule_still_exits_zero(
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
-    (project_dir / "grimoire.toml").write_text(f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
 
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     result = runner.run("install", "--client", "agents", check=False)
-    assert result.returncode == 0, f"explicit selection is never refused: {result.stderr}"
+    assert result.returncode == 0, (
+        f"explicit selection is never refused: {result.stderr}"
+    )
 
 
 def test_config_clients_array_installs_to_all_declared_clients(
@@ -325,7 +352,9 @@ def test_config_clients_array_installs_to_all_declared_clients(
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
     _build_toml(project_dir, sk.fq, ru.fq, ["claude", "copilot"])
@@ -344,9 +373,7 @@ def test_config_clients_array_installs_to_all_declared_clients(
 
     # Copilot layout — skill verbatim, rule transformed.
     assert_path_exists(project_dir / ".github/skills/code-review/SKILL.md")
-    assert_path_exists(
-        project_dir / ".github/instructions/rust-style.instructions.md"
-    )
+    assert_path_exists(project_dir / ".github/instructions/rust-style.instructions.md")
 
 
 def test_config_clients_array_includes_codex_skill_and_skips_rule(
@@ -404,7 +431,9 @@ def test_reserved_namespace_key_dropped_for_own_client_warns_by_name(
         tag="stable",
     )
     (project_dir / "grimoire.toml").write_text(
-        f'[options]\nclients = ["codex"]\n\n[skills]\ncode-review = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["codex"]\n\n[skills]\ncode-review = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
@@ -430,10 +459,14 @@ def test_client_codex_rule_only_warns_and_writes_nothing(
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
-    (project_dir / "grimoire.toml").write_text(f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
 
@@ -458,7 +491,9 @@ def test_client_flag_overrides_config_clients(
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
     # Config declares claude+copilot; the test overrides to opencode only.
@@ -487,10 +522,14 @@ def test_mixed_client_selection_stderr_stays_quiet_for_supporting_clients(
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
-    (project_dir / "grimoire.toml").write_text(f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
 
@@ -567,10 +606,14 @@ def test_uninstall_of_a_zero_output_declined_record_is_clean(
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
-    (project_dir / "grimoire.toml").write_text(f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
 
@@ -615,10 +658,14 @@ def test_declined_rule_vendor_warns_skips_and_uninstalls_clean(
     ru = make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
-        {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"},
+        {
+            "rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
-    (project_dir / "grimoire.toml").write_text(f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
 
@@ -633,7 +680,9 @@ def test_declined_rule_vendor_warns_skips_and_uninstalls_clean(
 
     # Zero outputs: the status record carries no materialized output.
     status = runner.json("status")["items"]
-    assert status[0]["outputs"] == [], f"a declined rule must record zero outputs: {status}"
+    assert status[0]["outputs"] == [], (
+        f"a declined rule must record zero outputs: {status}"
+    )
 
     # Clean uninstall — no crash, no orphaned record.
     out = runner.json("uninstall", "rule", "rust-style")
@@ -655,10 +704,14 @@ def test_declined_agent_vendor_warns_skips_and_uninstalls_clean(
     ag = make_artifact(
         f"{unique_repo}/my-agent",
         "agent",
-        {"my-agent.md": "---\nname: my-agent\ndescription: d\nmodel: sonnet\n---\n# my-agent\nbody\n"},
+        {
+            "my-agent.md": "---\nname: my-agent\ndescription: d\nmodel: sonnet\n---\n# my-agent\nbody\n"
+        },
         tag="v1",
     )
-    (project_dir / "grimoire.toml").write_text(f'[agents]\nmy-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[agents]\nmy-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
 
@@ -672,7 +725,9 @@ def test_declined_agent_vendor_warns_skips_and_uninstalls_clean(
     assert client in result.stderr.lower()
 
     status = runner.json("status")["items"]
-    assert status[0]["outputs"] == [], f"a declined agent must record zero outputs: {status}"
+    assert status[0]["outputs"] == [], (
+        f"a declined agent must record zero outputs: {status}"
+    )
 
     out = runner.json("uninstall", "agent", "my-agent")
     assert out["status"] in ("uninstalled", "removed"), out
@@ -714,15 +769,22 @@ def _skill_only(unique_repo: str):
     ],
 )
 def test_skills_only_client_installs_to_its_own_layout(
-    grim_at, project_dir: Path, registry: str, unique_repo: str,
-    client: str, expected: str, forbidden: str,
+    grim_at,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    client: str,
+    expected: str,
+    forbidden: str,
 ) -> None:
     """Each wave-2 client writes exactly one layout and nothing else. The
     ``forbidden`` column is the mistake each one is most likely to make:
     rendering into the shared pool when it is not a pool client, using the
     client name as the directory, or resurrecting a deprecated dir."""
     sk = _skill_only(unique_repo)
-    (project_dir / "grimoire.toml").write_text(f'[skills]\ncode-review = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[skills]\ncode-review = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
 
@@ -741,7 +803,9 @@ def test_openclaw_project_scope_writes_nothing_and_warns(
     install must record zero outputs and touch nothing, rather than anchor a
     record at ``Workspace`` while the file lands outside the workspace."""
     sk = _skill_only(unique_repo)
-    (project_dir / "grimoire.toml").write_text(f'[skills]\ncode-review = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[skills]\ncode-review = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
 
@@ -765,7 +829,9 @@ def test_openclaw_global_scope_installs_to_its_own_root(
     from src.runner import GrimRunner
 
     sk = _skill_only(unique_repo)
-    (grim_home / "grimoire.toml").write_text(f'[skills]\ncode-review = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\ncode-review = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -786,7 +852,9 @@ def test_goose_global_skill_lands_in_the_shared_pool(
     from src.runner import GrimRunner
 
     sk = _skill_only(unique_repo)
-    (grim_home / "grimoire.toml").write_text(f'[skills]\ncode-review = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\ncode-review = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -808,10 +876,17 @@ _QODER_AGENT = "---\nname: my-agent\ndescription: d\nmodel: inherit\ntools: Read
 
 def _qoder_artifacts(unique_repo: str):
     sk = make_artifact(
-        f"{unique_repo}/code-review", "skill", {"code-review/SKILL.md": _QODER_SKILL}, tag="v1"
+        f"{unique_repo}/code-review",
+        "skill",
+        {"code-review/SKILL.md": _QODER_SKILL},
+        tag="v1",
     )
-    ru = make_artifact(f"{unique_repo}/rust-style", "rule", {"rust-style.md": _QODER_RULE}, tag="v1")
-    ag = make_artifact(f"{unique_repo}/my-agent", "agent", {"my-agent.md": _QODER_AGENT}, tag="v1")
+    ru = make_artifact(
+        f"{unique_repo}/rust-style", "rule", {"rust-style.md": _QODER_RULE}, tag="v1"
+    )
+    ag = make_artifact(
+        f"{unique_repo}/my-agent", "agent", {"my-agent.md": _QODER_AGENT}, tag="v1"
+    )
     return sk, ru, ag
 
 
@@ -820,7 +895,9 @@ def _release_qoder_mcp(runner, registry: str, unique_repo: str, src: Path) -> st
     descriptor.parent.mkdir(parents=True)
     descriptor.write_text(
         'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n'
-        "timeout = 7000\n", encoding="utf-8", newline="\n"
+        "timeout = 7000\n",
+        encoding="utf-8",
+        newline="\n",
     )
     ref = f"{registry}/{unique_repo}/mcp/q-mcp:1.0.0"
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
@@ -839,7 +916,9 @@ def test_qoder_project_install_round_trips_every_kind(
     mcp_ref = _release_qoder_mcp(runner, registry, unique_repo, tmp_path / "q_src")
     (project_dir / "grimoire.toml").write_text(
         f'[skills]\ncode-review = "{sk.fq}"\n[rules]\nrust-style = "{ru.fq}"\n'
-        f'[agents]\nmy-agent = "{ag.fq}"\n[mcp]\nq-mcp = "{mcp_ref}"\n', encoding="utf-8", newline="\n"
+        f'[agents]\nmy-agent = "{ag.fq}"\n[mcp]\nq-mcp = "{mcp_ref}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner.run("lock", check=False)
 
@@ -849,16 +928,27 @@ def test_qoder_project_install_round_trips_every_kind(
     assert all(r["status"] == "installed" for r in rows), rows
 
     q = project_dir / ".qoder"
-    assert (q / "skills/code-review/SKILL.md").read_text(encoding="utf-8") == _QODER_SKILL
-    assert (q / "rules/rust-style.md").read_text(encoding="utf-8") == _QODER_RULE, "paths: is native"
+    assert (q / "skills/code-review/SKILL.md").read_text(
+        encoding="utf-8"
+    ) == _QODER_SKILL
+    assert (q / "rules/rust-style.md").read_text(encoding="utf-8") == _QODER_RULE, (
+        "paths: is native"
+    )
     assert (q / "agents/my-agent.md").read_text(encoding="utf-8") == _QODER_AGENT
-    entry = json.loads((q / "settings.json").read_text(encoding="utf-8"))["mcpServers"]["q-mcp"]
+    entry = json.loads((q / "settings.json").read_text(encoding="utf-8"))["mcpServers"][
+        "q-mcp"
+    ]
     assert entry == {"command": "grim", "args": ["mcp"], "timeout": 7000}, entry
     assert_not_exists(project_dir / ".mcp.json")
 
     # Uninstalling the MCP server removes only grim's member, never the file.
     runner.json("uninstall", "mcp", "q-mcp")
-    assert json.loads((q / "settings.json").read_text(encoding="utf-8")).get("mcpServers", {}) == {}
+    assert (
+        json.loads((q / "settings.json").read_text(encoding="utf-8")).get(
+            "mcpServers", {}
+        )
+        == {}
+    )
 
 
 def test_qoder_mcp_with_env_ref_is_skipped_with_a_warning(
@@ -871,18 +961,27 @@ def test_qoder_mcp_with_env_ref_is_skipped_with_a_warning(
     descriptor.parent.mkdir(parents=True)
     descriptor.write_text(
         'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\n'
-        'env = { TOKEN = "${GITHUB_TOKEN}" }\n', encoding="utf-8", newline="\n"
+        'env = { TOKEN = "${GITHUB_TOKEN}" }\n',
+        encoding="utf-8",
+        newline="\n",
     )
     ref = f"{registry}/{unique_repo}/mcp/q-env:1.0.0"
     runner = grim_at(project_dir)
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
-    (project_dir / "grimoire.toml").write_text(f'[mcp]\nq-env = "{ref}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[mcp]\nq-env = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.run("lock", check=False)
 
     result = runner.run("install", "--client", "claude,qoder", format="json")
     assert "skipped for qoder" in result.stderr.lower(), result.stderr
     assert_not_exists(project_dir / ".qoder/settings.json")
-    assert "q-env" in json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert (
+        "q-env"
+        in json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))[
+            "mcpServers"
+        ]
+    )
 
 
 def test_qoder_global_install_honours_qoder_config_dir(
@@ -900,7 +999,9 @@ def test_qoder_global_install_honours_qoder_config_dir(
     mcp_ref = _release_qoder_mcp(runner, registry, unique_repo, tmp_path / "qg_src")
     (grim_home / "grimoire.toml").write_text(
         f'[skills]\ncode-review = "{sk.fq}"\n[rules]\nrust-style = "{ru.fq}"\n'
-        f'[agents]\nmy-agent = "{ag.fq}"\n[mcp]\nq-mcp = "{mcp_ref}"\n', encoding="utf-8", newline="\n"
+        f'[agents]\nmy-agent = "{ag.fq}"\n[mcp]\nq-mcp = "{mcp_ref}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner.json("lock", "--global")
 
@@ -910,7 +1011,12 @@ def test_qoder_global_install_honours_qoder_config_dir(
     assert_path_exists(qoder_dir / "skills/code-review/SKILL.md")
     assert_path_exists(qoder_dir / "rules/rust-style.md")
     assert_path_exists(qoder_dir / "agents/my-agent.md")
-    assert "q-mcp" in json.loads((qoder_dir / "settings.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert (
+        "q-mcp"
+        in json.loads((qoder_dir / "settings.json").read_text(encoding="utf-8"))[
+            "mcpServers"
+        ]
+    )
     assert_not_exists(qoder_dir / ".qoder")
     assert_not_exists(runner.home / ".qoder")
 
@@ -944,7 +1050,9 @@ def test_global_clients_join_the_detected_clients_on_install(
     assert result.returncode == 0, result.stderr
     assert_path_exists(project_dir / ".claude/skills/code-review/SKILL.md")
     assert_path_exists(project_dir / ".opencode/skills/code-review/SKILL.md")
-    assert _clients_lines(result.stderr) == ["clients: claude (global), opencode (detected)"], result.stderr
+    assert _clients_lines(result.stderr) == [
+        "clients: claude (global), opencode (detected)"
+    ], result.stderr
 
 
 def test_global_clients_alone_select_when_nothing_is_detected(
@@ -981,7 +1089,9 @@ def test_a_project_client_list_ignores_the_global_list(
     assert result.returncode == 0, result.stderr
     assert_not_exists(project_dir / ".claude")
     assert_path_exists(project_dir / ".opencode/skills/code-review/SKILL.md")
-    assert _clients_lines(result.stderr) == ["clients: opencode (project)"], result.stderr
+    assert _clients_lines(result.stderr) == ["clients: opencode (project)"], (
+        result.stderr
+    )
 
 
 def test_the_client_flag_ignores_the_global_list(
@@ -998,7 +1108,9 @@ def test_the_client_flag_ignores_the_global_list(
 
     assert result.returncode == 0, result.stderr
     assert_not_exists(project_dir / ".claude")
-    assert _clients_lines(result.stderr) == ["clients: opencode (--client)"], result.stderr
+    assert _clients_lines(result.stderr) == ["clients: opencode (--client)"], (
+        result.stderr
+    )
 
 
 def test_install_without_a_global_list_names_detection_and_the_fallback(
@@ -1014,7 +1126,9 @@ def test_install_without_a_global_list_names_detection_and_the_fallback(
 
     (project_dir / ".opencode").mkdir(parents=True, exist_ok=True)
     detected = runner.run("install", check=False)
-    assert _clients_lines(detected.stderr) == ["clients: opencode (detected)"], detected.stderr
+    assert _clients_lines(detected.stderr) == ["clients: opencode (detected)"], (
+        detected.stderr
+    )
 
 
 def test_the_clients_line_adds_nothing_to_install_stdout(
@@ -1031,7 +1145,11 @@ def test_the_clients_line_adds_nothing_to_install_stdout(
 
     result = runner.run("--progress", "json", "install", format="json")
 
-    assert set(json.loads(result.stdout)) == {"items", "settings_changes", "abandoned_entries"}, result.stdout
+    assert set(json.loads(result.stdout)) == {
+        "items",
+        "settings_changes",
+        "abandoned_entries",
+    }, result.stdout
     assert _clients_lines(result.stderr) == [], result.stderr
     for line in (ln for ln in result.stderr.splitlines() if ln.startswith("{")):
         json.loads(line)
@@ -1060,7 +1178,9 @@ def test_status_lists_a_global_clients_outputs_as_pending_before_install(
 
     plain = runner.run("status", check=False)
     assert plain.returncode == 0, plain.stderr
-    assert _clients_lines(plain.stderr) == ["clients: claude (global), opencode (detected)"], plain.stderr
+    assert _clients_lines(plain.stderr) == [
+        "clients: claude (global), opencode (detected)"
+    ], plain.stderr
     assert _clients_lines(runner.run("status", format="json").stderr) == []
 
     runner.run("install", check=False)
@@ -1101,13 +1221,21 @@ def test_a_malformed_global_config_is_warned_about_and_changes_no_exit(
     _build_toml(project_dir, sk.fq, ru.fq, clients=None)
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
-    (grim_home / "grimoire.toml").write_text(_MALFORMED_GLOBAL, encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        _MALFORMED_GLOBAL, encoding="utf-8", newline="\n"
+    )
 
     for command in ("install", "status"):
         result = runner.run(command, check=False)
         assert result.returncode == 0, (command, result.stderr)
-        assert str(grim_home / "grimoire.toml") in result.stderr, (command, result.stderr)
-        assert _clients_lines(result.stderr) == ["clients: opencode (detected)"], (command, result.stderr)
+        assert str(grim_home / "grimoire.toml") in result.stderr, (
+            command,
+            result.stderr,
+        )
+        assert _clients_lines(result.stderr) == ["clients: opencode (detected)"], (
+            command,
+            result.stderr,
+        )
 
 
 def test_an_unknown_global_client_is_warned_about_and_the_list_ignored(
@@ -1118,13 +1246,18 @@ def test_an_unknown_global_client_is_warned_about_and_the_list_ignored(
     _build_toml(project_dir, sk.fq, ru.fq, clients=None)
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
-    (grim_home / "grimoire.toml").write_text(_UNKNOWN_GLOBAL_CLIENT, encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        _UNKNOWN_GLOBAL_CLIENT, encoding="utf-8", newline="\n"
+    )
 
     for command in ("install", "status"):
         result = runner.run(command, check=False)
         assert result.returncode == 0, (command, result.stderr)
         assert "not-a-client" in result.stderr, (command, result.stderr)
-        assert _clients_lines(result.stderr) == ["clients: opencode (detected)"], (command, result.stderr)
+        assert _clients_lines(result.stderr) == ["clients: opencode (detected)"], (
+            command,
+            result.stderr,
+        )
     assert_not_exists(project_dir / ".claude")
 
 
@@ -1135,18 +1268,26 @@ def test_update_warns_once_about_a_malformed_global_config(
     for the pre-save conflict check and again for the install target. The
     warning names the broken file once, the list reads as empty, and the exit
     is the one a hook-free project always had."""
-    pkg = make_settings(f"{unique_repo}/team", "1", {"description": "team", "claude": {"model": "sonnet"}})
+    pkg = make_settings(
+        f"{unique_repo}/team",
+        "1",
+        {"description": "team", "claude": {"model": "sonnet"}},
+    )
     write_config(project_dir, settings={"team": pkg.fq})
     runner = grim_at(project_dir)
     runner.run("lock")
-    (grim_home / "grimoire.toml").write_text(_MALFORMED_GLOBAL, encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        _MALFORMED_GLOBAL, encoding="utf-8", newline="\n"
+    )
 
     result = runner.run("update", check=False)
 
     assert result.returncode == 0, result.stderr
     broken = str(grim_home / "grimoire.toml")
     assert result.stderr.count(broken) == 1, result.stderr
-    assert result.stderr.count("ignoring the global [options].clients") == 1, result.stderr
+    assert result.stderr.count("ignoring the global [options].clients") == 1, (
+        result.stderr
+    )
 
 
 def test_search_warns_once_about_a_malformed_global_config(
@@ -1156,14 +1297,20 @@ def test_search_warns_once_about_a_malformed_global_config(
     config is loaded once, so the broken file is named once."""
     write_config(project_dir)
     runner = grim_at(project_dir)
-    (grim_home / "grimoire.toml").write_text(_MALFORMED_GLOBAL, encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        _MALFORMED_GLOBAL, encoding="utf-8", newline="\n"
+    )
 
-    result = runner.run("search", "--registry", f"{registry}/{unique_repo}", check=False)
+    result = runner.run(
+        "search", "--registry", f"{registry}/{unique_repo}", check=False
+    )
 
     assert result.returncode == 0, result.stderr
     broken = str(grim_home / "grimoire.toml")
     assert result.stderr.count(broken) == 1, result.stderr
-    assert result.stderr.count("ignoring the global [options].clients") == 1, result.stderr
+    assert result.stderr.count("ignoring the global [options].clients") == 1, (
+        result.stderr
+    )
 
 
 def test_the_global_list_does_not_widen_status_when_the_project_names_its_clients(
@@ -1193,7 +1340,9 @@ def test_a_global_run_labels_its_own_client_list_global(
 
     sk = _skill_only(unique_repo)
     (grim_home / "grimoire.toml").write_text(
-        f'[options]\nclients = ["claude"]\n\n[skills]\ncode-review = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["claude"]\n\n[skills]\ncode-review = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")

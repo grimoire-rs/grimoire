@@ -12,6 +12,7 @@ Two shipped defects, both specific to the ``mcp`` kind:
 * ``uninstall`` spliced a managed MCP member out hash-blind, discarding a
   local customization — or, in the adoption case, an entry grim never wrote.
 """
+
 from __future__ import annotations
 
 import json
@@ -45,14 +46,19 @@ def _release_mcp(runner, project_dir: Path, registry: str, unique_repo: str) -> 
 def _detect_all_clients(project_dir: Path) -> None:
     (project_dir / ".opencode").mkdir(exist_ok=True)
     (project_dir / ".github").mkdir(exist_ok=True)
-    (project_dir / ".github" / "copilot-instructions.md").write_text("# ci\n", encoding="utf-8", newline="\n")
+    (project_dir / ".github" / "copilot-instructions.md").write_text(
+        "# ci\n", encoding="utf-8", newline="\n"
+    )
 
 
 def _lock_mcp_names(project_dir: Path) -> list[str]:
     lock = project_dir / "grimoire.lock"
     if not lock.is_file():
         return []
-    return [entry["name"] for entry in tomllib.loads(lock.read_text(encoding="utf-8")).get("mcp", [])]
+    return [
+        entry["name"]
+        for entry in tomllib.loads(lock.read_text(encoding="utf-8")).get("mcp", [])
+    ]
 
 
 def _registered_servers(project_dir: Path) -> dict[str, list[str]]:
@@ -60,13 +66,19 @@ def _registered_servers(project_dir: Path) -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
     claude = project_dir / ".mcp.json"
     if claude.is_file():
-        found["claude"] = list(json.loads(claude.read_text(encoding="utf-8")).get("mcpServers", {}))
+        found["claude"] = list(
+            json.loads(claude.read_text(encoding="utf-8")).get("mcpServers", {})
+        )
     opencode = project_dir / "opencode.json"
     if opencode.is_file():
-        found["opencode"] = list(json.loads(opencode.read_text(encoding="utf-8")).get("mcp", {}))
+        found["opencode"] = list(
+            json.loads(opencode.read_text(encoding="utf-8")).get("mcp", {})
+        )
     vscode = project_dir / ".vscode" / "mcp.json"
     if vscode.is_file():
-        found["copilot"] = list(json.loads(vscode.read_text(encoding="utf-8")).get("servers", {}))
+        found["copilot"] = list(
+            json.loads(vscode.read_text(encoding="utf-8")).get("servers", {})
+        )
     return found
 
 
@@ -86,18 +98,24 @@ def test_uninstalled_mcp_server_does_not_resurrect_on_install(
 
     runner.json("add", ref)
     runner.json("install")
-    assert _lock_mcp_names(project_dir) == ["grim-mcp"], "precondition: the server is locked"
-    assert all("grim-mcp" in names for names in _registered_servers(project_dir).values()), (
-        f"precondition: registered everywhere, got {_registered_servers(project_dir)}"
+    assert _lock_mcp_names(project_dir) == ["grim-mcp"], (
+        "precondition: the server is locked"
     )
+    assert all(
+        "grim-mcp" in names for names in _registered_servers(project_dir).values()
+    ), f"precondition: registered everywhere, got {_registered_servers(project_dir)}"
 
     runner.json("uninstall", "mcp", "grim-mcp")
-    assert _lock_mcp_names(project_dir) == [], "the uninstalled server must leave the lock"
+    assert _lock_mcp_names(project_dir) == [], (
+        "the uninstalled server must leave the lock"
+    )
 
     runner.json("install")
     assert _lock_mcp_names(project_dir) == [], "install must not re-add it to the lock"
     for client, names in _registered_servers(project_dir).items():
-        assert "grim-mcp" not in names, f"{client} config resurrected the uninstalled server: {names}"
+        assert "grim-mcp" not in names, (
+            f"{client} config resurrected the uninstalled server: {names}"
+        )
 
     status = runner.json("status")["items"]
     assert not any(row["name"] == "grim-mcp" for row in status), status
@@ -114,18 +132,26 @@ def test_removing_a_bundle_evicts_its_mcp_member_from_the_lock(
     runner = grim_at(project_dir)
     ref = _release_mcp(runner, project_dir, registry, unique_repo)
     _detect_all_clients(project_dir)
-    bundle = make_bundle(f"{unique_repo}/bundles/stack", [("mcp", "grim-mcp", ref)], tag="1.0.0")
+    bundle = make_bundle(
+        f"{unique_repo}/bundles/stack", [("mcp", "grim-mcp", ref)], tag="1.0.0"
+    )
 
     write_config(project_dir, bundles={"stack": bundle.fq})
     runner.json("lock")
     runner.json("install")
-    assert _lock_mcp_names(project_dir) == ["grim-mcp"], "precondition: the bundle locked its member"
+    assert _lock_mcp_names(project_dir) == ["grim-mcp"], (
+        "precondition: the bundle locked its member"
+    )
 
     runner.json("remove", "bundle", "stack")
-    assert _lock_mcp_names(project_dir) == [], "the bundle's mcp member must be evicted with the bundle"
+    assert _lock_mcp_names(project_dir) == [], (
+        "the bundle's mcp member must be evicted with the bundle"
+    )
 
     runner.json("install")
-    assert _lock_mcp_names(project_dir) == [], "install must not resurrect the evicted member"
+    assert _lock_mcp_names(project_dir) == [], (
+        "install must not resurrect the evicted member"
+    )
 
 
 def test_uninstall_refuses_a_locally_edited_mcp_entry_without_force(
@@ -141,12 +167,18 @@ def test_uninstall_refuses_a_locally_edited_mcp_entry_without_force(
     ref = _release_mcp(runner, project_dir, registry, unique_repo)
     # Claude only: a single config to edit keeps the drift unambiguous.
     write_config(project_dir)
-    (project_dir / ".mcp.json").write_text('{"mcpServers": {"user-server": {"command": "keep-me"}}}', encoding="utf-8", newline="\n")
+    (project_dir / ".mcp.json").write_text(
+        '{"mcpServers": {"user-server": {"command": "keep-me"}}}',
+        encoding="utf-8",
+        newline="\n",
+    )
 
     runner.json("add", ref)
     runner.json("install")
     cfg = project_dir / ".mcp.json"
-    assert "grim-mcp" in json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"], "precondition: registered"
+    assert "grim-mcp" in json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"], (
+        "precondition: registered"
+    )
 
     # The user customizes the managed entry in place.
     doc = json.loads(cfg.read_text(encoding="utf-8"))
@@ -158,7 +190,9 @@ def test_uninstall_refuses_a_locally_edited_mcp_entry_without_force(
     assert refused.returncode == 65, (
         f"a drifted managed entry must be refused as a data error, got {refused.returncode}: {refused.stderr}"
     )
-    assert cfg.read_text(encoding="utf-8") == edited, "the refused config must be byte-unchanged"
+    assert cfg.read_text(encoding="utf-8") == edited, (
+        "the refused config must be byte-unchanged"
+    )
     assert any(row["name"] == "grim-mcp" for row in runner.json("status")["items"]), (
         "the record must survive a refusal, or --force has nothing left to act on"
     )
@@ -167,7 +201,9 @@ def test_uninstall_refuses_a_locally_edited_mcp_entry_without_force(
     assert forced["status"] in ("uninstalled", "removed"), forced
     survivors = json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]
     assert "grim-mcp" not in survivors, "--force removes the edited entry"
-    assert survivors["user-server"]["command"] == "keep-me", "the foreign entry is untouched"
+    assert survivors["user-server"]["command"] == "keep-me", (
+        "the foreign entry is untouched"
+    )
 
 
 def test_uninstall_removes_an_unmodified_mcp_entry_without_force(
@@ -179,7 +215,11 @@ def test_uninstall_removes_an_unmodified_mcp_entry_without_force(
     ref = _release_mcp(runner, project_dir, registry, unique_repo)
     _detect_all_clients(project_dir)
     write_config(project_dir)
-    (project_dir / ".mcp.json").write_text('{"mcpServers": {"user-server": {"command": "keep-me"}}}', encoding="utf-8", newline="\n")
+    (project_dir / ".mcp.json").write_text(
+        '{"mcpServers": {"user-server": {"command": "keep-me"}}}',
+        encoding="utf-8",
+        newline="\n",
+    )
 
     runner.json("add", ref)
     runner.json("install")
@@ -189,11 +229,17 @@ def test_uninstall_removes_an_unmodified_mcp_entry_without_force(
     for client, names in _registered_servers(project_dir).items():
         assert "grim-mcp" not in names, f"{client} kept the managed entry: {names}"
     claude = json.loads((project_dir / ".mcp.json").read_text(encoding="utf-8"))
-    assert claude["mcpServers"]["user-server"]["command"] == "keep-me", "user entry preserved"
+    assert claude["mcpServers"]["user-server"]["command"] == "keep-me", (
+        "user entry preserved"
+    )
 
 
 def _tree_bytes(root: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    return {
+        str(p.relative_to(root)): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
 
 
 def test_uninstall_refuses_whole_run_on_a_drifted_dependency_entry(
@@ -217,7 +263,11 @@ def test_uninstall_refuses_whole_run_on_a_drifted_dependency_entry(
     doc["mcpServers"]["grim-mcp"]["args"] = ["mcp", "--allow-writes"]
     cfg.write_text(json.dumps(doc, indent=2), encoding="utf-8", newline="\n")
 
-    watched = [project_dir / "grimoire.toml", project_dir / "grimoire.lock", project_dir / ".grimoire" / "state.json"]
+    watched = [
+        project_dir / "grimoire.toml",
+        project_dir / "grimoire.lock",
+        project_dir / ".grimoire" / "state.json",
+    ]
     before = [p.read_bytes() for p in watched]
     skill_dir = project_dir / ".claude" / "skills" / "parent"
     skill_before = _tree_bytes(skill_dir)
@@ -230,4 +280,6 @@ def test_uninstall_refuses_whole_run_on_a_drifted_dependency_entry(
 
     runner.json("uninstall", "--force", "skill", "parent")
     assert not skill_dir.exists()
-    assert "grim-mcp" not in json.loads(cfg.read_text(encoding="utf-8")).get("mcpServers", {})
+    assert "grim-mcp" not in json.loads(cfg.read_text(encoding="utf-8")).get(
+        "mcpServers", {}
+    )

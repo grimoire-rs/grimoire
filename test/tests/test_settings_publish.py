@@ -8,6 +8,7 @@ as a single canonical-JSON layer with the kind riding on the
 ``com.grimoire.kind`` annotation. Consuming one is covered elsewhere. Fixtures a
 consumer must read are pushed by ``make_settings``, never by the grim under test.
 """
+
 from __future__ import annotations
 
 import json
@@ -56,7 +57,10 @@ decision = "allow"
 # side by side, keys sorted.
 LAYER = {
     "claude": {"model": "sonnet", "permissions": {"allow": ["Read"]}},
-    "codex": {"model": "gpt-5", "rules": [{"decision": "allow", "pattern": ["git", "status"]}]},
+    "codex": {
+        "model": "gpt-5",
+        "rules": [{"decision": "allow", "pattern": ["git", "status"]}],
+    },
     "description": "Team defaults for every harness.",
     "keywords": "team,defaults",
     "license": "Apache-2.0",
@@ -72,7 +76,9 @@ REQUIRES_LAYER_MEDIA_TYPE = "application/vnd.grimoire.bundle.v1+json"
 
 
 def _skill_tree(name: str) -> dict[str, str]:
-    return {f"{name}/SKILL.md": f"---\nname: {name}\ndescription: A skill.\n---\n# {name}\n"}
+    return {
+        f"{name}/SKILL.md": f"---\nname: {name}\ndescription: A skill.\n---\n# {name}\n"
+    }
 
 
 def _write(path: Path, body: str) -> Path:
@@ -81,7 +87,9 @@ def _write(path: Path, body: str) -> Path:
     return path
 
 
-def _source(project_dir: Path, body: str = DOCUMENT, name: str = "team-defaults") -> Path:
+def _source(
+    project_dir: Path, body: str = DOCUMENT, name: str = "team-defaults"
+) -> Path:
     return _write(project_dir / "settings" / f"{name}.toml", body)
 
 
@@ -127,7 +135,9 @@ def test_build_release_publish(
     manifest = fetch_manifest(repo_path, "1.0.0")
     assert manifest["config"]["mediaType"] == "application/vnd.oci.empty.v1+json"
     assert "artifactType" not in manifest
-    assert [layer["mediaType"] for layer in manifest["layers"]] == [SETTINGS_LAYER_MEDIA_TYPE]
+    assert [layer["mediaType"] for layer in manifest["layers"]] == [
+        SETTINGS_LAYER_MEDIA_TYPE
+    ]
     annotations = manifest["annotations"]
     assert annotations["com.grimoire.kind"] == "settings"
     assert annotations["org.opencontainers.image.title"] == "team-defaults"
@@ -141,7 +151,9 @@ def test_build_release_publish(
     assert built["layer_digest"] == digest
 
     again = runner.json("release", str(source), ref, "--kind", "settings")
-    assert again["manifest_digest"] == released["manifest_digest"], "a release is idempotent"
+    assert again["manifest_digest"] == released["manifest_digest"], (
+        "a release is idempotent"
+    )
 
     described = runner.json("describe", ref)
     assert described["kind"] == "settings"
@@ -152,9 +164,15 @@ def test_build_release_publish(
     assert json.loads(fetched["content"]) == LAYER
 
     # Positive control for the cap below: a pushed layer under it reads.
-    small = make_settings(f"{unique_repo}/settings/small", "1.0.0", {"description": "small"})
-    assert json.loads(runner.json("fetch", small.fq)["content"]) == {"description": "small"}
-    large = make_settings(f"{unique_repo}/settings/large", "1.0.0", {"description": "x" * 70_000})
+    small = make_settings(
+        f"{unique_repo}/settings/small", "1.0.0", {"description": "small"}
+    )
+    assert json.loads(runner.json("fetch", small.fq)["content"]) == {
+        "description": "small"
+    }
+    large = make_settings(
+        f"{unique_repo}/settings/large", "1.0.0", {"description": "x" * 70_000}
+    )
     capped = runner.run("fetch", large.fq, check=False)
     assert capped.returncode != 0, capped.stdout
     assert str(70_000) in capped.stderr or "65536" in capped.stderr, capped.stderr
@@ -168,7 +186,10 @@ def test_publish_orders_settings_after_hooks_and_before_bundles(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
     prefix = f"{unique_repo}/p"
-    _write(project_dir / "skills/s/SKILL.md", "---\nname: s\ndescription: A skill.\n---\n# s\n")
+    _write(
+        project_dir / "skills/s/SKILL.md",
+        "---\nname: s\ndescription: A skill.\n---\n# s\n",
+    )
     _write(
         project_dir / "mcp/m.toml",
         'description = "d"\n[server]\ntransport = "stdio"\ncommand = "grim"\n',
@@ -180,7 +201,9 @@ def test_publish_orders_settings_after_hooks_and_before_bundles(
         'argv = ["sh", "g.sh"]\ntimeout = 5\npayload = "stdin"\n',
     )
     _write(project_dir / "hooks/h/g.sh", "exit 0\n")
-    _write(project_dir / "bundles/b.toml", f'[skills]\ns = "{registry}/{prefix}/s:0.1.0"\n')
+    _write(
+        project_dir / "bundles/b.toml", f'[skills]\ns = "{registry}/{prefix}/s:0.1.0"\n'
+    )
     _source(project_dir)
     manifest = _write(
         project_dir / "publish.toml",
@@ -192,13 +215,21 @@ def test_publish_orders_settings_after_hooks_and_before_bundles(
 
     rows = grim_at(project_dir).json("publish", "--manifest", str(manifest))["items"]
 
-    assert [row["kind"] for row in rows] == ["skill", "mcp", "hook", "settings", "bundle"]
+    assert [row["kind"] for row in rows] == [
+        "skill",
+        "mcp",
+        "hook",
+        "settings",
+        "bundle",
+    ]
     assert all(row["status"] == "pushed" for row in rows), rows
     assert rows[3]["compression"] is None, "a JSON layer is never compressed"
     pushed = fetch_manifest(f"{prefix}/team-defaults", "0.1.0")
     assert pushed["annotations"]["com.grimoire.kind"] == "settings"
     assert pushed["annotations"]["org.opencontainers.image.vendor"] == "entry-vendor"
-    assert [layer["mediaType"] for layer in pushed["layers"]] == [SETTINGS_LAYER_MEDIA_TYPE]
+    assert [layer["mediaType"] for layer in pushed["layers"]] == [
+        SETTINGS_LAYER_MEDIA_TYPE
+    ]
 
 
 @pytest.mark.parametrize(
@@ -256,7 +287,9 @@ def test_invalid_document_exits_65(
 
     repo_path = f"{unique_repo}/settings/team-defaults"
     ref = f"{registry}/{repo_path}:1.0.0"
-    released = runner.run("release", str(source), ref, "--kind", "settings", check=False)
+    released = runner.run(
+        "release", str(source), ref, "--kind", "settings", check=False
+    )
     assert released.returncode == 65, released.stderr
     assert pointer in released.stderr
     assert MARKER not in released.stderr
@@ -264,10 +297,14 @@ def test_invalid_document_exits_65(
 
     # Positive control: the same path and repository take a valid document.
     _source(project_dir)
-    assert runner.json("release", str(source), ref, "--kind", "settings")["pushed"] is True
+    assert (
+        runner.json("release", str(source), ref, "--kind", "settings")["pushed"] is True
+    )
 
 
-def test_an_unknown_setting_carries_the_unknown_key_hint(grim_at, project_dir: Path) -> None:
+def test_an_unknown_setting_carries_the_unknown_key_hint(
+    grim_at, project_dir: Path
+) -> None:
     runner = grim_at(project_dir)
     source = _source(project_dir, 'description = "d"\n[claude]\nfutureKey = 1\n')
 
@@ -276,7 +313,11 @@ def test_an_unknown_setting_carries_the_unknown_key_hint(grim_at, project_dir: P
     assert "claude has no setting at /futureKey" in plain.stderr
     assert "upgrade grim" in plain.stderr
 
-    error = json.loads(runner.run("build", str(source), "--kind", "settings", format="json", check=False).stdout)
+    error = json.loads(
+        runner.run(
+            "build", str(source), "--kind", "settings", format="json", check=False
+        ).stdout
+    )
     assert "upgrade grim" in error["error"]["hint"], error
 
 
@@ -290,19 +331,28 @@ def test_a_bare_dotted_key_is_told_to_quote_it(grim_at, project_dir: Path) -> No
 
     # Positive control: the quoted key is the one Kiro reads.
     _source(project_dir, 'description = "d"\n[kiro]\n"chat.defaultModel" = "m"\n')
-    assert runner.json("build", str(bare), "--kind", "settings")["name"] == "team-defaults"
+    assert (
+        runner.json("build", str(bare), "--kind", "settings")["name"] == "team-defaults"
+    )
 
 
 def test_build_refuses_a_name_add_would_refuse(grim_at, project_dir: Path) -> None:
     runner = grim_at(project_dir)
     refused = runner.run(
-        "build", str(_source(project_dir, name="Team_Defaults")), "--kind", "settings", check=False
+        "build",
+        str(_source(project_dir, name="Team_Defaults")),
+        "--kind",
+        "settings",
+        check=False,
     )
     assert refused.returncode == 65, refused.stderr
     assert "Team_Defaults" in refused.stderr
 
     good = _source(project_dir, name="team.defaults-2")
-    assert runner.json("build", str(good), "--kind", "settings")["name"] == "team.defaults-2"
+    assert (
+        runner.json("build", str(good), "--kind", "settings")["name"]
+        == "team.defaults-2"
+    )
 
 
 def test_schema_is_additive(grim_at, project_dir: Path) -> None:
@@ -337,9 +387,13 @@ def test_schema_is_additive(grim_at, project_dir: Path) -> None:
     assert publish["properties"]["settings"]["type"] == "object"
 
     # The shipped kinds keep their bytes.
-    hook = (SOURCE_ROOT / "src/command/testdata/hook.schema.json").read_text(encoding="utf-8")
+    hook = (SOURCE_ROOT / "src/command/testdata/hook.schema.json").read_text(
+        encoding="utf-8"
+    )
     assert runner.plain("schema", "--kind", "hook").stdout == hook
-    lock = (SOURCE_ROOT / "src/lock/testdata/lock.schema.json").read_text(encoding="utf-8")
+    lock = (SOURCE_ROOT / "src/lock/testdata/lock.schema.json").read_text(
+        encoding="utf-8"
+    )
     assert runner.plain("schema", "--kind", "lock").stdout == lock
 
 
@@ -347,7 +401,9 @@ def test_bundle_member_and_requires_edge(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
     team = make_settings(f"{unique_repo}/settings/team", "1.0.0", TEAM)
-    skill = make_artifact(f"{unique_repo}/lint", "skill", _skill_tree("lint"), tag="1.0.0")
+    skill = make_artifact(
+        f"{unique_repo}/lint", "skill", _skill_tree("lint"), tag="1.0.0"
+    )
     hook = make_hook(f"{unique_repo}/guard", "guard", tag="1.0.0")
     runner = grim_at(project_dir)
 
@@ -361,10 +417,20 @@ def test_bundle_member_and_requires_edge(
     assert runner.json("build", str(bundle_source))["kind"] == "bundle"
     bundle_path = f"{unique_repo}/bundles/starter"
     runner.json("release", str(bundle_source), f"{registry}/{bundle_path}:1.0.0")
-    members = fetch_blob(bundle_path, fetch_manifest(bundle_path, "1.0.0")["layers"][0]["digest"])
-    assert [m["kind"] for m in json.loads(members)["members"]] == ["skill", "hook", "settings"]
+    members = fetch_blob(
+        bundle_path, fetch_manifest(bundle_path, "1.0.0")["layers"][0]["digest"]
+    )
+    assert [m["kind"] for m in json.loads(members)["members"]] == [
+        "skill",
+        "hook",
+        "settings",
+    ]
     assert members == members_layer(
-        [("skill", "lint", skill.fq), ("hook", "guard", hook.fq), ("settings", "team", team.fq)]
+        [
+            ("skill", "lint", skill.fq),
+            ("hook", "guard", hook.fq),
+            ("settings", "team", team.fq),
+        ]
     )
 
     # A member of a hand-pushed bundle reaches the lock under the bundle.
@@ -382,7 +448,10 @@ def test_bundle_member_and_requires_edge(
 
     # Out of a settings package: it pulls in what it requires.
     with_lint = make_settings(
-        f"{unique_repo}/settings/with-lint", "1.0.0", TEAM, requires=[("skill", "lint", skill.fq)]
+        f"{unique_repo}/settings/with-lint",
+        "1.0.0",
+        TEAM,
+        requires=[("skill", "lint", skill.fq)],
     )
     root, consumer = _consumer(grim_at, project_dir, "out-of-settings")
     assert _pulled_in(consumer, with_lint.fq) == [("skill", "lint")]
@@ -409,7 +478,9 @@ def test_bundle_member_and_requires_edge(
         name="with-requires",
     )
     repo_path = f"{unique_repo}/settings/with-requires"
-    runner.json("release", str(source), f"{registry}/{repo_path}:1.0.0", "--kind", "settings")
+    runner.json(
+        "release", str(source), f"{registry}/{repo_path}:1.0.0", "--kind", "settings"
+    )
     layers = fetch_manifest(repo_path, "1.0.0")["layers"]
     assert [layer["mediaType"] for layer in layers] == [
         SETTINGS_LAYER_MEDIA_TYPE,
@@ -421,20 +492,35 @@ def test_bundle_member_and_requires_edge(
     )
 
 
-def test_export_declines(grim_at, tmp_path: Path, registry: str, unique_repo: str) -> None:
+def test_export_declines(
+    grim_at, tmp_path: Path, registry: str, unique_repo: str
+) -> None:
     team = make_settings(f"{unique_repo}/team", "1.0.0", TEAM)
-    skill = make_artifact(f"{unique_repo}/lint", "skill", _skill_tree("lint"), tag="1.0.0")
+    skill = make_artifact(
+        f"{unique_repo}/lint", "skill", _skill_tree("lint"), tag="1.0.0"
+    )
     warning = "settings 'team' omitted from plugin 'starter'"
 
     def export(root: Path, skills: dict[str, str]):
         root.mkdir()
         config = write_config(root, skills=skills, settings={"team": team.fq})
-        config.write_text(config.read_text(encoding="utf-8") + '\n[plugin]\nname = "starter"\n', encoding="utf-8", newline="\n")
+        config.write_text(
+            config.read_text(encoding="utf-8") + '\n[plugin]\nname = "starter"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
         runner = grim_at(root)
         runner.run("lock")
         clients = ("--client", "claude", "--client", "codex")
         return runner.run(
-            "export", "plugin", "--project", *clients, "-o", "dist", format="json", check=False
+            "export",
+            "plugin",
+            "--project",
+            *clients,
+            "-o",
+            "dist",
+            format="json",
+            check=False,
         )
 
     # Next to a skill: omitted per client, warned once, and the skill still ships.
@@ -449,8 +535,12 @@ def test_export_declines(grim_at, tmp_path: Path, registry: str, unique_repo: st
         assert item["omitted"] == [omitted], item
         tree = project / "dist" / f"starter.{item['client']}"
         assert (tree / "skills" / "lint" / "SKILL.md").is_file()
-        assert f"Omitted for {item['client']}: settings team." in (tree / "README.md").read_text(encoding="utf-8")
-        assert not (tree / "settings.json").exists(), "nothing of the document is staged"
+        assert f"Omitted for {item['client']}: settings team." in (
+            tree / "README.md"
+        ).read_text(encoding="utf-8")
+        assert not (tree / "settings.json").exists(), (
+            "nothing of the document is staged"
+        )
 
     # Alone it leaves the plugin empty: refused, and the run above shows where a
     # tree would have landed.
@@ -485,7 +575,10 @@ def test_search_and_describe_show_the_kind(
     # The positive control for the filter: its name holds the keyword, so only a
     # kind filter keeps it out.
     make_artifact(
-        f"{unique_repo}/settings-helper", "skill", _skill_tree("settings-helper"), tag="1.0.0"
+        f"{unique_repo}/settings-helper",
+        "skill",
+        _skill_tree("settings-helper"),
+        tag="1.0.0",
     )
     root, runner = _consumer(grim_at, project_dir, "consumer")
     scoped = ("--registry", f"{REGISTRY_HOST}/{unique_repo}")
@@ -497,13 +590,19 @@ def test_search_and_describe_show_the_kind(
     }
 
     for keyword in ("settings", "setting", "SETTINGS"):
-        rows = runner.json("--offline", "search", f"{unique_repo} {keyword}", *scoped)["items"]
-        assert [row["repo"].rsplit("/", 1)[-1] for row in rows] == ["team-defaults"], keyword
+        rows = runner.json("--offline", "search", f"{unique_repo} {keyword}", *scoped)[
+            "items"
+        ]
+        assert [row["repo"].rsplit("/", 1)[-1] for row in rows] == ["team-defaults"], (
+            keyword
+        )
 
     assert runner.json("describe", team.fq)["kind"] == "settings"
 
     # Added with no `--kind`, the manifest says what it is.
     report = json.loads(runner.run("--format", "json", "add", team.fq).stdout)
     assert report["kind"] == "settings"
-    assert tomllib.loads((root / "grimoire.toml").read_text(encoding="utf-8"))["settings"]["team-defaults"]
+    assert tomllib.loads((root / "grimoire.toml").read_text(encoding="utf-8"))[
+        "settings"
+    ]["team-defaults"]
     assert team.digest in _lock(root)["settings"][0]["pinned"]

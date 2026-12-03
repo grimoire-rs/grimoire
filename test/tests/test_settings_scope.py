@@ -24,7 +24,13 @@ from subprocess import CompletedProcess
 
 import pytest
 
-from src.helpers import make_artifact, make_hook, make_settings, settings_sandbox, write_config
+from src.helpers import (
+    make_artifact,
+    make_hook,
+    make_settings,
+    settings_sandbox,
+    write_config,
+)
 from src.registry import PublishedArtifact
 from src.runner import GrimRunner
 
@@ -40,22 +46,35 @@ GARBAGE = "not json at all"
 CLAUDE_ONLY = {"clients": json.dumps(["claude"])}
 
 unix_git = pytest.mark.skipif(
-    shutil.which("git") is None or os.name == "nt", reason="needs git and POSIX symlinks"
+    shutil.which("git") is None or os.name == "nt",
+    reason="needs git and POSIX symlinks",
 )
 # What the far end of a link holds: a value grim wrote, a value it did not, or
 # a file it cannot parse. None of them may fail the run or come back written.
-far_ends = pytest.mark.parametrize("held", [MATCHING, HELD, GARBAGE], ids=["matching", "differing", "unparseable"])
+far_ends = pytest.mark.parametrize(
+    "held", [MATCHING, HELD, GARBAGE], ids=["matching", "differing", "unparseable"]
+)
 
 
 def _package(repo: str, name: str, tables: dict, tag: str = "1") -> PublishedArtifact:
-    return make_settings(f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables})
+    return make_settings(
+        f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables}
+    )
 
 
 def _workspace(
-    grim_at, workspace: Path, sandbox: Path, packages: dict[str, PublishedArtifact], **config: dict
+    grim_at,
+    workspace: Path,
+    sandbox: Path,
+    packages: dict[str, PublishedArtifact],
+    **config: dict,
 ) -> GrimRunner:
     """A workspace locked with the flag off, whose flag then went on."""
-    write_config(workspace, settings={name: package.fq for name, package in packages.items()}, **config)
+    write_config(
+        workspace,
+        settings={name: package.fq for name, package in packages.items()},
+        **config,
+    )
     runner = grim_at(workspace)
     runner.env.update(settings_sandbox(sandbox, runner.home)[0])
     runner.run("lock")
@@ -64,11 +83,18 @@ def _workspace(
 
 
 def _global(
-    grim: GrimRunner, home: Path, sandbox: Path, team: PublishedArtifact, clients: list[str]
+    grim: GrimRunner,
+    home: Path,
+    sandbox: Path,
+    team: PublishedArtifact,
+    clients: list[str],
 ) -> dict[str, Path]:
     """A global scope naming `clients` and locking `team`, with nothing installed yet."""
     write_config(
-        home, settings={"team": team.fq}, options={"clients": json.dumps(clients)}, experimental_settings=True
+        home,
+        settings={"team": team.fq},
+        options={"clients": json.dumps(clients)},
+        experimental_settings=True,
     )
     env, roots = settings_sandbox(sandbox, grim.home)
     grim.env.update(env)
@@ -78,7 +104,9 @@ def _global(
 
 def _changes(result: CompletedProcess[str]) -> list[tuple[str, str, str | None, str]]:
     rows = json.loads(result.stdout)["settings_changes"]
-    return sorted((row["package"], row["key"], row["element"], row["action"]) for row in rows)
+    return sorted(
+        (row["package"], row["key"], row["element"], row["action"]) for row in rows
+    )
 
 
 def _file(path: Path) -> dict:
@@ -96,7 +124,9 @@ def _row(report: dict, name: str) -> dict:
 
 
 def _abandoned(rows: list[dict]) -> list[tuple[Path, str, str | None]]:
-    return sorted((Path(row["path"]).resolve(), row["pointer"], row["element"]) for row in rows)
+    return sorted(
+        (Path(row["path"]).resolve(), row["pointer"], row["element"]) for row in rows
+    )
 
 
 def _settings_records(runner: GrimRunner) -> list[dict]:
@@ -104,7 +134,11 @@ def _settings_records(runner: GrimRunner) -> list[dict]:
     project = sorted((Path(runner.grim_home) / "settings").glob("*.json"))
     state = Path(runner.grim_home) / "state" / "global.json"
     stores = project or ([state] if state.exists() else [])
-    records = [record for path in stores for record in json.loads(path.read_text(encoding="utf-8"))["records"]]
+    records = [
+        record
+        for path in stores
+        for record in json.loads(path.read_text(encoding="utf-8"))["records"]
+    ]
     return [record for record in records if record["kind"] == "settings"]
 
 
@@ -125,11 +159,22 @@ def git(tmp_path: Path):
     """Git isolated from the developer's own configuration."""
     home = tmp_path / "git-home"
     home.mkdir()
-    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
 
     def run(cwd: Path, *args: str, check: bool = True) -> CompletedProcess[str]:
         return subprocess.run(
-            ["git", *args], cwd=cwd, env=env, check=check, capture_output=True, text=True, encoding="utf-8"
+            ["git", *args],
+            cwd=cwd,
+            env=env,
+            check=check,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         )
 
     return run
@@ -141,7 +186,18 @@ def checkouts(tmp_path: Path, git) -> tuple[Path, Path]:
     primary = tmp_path / "primary"
     primary.mkdir()
     git(primary, "init", "-q", "-b", "main")
-    git(primary, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "seed")
+    git(
+        primary,
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "seed",
+    )
     linked = tmp_path / "linked"
     git(primary, "worktree", "add", "-q", str(linked), "-b", "topic")
     (primary / ".claude").mkdir()
@@ -166,8 +222,14 @@ def _common_exclude(primary: Path) -> Path:
 # ── Where a project writes ───────────────────────────────────────────────
 
 
-def test_project_add_writes_the_local_file(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt-5"}})
+def test_project_add_writes_the_local_file(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    team = _package(
+        unique_repo,
+        "team",
+        {"claude": {"model": "sonnet"}, "codex": {"model": "gpt-5"}},
+    )
     # A support directory is what makes grim write the tracked file at all.
     files = {"style.md": "# Style\n", "style/notes.md": "# Notes\n"}
     rule = make_artifact(f"{unique_repo}/style", "rule", files, tag="1")
@@ -185,29 +247,43 @@ def test_project_add_writes_the_local_file(grim_at, project_dir: Path, tmp_path:
     result = runner.run("add", team.fq, format="json")
 
     assert _file(project_dir / LOCAL) == {"model": "sonnet"}
-    assert _file(project_dir / TRACKED) == {"claudeMdExcludes": ["**/.claude/rules/style/**"]}
+    assert _file(project_dir / TRACKED) == {
+        "claudeMdExcludes": ["**/.claude/rules/style/**"]
+    }
     assert "codex applies at global scope only" in result.stderr
     assert _changes(result) == [("team", "/model", None, "added")]
     assert f"added claude {LOCAL} /model (team)" in result.stderr
 
 
-def test_project_default_mode_declines(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_project_default_mode_declines(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     tables = {"claude": {"model": "sonnet", "permissions": {"defaultMode": "auto"}}}
     team = _package(unique_repo, "team", tables)
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY)
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY
+    )
     target = project_dir / LOCAL
 
     result = runner.run("install", TRUST)
 
     assert result.returncode == 0, result.stderr
-    assert "/permissions/defaultMode does not take this value in a project" in result.stderr
+    assert (
+        "/permissions/defaultMode does not take this value in a project"
+        in result.stderr
+    )
     assert _file(target) == {"model": "sonnet"}
     assert _pieces(runner) == [("team", "claude", "/model")]
 
     # Positive control: a value a project takes lands at that same key.
     tables = {"claude": {"model": "sonnet", "permissions": {"defaultMode": "plan"}}}
     better = _package(unique_repo, "team", tables, tag="2")
-    write_config(project_dir, settings={"team": better.fq}, options=CLAUDE_ONLY, experimental_settings=True)
+    write_config(
+        project_dir,
+        settings={"team": better.fq},
+        options=CLAUDE_ONLY,
+        experimental_settings=True,
+    )
     runner.run("update", TRUST)
     assert _file(target) == {"model": "sonnet", "permissions": {"defaultMode": "plan"}}
 
@@ -218,7 +294,9 @@ def test_project_default_mode_takes_dont_ask_and_manual(
 ) -> None:
     tables = {"claude": {"permissions": {"defaultMode": mode}}}
     team = _package(unique_repo, "team", tables)
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY)
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY
+    )
 
     result = runner.run("install", TRUST)
 
@@ -230,7 +308,11 @@ def test_project_default_mode_takes_dont_ask_and_manual(
 def test_add_then_uninstall_leaves_no_empty_containers(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    team = _package(unique_repo, "team", {"claude": {"permissions": {"deny": [DENY]}, "sandbox": {"enabled": True}}})
+    team = _package(
+        unique_repo,
+        "team",
+        {"claude": {"permissions": {"deny": [DENY]}, "sandbox": {"enabled": True}}},
+    )
     target = project_dir / LOCAL
     _put(target, {"theme": "dark"})
     write_config(project_dir, options=CLAUDE_ONLY, experimental_settings=True)
@@ -239,7 +321,11 @@ def test_add_then_uninstall_leaves_no_empty_containers(
 
     runner.run("add", team.fq)
 
-    assert _file(target) == {"theme": "dark", "permissions": {"deny": [DENY]}, "sandbox": {"enabled": True}}
+    assert _file(target) == {
+        "theme": "dark",
+        "permissions": {"deny": [DENY]},
+        "sandbox": {"enabled": True},
+    }
 
     runner.run("uninstall", "settings", "team")
 
@@ -249,8 +335,14 @@ def test_add_then_uninstall_leaves_no_empty_containers(
 # ── Declines ─────────────────────────────────────────────────────────────
 
 
-def test_cursor_absent_file_declines(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
-    team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}, "cursor": {"approvalMode": "allowlist"}})
+def test_cursor_absent_file_declines(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    team = _package(
+        unique_repo,
+        "team",
+        {"claude": {"model": "sonnet"}, "cursor": {"approvalMode": "allowlist"}},
+    )
     roots = _global(grim, grim_home, tmp_path / "s", team, ["claude", "cursor"])
     xdg = Path(grim.env["XDG_CONFIG_HOME"]) / "cursor" / "cli-config.json"
     # Only Linux falls back to the XDG file; elsewhere the decline names `~/.cursor`'s.
@@ -260,8 +352,9 @@ def test_cursor_absent_file_declines(grim, grim_home: Path, tmp_path: Path, uniq
 
     assert result.returncode == 0, result.stderr
     assert "client-config-absent" in result.stderr
-    assert "(client-config-absent); start cursor once so it creates that file, then run grim --global install" in (
-        result.stderr
+    assert (
+        "(client-config-absent); start cursor once so it creates that file, then run grim --global install"
+        in (result.stderr)
     )
     assert str(named) in result.stderr
     assert not xdg.exists()
@@ -270,9 +363,18 @@ def test_cursor_absent_file_declines(grim, grim_home: Path, tmp_path: Path, uniq
     assert _pieces(grim) == [("team", "claude", "/model")]
 
 
-def test_cursor_required_pointers_stay(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_cursor_required_pointers_stay(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(
-        unique_repo, "team", {"cursor": {"permissions": {"allow": ["Shell(ls)"]}, "editor": {"vimMode": True}}}
+        unique_repo,
+        "team",
+        {
+            "cursor": {
+                "permissions": {"allow": ["Shell(ls)"]},
+                "editor": {"vimMode": True},
+            }
+        },
     )
     roots = _global(grim, grim_home, tmp_path / "s", team, ["cursor"])
     target = roots["cursor"] / "cli-config.json"
@@ -281,19 +383,35 @@ def test_cursor_required_pointers_stay(grim, grim_home: Path, tmp_path: Path, un
     grim.run("--global", "install")
 
     written = {"allow": ["Shell(ls)"], "deny": []}
-    assert _file(target) == {"version": 1, "permissions": written, "editor": {"vimMode": True}}
+    assert _file(target) == {
+        "version": 1,
+        "permissions": written,
+        "editor": {"vimMode": True},
+    }
 
     report = grim.json("--global", "uninstall", "settings", "team")
 
-    assert _file(target) == {"version": 1, "permissions": {"allow": [], "deny": []}, "editor": {"vimMode": True}}
-    assert _abandoned(report["abandoned_entries"]) == [(target.resolve(), "/editor/vimMode", None)]
+    assert _file(target) == {
+        "version": 1,
+        "permissions": {"allow": [], "deny": []},
+        "editor": {"vimMode": True},
+    }
+    assert _abandoned(report["abandoned_entries"]) == [
+        (target.resolve(), "/editor/vimMode", None)
+    ]
 
 
-def test_zero_applicable_exits_0(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_zero_applicable_exits_0(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = _package(unique_repo, "team", {"codex": {"model": "gpt-5"}})
     other = _package(unique_repo, "other", {"claude": {"model": "sonnet"}})
     runner = _workspace(
-        grim_at, project_dir, tmp_path / "s", {"team": team, "other": other}, options=CLAUDE_ONLY
+        grim_at,
+        project_dir,
+        tmp_path / "s",
+        {"team": team, "other": other},
+        options=CLAUDE_ONLY,
     )
 
     result = runner.run("install", TRUST, format="json")
@@ -306,7 +424,9 @@ def test_zero_applicable_exits_0(grim_at, project_dir: Path, tmp_path: Path, uni
     # Codex takes settings at global scope only, so selecting it here would not help.
     assert "declares values for codex" in result.stderr
     assert "grim --global install" in result.stderr
-    [record] = [record for record in _settings_records(runner) if record["name"] == "team"]
+    [record] = [
+        record for record in _settings_records(runner) if record["name"] == "team"
+    ]
     assert record["outputs"] == []
     # Positive control: the package beside it applies, in the same run.
     assert _row(report, "other")["status"] == "installed"
@@ -318,8 +438,12 @@ def test_zero_applicable_exits_0(grim_at, project_dir: Path, tmp_path: Path, uni
     assert "no-applicable-settings" in again.stderr
 
 
-def test_zero_applicable_names_the_declared_harness(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
-    warp = {"agents": {"warp_agent": {"other": {"thinking_display_mode": "always_show"}}}}
+def test_zero_applicable_names_the_declared_harness(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    warp = {
+        "agents": {"warp_agent": {"other": {"thinking_display_mode": "always_show"}}}
+    }
     team = _package(unique_repo, "team", {"warp": warp})
     _global(grim, grim_home, tmp_path / "s", team, ["claude"])
 
@@ -361,7 +485,9 @@ def test_linked_worktree_writes_its_own_file(
 ) -> None:
     primary, linked = checkouts
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
-    runner = _workspace(grim_at, linked, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY)
+    runner = _workspace(
+        grim_at, linked, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY
+    )
 
     runner.run("install", TRUST)
 
@@ -374,7 +500,9 @@ def test_linked_worktree_writes_its_own_file(
     assert _rule_source(git, linked) == _common_exclude(primary)
 
     # Positive control: the checkout that owns the file does drop it.
-    owner = _workspace(grim_at, primary, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY)
+    owner = _workspace(
+        grim_at, primary, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY
+    )
     owner.run("install", TRUST)
     assert _file(primary / LOCAL) == {"model": "sonnet"}
     owner.run("uninstall", "settings", "team")
@@ -385,7 +513,12 @@ def _both_kinds(grim_at, checkout: Path, sandbox: Path, unique_repo: str) -> Gri
     """A checkout where a hook and a settings package each use the local file."""
     hook = make_hook(f"{unique_repo}/guard", "guard")
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
-    write_config(checkout, hooks={"guard": hook.fq}, settings={"team": team.fq}, options=CLAUDE_ONLY)
+    write_config(
+        checkout,
+        hooks={"guard": hook.fq},
+        settings={"team": team.fq},
+        options=CLAUDE_ONLY,
+    )
     runner = grim_at(checkout)
     runner.env.update(settings_sandbox(sandbox, runner.home)[0])
     runner.run("config", "set", "options.experimental.hooks", "true")
@@ -445,8 +578,20 @@ def test_tracked_local_file_warns(
     target = primary / LOCAL
     _put(target, {"theme": "dark"})
     git(primary, "add", "-f", LOCAL)
-    git(primary, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "tracked")
-    runner = _workspace(grim_at, primary, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY)
+    git(
+        primary,
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "-m",
+        "tracked",
+    )
+    runner = _workspace(
+        grim_at, primary, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY
+    )
 
     result = runner.run("install", TRUST)
 
@@ -484,10 +629,17 @@ def _plant(shape: str, workspace: Path, away: Path) -> Path:
     ids=["file", "unparseable-file", "directory", "dangling"],
 )
 def test_confinement_refusal_writes_nothing(
-    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str, shape: str, held: str | None
+    grim_at,
+    project_dir: Path,
+    tmp_path: Path,
+    unique_repo: str,
+    shape: str,
+    held: str | None,
 ) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
-    runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY)
+    runner = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY
+    )
     landing = _plant(shape, project_dir, tmp_path / "outside")
     if held is not None:
         landing.write_text(held, encoding="utf-8", newline="\n")
@@ -506,15 +658,24 @@ def test_confinement_refusal_writes_nothing(
     # Positive control: the same shape, leading inside the workspace, writes through.
     twin = tmp_path / "twin"
     twin.mkdir()
-    control = _workspace(grim_at, twin, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY)
-    inside = _plant("directory" if shape == "directory" else "file", twin, twin / "dotfiles")
+    control = _workspace(
+        grim_at, twin, tmp_path / "s", {"team": team}, options=CLAUDE_ONLY
+    )
+    inside = _plant(
+        "directory" if shape == "directory" else "file", twin, twin / "dotfiles"
+    )
     inside.write_text("{}", encoding="utf-8", newline="\n")
     control.run("install", TRUST)
     assert _file(inside) == {"model": "sonnet"}
 
 
 def _installed_twins(
-    grim_at, project_dir: Path, tmp_path: Path, team: PublishedArtifact, clients: list[str], held: str
+    grim_at,
+    project_dir: Path,
+    tmp_path: Path,
+    team: PublishedArtifact,
+    clients: list[str],
+    held: str,
 ) -> tuple[GrimRunner, GrimRunner, Path]:
     """Two installed workspaces, the first with its recorded file now a link out.
 
@@ -524,8 +685,12 @@ def _installed_twins(
     options = {"clients": json.dumps(clients)}
     plain_dir = tmp_path / "plain"
     plain_dir.mkdir()
-    linked = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team}, options=options)
-    plain = _workspace(grim_at, plain_dir, tmp_path / "s", {"team": team}, options=options)
+    linked = _workspace(
+        grim_at, project_dir, tmp_path / "s", {"team": team}, options=options
+    )
+    plain = _workspace(
+        grim_at, plain_dir, tmp_path / "s", {"team": team}, options=options
+    )
     linked.run("install", TRUST)
     plain.run("install", TRUST)
     outside = tmp_path / "outside" / "settings.local.json"
@@ -543,10 +708,17 @@ def test_converge_writes_nothing_through_a_link_out(
 ) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     moved = _package(unique_repo, "team", {"claude": {"language": "en"}}, tag="2")
-    linked, plain, outside = _installed_twins(grim_at, project_dir, tmp_path, team, ["claude"], held)
+    linked, plain, outside = _installed_twins(
+        grim_at, project_dir, tmp_path, team, ["claude"], held
+    )
 
     for workspace in (project_dir, tmp_path / "plain"):
-        write_config(workspace, settings={"team": moved.fq}, options=CLAUDE_ONLY, experimental_settings=True)
+        write_config(
+            workspace,
+            settings={"team": moved.fq},
+            options=CLAUDE_ONLY,
+            experimental_settings=True,
+        )
     refused = linked.run("update", TRUST, format="json")
 
     assert refused.returncode == 0, refused.stderr
@@ -577,11 +749,18 @@ def test_reap_writes_nothing_through_a_link_out(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str, held: str
 ) -> None:
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
-    linked, plain, outside = _installed_twins(grim_at, project_dir, tmp_path, team, ["claude", "codex"], held)
+    linked, plain, outside = _installed_twins(
+        grim_at, project_dir, tmp_path, team, ["claude", "codex"], held
+    )
 
     narrowed = {"clients": json.dumps(["codex"])}
     for workspace in (project_dir, tmp_path / "plain"):
-        write_config(workspace, settings={"team": team.fq}, options=narrowed, experimental_settings=True)
+        write_config(
+            workspace,
+            settings={"team": team.fq},
+            options=narrowed,
+            experimental_settings=True,
+        )
     refused = linked.run("update", TRUST, format="json")
 
     assert refused.returncode == 0, refused.stderr
@@ -603,9 +782,16 @@ def test_uninstall_writes_nothing_through_a_link_out(
 ) -> None:
     """Uninstall reads neither the flag nor consent, so nothing before the write stops it."""
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
-    linked, plain, outside = _installed_twins(grim_at, project_dir, tmp_path, team, ["claude"], held)
+    linked, plain, outside = _installed_twins(
+        grim_at, project_dir, tmp_path, team, ["claude"], held
+    )
     for workspace in (project_dir, tmp_path / "plain"):
-        write_config(workspace, settings={"team": team.fq}, options=CLAUDE_ONLY, experimental_settings=False)
+        write_config(
+            workspace,
+            settings={"team": team.fq},
+            options=CLAUDE_ONLY,
+            experimental_settings=False,
+        )
 
     refused = linked.run("uninstall", "settings", "team")
 
@@ -630,7 +816,11 @@ def test_uninstall_writes_nothing_through_a_link_out(
 # ── Codex's rules file ───────────────────────────────────────────────────
 
 RULES = [
-    {"pattern": ["npm", "test"], "decision": "allow", "justification": 'say "hi" \\ done'},
+    {
+        "pattern": ["npm", "test"],
+        "decision": "allow",
+        "justification": 'say "hi" \\ done',
+    },
     {"pattern": ["rm"], "decision": "forbidden"},
 ]
 RENDERED = """\
@@ -647,11 +837,17 @@ prefix_rule(
 
 
 def _state(grim: GrimRunner, name: str) -> str:
-    [item] = [item for item in grim.json("--global", "status")["items"] if item["name"] == name]
+    [item] = [
+        item
+        for item in grim.json("--global", "status")["items"]
+        if item["name"] == name
+    ]
     return item["state"]
 
 
-def test_codex_rules_file_lifecycle(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_codex_rules_file_lifecycle(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A package's rules are one whole file of its own, judged by its bytes.
 
     ``default.rules`` is Codex's and stays byte-identical through every run. The
@@ -670,14 +866,25 @@ def test_codex_rules_file_lifecycle(grim, grim_home: Path, tmp_path: Path, uniqu
 
     installed = grim.run("--global", "install", format="json")
 
-    assert _changes(installed) == [("team", "/model", None, "added"), ("team", "/rules", None, "added")]
+    assert _changes(installed) == [
+        ("team", "/model", None, "added"),
+        ("team", "/rules", None, "added"),
+    ]
     assert rendered.read_text(encoding="utf-8") == RENDERED
-    assert "rules" not in config.read_text(encoding="utf-8"), "the one row that is no config.toml key"
+    assert "rules" not in config.read_text(encoding="utf-8"), (
+        "the one row that is no config.toml key"
+    )
     assert 'model = "gpt-5"' in config.read_text(encoding="utf-8")
     [record] = _settings_records(grim)
     [output] = [output for output in record["outputs"] if "entry" not in output]
-    assert output["target"] == {"anchor": "codex-root", "relative": "rules/grim-team.rules"}
-    assert output["content_hash"] == f"sha256:{hashlib.sha256(RENDERED.encode()).hexdigest()}"
+    assert output["target"] == {
+        "anchor": "codex-root",
+        "relative": "rules/grim-team.rules",
+    }
+    assert (
+        output["content_hash"]
+        == f"sha256:{hashlib.sha256(RENDERED.encode()).hexdigest()}"
+    )
     assert "adopted" not in output
     assert _state(grim, "team") == "installed"
 
@@ -686,13 +893,18 @@ def test_codex_rules_file_lifecycle(grim, grim_home: Path, tmp_path: Path, uniqu
     assert rendered.read_text(encoding="utf-8") == RENDERED
 
     # A file of any bytes is a drifted file, whatever a parser would make of it.
-    for drifted in (b'prefix_rule(pattern = ["rm"], decision = "allow")\n', b"\xff\xfe not text"):
+    for drifted in (
+        b'prefix_rule(pattern = ["rm"], decision = "allow")\n',
+        b"\xff\xfe not text",
+    ):
         rendered.write_bytes(drifted)
         refused = grim.run("--global", "install", format="json", check=False)
         assert refused.returncode == 65, refused.stderr
         error = json.loads(refused.stdout)["error"]
         assert (error["reason"], error["forceable"]) == ("modified", True), error
-        assert [(row["pointer"], row["state"]) for row in error["pieces"]] == [("/rules", "modified")]
+        assert [(row["pointer"], row["state"]) for row in error["pieces"]] == [
+            ("/rules", "modified")
+        ]
         assert rendered.read_bytes() == drifted, "a refusal leaves the file"
         assert _state(grim, "team") == "modified"
 
@@ -703,15 +915,21 @@ def test_codex_rules_file_lifecycle(grim, grim_home: Path, tmp_path: Path, uniqu
     # A deleted file comes back, as a deleted key does.
     rendered.unlink()
     assert _state(grim, "team") == "missing"
-    assert _changes(grim.run("--global", "install", format="json")) == [("team", "/rules", None, "added")]
+    assert _changes(grim.run("--global", "install", format="json")) == [
+        ("team", "/rules", None, "added")
+    ]
     assert rendered.read_text(encoding="utf-8") == RENDERED
 
     # Uninstall judges the file too: it comes out only as recorded, or forced.
     rendered.write_text("# edited\n", encoding="utf-8", newline="\n")
-    refused = grim.run("--global", "uninstall", "settings", "team", format="json", check=False)
+    refused = grim.run(
+        "--global", "uninstall", "settings", "team", format="json", check=False
+    )
     assert refused.returncode == 65, refused.stderr
     assert rendered.read_text(encoding="utf-8") == "# edited\n"
-    assert 'model = "gpt-5"' in config.read_text(encoding="utf-8"), "one refusal moves nothing"
+    assert 'model = "gpt-5"' in config.read_text(encoding="utf-8"), (
+        "one refusal moves nothing"
+    )
     assert _settings_records(grim) != []
 
     grim.run("--global", "uninstall", "settings", "team", "--force")
@@ -723,7 +941,9 @@ def test_codex_rules_file_lifecycle(grim, grim_home: Path, tmp_path: Path, uniqu
     assert default.read_bytes() == codex_owned
 
 
-def test_codex_rules_file_adopts_what_it_would_write(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_codex_rules_file_adopts_what_it_would_write(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A file already holding the bytes is adopted, and one holding others is not."""
     team = _package(unique_repo, "team", {"codex": {"rules": RULES}})
     roots = _global(grim, grim_home, tmp_path / "s", team, ["codex"])
@@ -744,11 +964,15 @@ def test_codex_rules_file_adopts_what_it_would_write(grim, grim_home: Path, tmp_
     # An adopted file was never grim's, so the uninstall leaves it and says so.
     report = grim.json("--global", "uninstall", "settings", "team")
     assert rendered.read_text(encoding="utf-8") == RENDERED
-    assert _abandoned(report["abandoned_entries"]) == [(rendered.resolve(), "/rules", None)]
+    assert _abandoned(report["abandoned_entries"]) == [
+        (rendered.resolve(), "/rules", None)
+    ]
     assert _settings_records(grim) == []
 
 
-def test_codex_rules_empty_list_places_no_file(grim, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_codex_rules_empty_list_places_no_file(
+    grim, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A package declaring no rules owns no file, though the list validates.
 
     The same package with rules in the same root places one, so the absent file
@@ -762,9 +986,13 @@ def test_codex_rules_empty_list_places_no_file(grim, grim_home: Path, tmp_path: 
 
     assert _changes(result) == [("team", "/model", None, "added")]
     assert not rendered.exists()
-    assert [output["entry"] for output in _settings_records(grim)[0]["outputs"]] == ["/model"]
+    assert [output["entry"] for output in _settings_records(grim)[0]["outputs"]] == [
+        "/model"
+    ]
 
     # Positive control: a rule in the list, in this root, is a file.
     other = _package(unique_repo, "other", {"codex": {"rules": RULES}})
     grim.run("--global", "add", "--name", "other", other.fq)
-    assert (roots["codex"] / "rules" / "grim-other.rules").read_text(encoding="utf-8") == RENDERED
+    assert (roots["codex"] / "rules" / "grim-other.rules").read_text(
+        encoding="utf-8"
+    ) == RENDERED

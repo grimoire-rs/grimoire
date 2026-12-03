@@ -16,6 +16,7 @@ Three guards that need end-to-end proof:
    inert until upstream Kiro #9176 closes; grim emits a render-layer warning
    citing the issue (self-heals on the upstream fix, no grim change).
 """
+
 from __future__ import annotations
 
 import json
@@ -42,7 +43,9 @@ def test_shared_agents_skills_survives_dropped_client_then_reaps_on_last(
     sk = make_artifact(
         f"{unique_repo}/shared-skill",
         "skill",
-        {"shared-skill/SKILL.md": "---\nname: shared-skill\ndescription: d\n---\n# body\n"},
+        {
+            "shared-skill/SKILL.md": "---\nname: shared-skill\ndescription: d\n---\n# body\n"
+        },
         tag="v1",
     )
     shared_dir = bare_project_dir / ".agents/skills/shared-skill"
@@ -50,7 +53,9 @@ def test_shared_agents_skills_survives_dropped_client_then_reaps_on_last(
     # All three pool members select the same .agents/skills target.
     (bare_project_dir / "grimoire.toml").write_text(
         '[options]\nclients = ["codex", "zed", "amp"]\n\n'
-        f'[skills]\nshared-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nshared-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -58,11 +63,15 @@ def test_shared_agents_skills_survives_dropped_client_then_reaps_on_last(
     assert all(r["status"] in ("installed", "unchanged") for r in rows), rows
 
     # One physical directory, referenced once per client (3 outputs, 1 path).
-    assert (shared_dir / "SKILL.md").is_file(), "the shared skill dir must exist after install"
+    assert (shared_dir / "SKILL.md").is_file(), (
+        "the shared skill dir must exist after install"
+    )
     status = runner.json("status")["items"]
     item = next(r for r in status if r["name"] == "shared-skill")
     clients = {o["client"] for o in item["outputs"]}
-    assert clients == {"codex", "zed", "amp"}, f"all three pool clients must record an output: {clients}"
+    assert clients == {"codex", "zed", "amp"}, (
+        f"all three pool clients must record an output: {clients}"
+    )
     paths = {o["path"] for o in item["outputs"]}
     assert len(paths) == 1, f"all pool outputs must point at ONE shared dir: {paths}"
 
@@ -70,7 +79,9 @@ def test_shared_agents_skills_survives_dropped_client_then_reaps_on_last(
     # because codex + amp still reference it.
     (bare_project_dir / "grimoire.toml").write_text(
         '[options]\nclients = ["codex", "amp"]\n\n'
-        f'[skills]\nshared-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nshared-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     update_rows = runner.json("update")["items"]
     row = next(r for r in update_rows if r["name"] == "shared-skill")
@@ -83,11 +94,15 @@ def test_shared_agents_skills_survives_dropped_client_then_reaps_on_last(
     status_after = runner.json("status")["items"]
     item_after = next(r for r in status_after if r["name"] == "shared-skill")
     clients_after = {o["client"] for o in item_after["outputs"]}
-    assert clients_after == {"codex", "amp"}, f"zed's output must be gone from status: {clients_after}"
+    assert clients_after == {"codex", "amp"}, (
+        f"zed's output must be gone from status: {clients_after}"
+    )
 
     # Full uninstall removes the last references and the shared dir with them.
     runner.json("uninstall", "skill", "shared-skill")
-    assert not shared_dir.exists(), "uninstalling the last references must remove the shared dir"
+    assert not shared_dir.exists(), (
+        "uninstalling the last references must remove the shared dir"
+    )
 
 
 def test_antigravity_pools_project_skills_but_not_global_ones(
@@ -105,14 +120,18 @@ def test_antigravity_pools_project_skills_but_not_global_ones(
     shared_dir = bare_project_dir / ".agents/skills/agy-skill"
     (bare_project_dir / "grimoire.toml").write_text(
         '[options]\nclients = ["antigravity", "codex"]\n\n'
-        f'[skills]\nagy-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nagy-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install")["items"]
     assert all(r["status"] in ("installed", "unchanged") for r in rows), rows
 
-    assert (shared_dir / "SKILL.md").is_file(), "project skills must land in the shared pool"
+    assert (shared_dir / "SKILL.md").is_file(), (
+        "project skills must land in the shared pool"
+    )
     # NOT `.antigravity/` or `.gemini/` — Antigravity reads neither.
     assert not (bare_project_dir / ".gemini").exists(), (
         "Antigravity does not read .gemini/skills — nothing may be written there"
@@ -125,8 +144,9 @@ def test_antigravity_pools_project_skills_but_not_global_ones(
 
     # Dropping codex leaves the dir alive: antigravity still references it.
     (bare_project_dir / "grimoire.toml").write_text(
-        '[options]\nclients = ["antigravity"]\n\n'
-        f'[skills]\nagy-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["antigravity"]\n\n[skills]\nagy-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     row = next(r for r in runner.json("update")["items"] if r["name"] == "agy-skill")
     assert "codex" in row.get("reaped_clients", []), row
@@ -148,7 +168,9 @@ def test_antigravity_global_skills_land_in_gemini_config_not_the_pool(
         {"agy-global/SKILL.md": "---\nname: agy-global\ndescription: d\n---\n# body\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nagy-global = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nagy-global = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "antigravity")["items"]
@@ -164,9 +186,15 @@ def test_antigravity_global_skills_land_in_gemini_config_not_the_pool(
         "Antigravity does not read ~/.gemini/skills"
     )
     # The recorded output resolves back to the same place (anchor round-trip).
-    item = next(r for r in runner.json("status", "--global")["items"] if r["name"] == "agy-global")
+    item = next(
+        r
+        for r in runner.json("status", "--global")["items"]
+        if r["name"] == "agy-global"
+    )
     assert item["outputs"][0]["path"].endswith("agy-global"), item
-    assert ".gemini/config/skills" in item["outputs"][0]["path"].replace("\\", "/"), item
+    assert ".gemini/config/skills" in item["outputs"][0]["path"].replace("\\", "/"), (
+        item
+    )
 
     runner.json("uninstall", "--global", "skill", "agy-global")
     assert not (runner.home / ".gemini/config/skills/agy-global").exists()
@@ -210,19 +238,24 @@ def test_antigravity_agent_and_mcp_install_at_both_scopes(
     ag = make_artifact(
         f"{unique_repo}/agy-agent",
         "agent",
-        {"agy-agent.md": "---\nname: agy-agent\ndescription: d\nmodel: pro\ntools: view_file, grep_search\n---\nbody\n"},
+        {
+            "agy-agent.md": "---\nname: agy-agent\ndescription: d\nmodel: pro\ntools: view_file, grep_search\n---\nbody\n"
+        },
         tag="v1",
     )
     # MCP descriptors publish through `release --kind mcp`, not make_artifact.
     descriptor = bare_project_dir / "src" / "mcp" / "agy-mcp.toml"
     descriptor.parent.mkdir(parents=True, exist_ok=True)
     descriptor.write_text(
-        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n', encoding="utf-8", newline="\n"
+        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     mcp_ref = f"{registry}/{unique_repo}/mcp/agy-mcp:1.0.0"
     (bare_project_dir / "grimoire.toml").write_text(
-        '[options]\nclients = ["antigravity"]\n\n'
-        f'[agents]\nagy-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["antigravity"]\n\n[agents]\nagy-agent = "{ag.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.json("release", str(descriptor), mcp_ref, "--kind", "mcp")
@@ -232,10 +265,14 @@ def test_antigravity_agent_and_mcp_install_at_both_scopes(
     assert all(r["status"] in ("installed", "unchanged") for r in rows), rows
 
     agent_file = bare_project_dir / ".agents/agents/agy-agent.md"
-    assert agent_file.is_file(), "agents land beside the pooled skills under .agents/agents"
+    assert agent_file.is_file(), (
+        "agents land beside the pooled skills under .agents/agents"
+    )
     text = agent_file.read_text(encoding="utf-8")
     # `tools` is `string[]` upstream — a comma string would read as one tool.
-    assert "- view_file" in text and "- grep_search" in text, f"tools must be a YAML list: {text}"
+    assert "- view_file" in text and "- grep_search" in text, (
+        f"tools must be a YAML list: {text}"
+    )
     assert "generated by grim" in text, f"a transform carries provenance: {text}"
 
     mcp_file = bare_project_dir / ".agents/mcp_config.json"
@@ -257,7 +294,9 @@ def _antigravity_rules(unique_repo: str) -> tuple:
     scoped = make_artifact(
         f"{unique_repo}/agy-scoped",
         "rule",
-        {"agy-scoped.md": "---\npaths: ['src/**/*.rs', 'Cargo.toml']\n---\n# Rust style\nUse 4 spaces.\n"},
+        {
+            "agy-scoped.md": "---\npaths: ['src/**/*.rs', 'Cargo.toml']\n---\n# Rust style\nUse 4 spaces.\n"
+        },
         tag="v1",
     )
     unscoped = make_artifact(
@@ -274,7 +313,9 @@ def _frontmatter(text: str) -> str:
     return text[4 : text.index("\n---\n", 4)]
 
 
-def _assert_antigravity_rules(rules_dir: Path, runner: GrimRunner, *status_args: str) -> None:
+def _assert_antigravity_rules(
+    rules_dir: Path, runner: GrimRunner, *status_args: str
+) -> None:
     scoped = rules_dir / "agy-scoped.md"
     unscoped = rules_dir / "agy-always.md"
     fm = _frontmatter(scoped.read_text(encoding="utf-8"))
@@ -304,7 +345,9 @@ def test_antigravity_rules_render_trigger_frontmatter_at_project_scope(
     ``.agents/rules`` beside the pooled skills."""
     scoped, unscoped = _antigravity_rules(unique_repo)
     (bare_project_dir / "grimoire.toml").write_text(
-        f'[rules]\nagy-scoped = "{scoped.fq}"\nagy-always = "{unscoped.fq}"\n', encoding="utf-8", newline="\n"
+        f'[rules]\nagy-scoped = "{scoped.fq}"\nagy-always = "{unscoped.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -320,7 +363,9 @@ def test_antigravity_rules_land_in_gemini_config_at_global_scope(
     never Gemini CLI's ``~/.gemini``."""
     scoped, unscoped = _antigravity_rules(unique_repo)
     (grim_home / "grimoire.toml").write_text(
-        f'[rules]\nagy-scoped = "{scoped.fq}"\nagy-always = "{unscoped.fq}"\n', encoding="utf-8", newline="\n"
+        f'[rules]\nagy-scoped = "{scoped.fq}"\nagy-always = "{unscoped.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
@@ -344,7 +389,9 @@ def test_antigravity_rule_recorded_before_the_kind_flip_heals_on_install(
     scoped, _ = _antigravity_rules(unique_repo)
     (bare_project_dir / "grimoire.toml").write_text(
         '[options]\nclients = ["claude", "antigravity"]\n\n'
-        f'[rules]\nagy-scoped = "{scoped.fq}"\n', encoding="utf-8", newline="\n"
+        f'[rules]\nagy-scoped = "{scoped.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -355,7 +402,9 @@ def test_antigravity_rule_recorded_before_the_kind_flip_heals_on_install(
     row = next(r for r in runner.json("status")["items"] if r["name"] == "agy-scoped")
     pending = row["outputs_pending"]
     assert [o["client"] for o in pending] == ["antigravity"], pending
-    assert pending[0]["path"].replace("\\", "/").endswith(".agents/rules/agy-scoped.md"), pending
+    assert (
+        pending[0]["path"].replace("\\", "/").endswith(".agents/rules/agy-scoped.md")
+    ), pending
     claude_before = claude_rule.read_bytes()
 
     rows = runner.json("install")["items"]
@@ -387,7 +436,9 @@ def test_kiro_global_scoped_rule_writes_file_and_warns_upstream_inertness(
         {"kiro-scoped.md": "---\npaths: ['**/*.rs']\n---\n# Kiro scoped\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[rules]\nkiro-scoped = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\nkiro-scoped = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -399,8 +450,12 @@ def test_kiro_global_scoped_rule_writes_file_and_warns_upstream_inertness(
 
     # Correct output IS written at global scope (self-heals when #9176 closes).
     steering = runner.home / ".kiro/steering/kiro-scoped.md"
-    assert steering.is_file(), "global Kiro scoped rule must still be written at $HOME/.kiro/steering/"
-    assert "fileMatch" in steering.read_text(encoding="utf-8"), "the global steering file must carry fileMatch scoping"
+    assert steering.is_file(), (
+        "global Kiro scoped rule must still be written at $HOME/.kiro/steering/"
+    )
+    assert "fileMatch" in steering.read_text(encoding="utf-8"), (
+        "the global steering file must carry fileMatch scoping"
+    )
 
     # Honest render-layer warning cites the upstream issue as a stable anchor.
     assert "9176" in result.stderr, (
@@ -432,7 +487,9 @@ def test_junie_project_rule_installs_with_paths_dropped_and_warns(
     dropped AND a warning saying so; silently installing a rule that looks
     scoped and is not is the outcome this guards against."""
     ru = _junie_rule(unique_repo)
-    (bare_project_dir / "grimoire.toml").write_text(f'[rules]\njunie-scoped = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (bare_project_dir / "grimoire.toml").write_text(
+        f'[rules]\njunie-scoped = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
 
@@ -464,7 +521,9 @@ def test_junie_global_rule_writes_nothing_and_warns(
     warning has to name the client and the scope, because the compat matrix
     tells the user Junie supports rules."""
     ru = _junie_rule(unique_repo)
-    (grim_home / "grimoire.toml").write_text(f'[rules]\njunie-scoped = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\njunie-scoped = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -497,12 +556,19 @@ def test_junie_global_rule_skips_while_a_sibling_client_still_installs(
     and say why. Without the scope-aware gate Junie would silently write
     ``~/.junie/rules/<name>.md`` here."""
     ru = _junie_rule(unique_repo)
-    (grim_home / "grimoire.toml").write_text(f'[rules]\njunie-scoped = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\njunie-scoped = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
     result = runner.run(
-        "install", "--global", "--client", "claude,junie", format="json", log_level="warn"
+        "install",
+        "--global",
+        "--client",
+        "claude,junie",
+        format="json",
+        log_level="warn",
     )
     rows = json.loads(result.stdout)["items"]
     assert rows[0]["status"] == "installed", rows
@@ -514,7 +580,10 @@ def test_junie_global_rule_skips_while_a_sibling_client_still_installs(
         "Junie must write nothing at global scope even when the install proceeds"
     )
 
-    clients = {out["client"] for out in runner.json("status", "--global")["items"][0]["outputs"]}
+    clients = {
+        out["client"]
+        for out in runner.json("status", "--global")["items"][0]["outputs"]
+    }
     assert clients == {"claude"}, f"Junie must record no output: {clients}"
     assert "junie" in result.stderr.lower(), result.stderr
 
@@ -532,11 +601,18 @@ def _junie_agent(unique_repo: str, name: str):
         "  junie.permission-mode: acceptEdits\n  junie.reasoning-level: high\n"
         '  junie.max-turns: "12"\n---\nYou review.\n'
     )
-    return make_artifact(f"{unique_repo}/{name}", "agent", {f"{name}.md": doc}, tag="v1")
+    return make_artifact(
+        f"{unique_repo}/{name}", "agent", {f"{name}.md": doc}, tag="v1"
+    )
 
 
 def test_junie_agent_installs_at_both_scopes_and_self_heals(
-    grim_at, grim_binary: Path, grim_home: Path, bare_project_dir: Path, registry: str, unique_repo: str
+    grim_at,
+    grim_binary: Path,
+    grim_home: Path,
+    bare_project_dir: Path,
+    registry: str,
+    unique_repo: str,
 ) -> None:
     """Project and global Junie agents land in Junie's own ``agents/`` dir with
     ``tools`` as a YAML list and the ``junie.*`` keys lifted to camelCase. A
@@ -544,7 +620,9 @@ def test_junie_agent_installs_at_both_scopes_and_self_heals(
     with nothing pending."""
     ag = _junie_agent(unique_repo, "rev")
     (bare_project_dir / "grimoire.toml").write_text(
-        f'[options]\nclients = ["junie"]\n\n[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["junie"]\n\n[agents]\nrev = "{ag.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -553,10 +631,16 @@ def test_junie_agent_installs_at_both_scopes_and_self_heals(
 
     agent_file = bare_project_dir / ".junie/agents/rev.md"
     assert agent_file.is_file(), "Junie agents land in .junie/agents/"
-    assert not (bare_project_dir / ".agents").exists(), "grim must never write Junie agents to the shared .agents/"
+    assert not (bare_project_dir / ".agents").exists(), (
+        "grim must never write Junie agents to the shared .agents/"
+    )
     text = agent_file.read_text(encoding="utf-8")
     assert "- Read" in text and "- Grep" in text, f"tools must be a YAML list: {text}"
-    for native in ("permissionMode: acceptEdits", "reasoningLevel: high", "maxTurns: 12"):
+    for native in (
+        "permissionMode: acceptEdits",
+        "reasoningLevel: high",
+        "maxTurns: 12",
+    ):
         assert native in text, f"{native!r} must be lifted: {text}"
     assert "junie." not in text, f"namespaced keys must not leak: {text}"
     assert "generated by grim" in text, text
@@ -570,12 +654,16 @@ def test_junie_agent_installs_at_both_scopes_and_self_heals(
     assert item["outputs_pending"] == [], item
     assert not any(o.get("modified") for o in item["outputs"]), item
 
-    (grim_home / "grimoire.toml").write_text(f'[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+    )
     global_runner = GrimRunner(grim_binary, grim_home)
     global_runner.json("lock", "--global")
     rows = global_runner.json("install", "--global", "--client", "junie")["items"]
     assert rows[0]["status"] == "installed", rows
-    assert (global_runner.home / ".junie/agents/rev.md").is_file(), "global Junie agents land in ~/.junie/agents/"
+    assert (global_runner.home / ".junie/agents/rev.md").is_file(), (
+        "global Junie agents land in ~/.junie/agents/"
+    )
     assert not (global_runner.home / ".agents/agents").exists()
 
 
@@ -588,7 +676,9 @@ def test_junie_skips_an_agent_name_it_rejects_without_pending_drift(
     missing or pending, and a re-install is a no-op."""
     ag = _junie_agent(unique_repo, "2fa-review")
     (bare_project_dir / "grimoire.toml").write_text(
-        f'[options]\nclients = ["claude", "junie"]\n\n[agents]\n2fa-review = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["claude", "junie"]\n\n[agents]\n2fa-review = "{ag.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -614,7 +704,9 @@ def test_junie_only_install_of_a_rejected_name_warns_once_with_the_pattern(
     never the false "no native target", and the skip must not be drift."""
     ag = _junie_agent(unique_repo, "2fa-review")
     (bare_project_dir / "grimoire.toml").write_text(
-        f'[options]\nclients = ["junie"]\n\n[agents]\n2fa-review = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["junie"]\n\n[agents]\n2fa-review = "{ag.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -641,12 +733,20 @@ def test_junie_agent_is_pending_until_the_next_install_writes_it(
     ``outputs_pending``, and the next ``install`` writes it and clears it."""
     ag = _junie_agent(unique_repo, "rev")
     config = bare_project_dir / "grimoire.toml"
-    config.write_text(f'[options]\nclients = ["claude"]\n\n[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n")
+    config.write_text(
+        f'[options]\nclients = ["claude"]\n\n[agents]\nrev = "{ag.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
     runner.json("install")
 
-    config.write_text(f'[options]\nclients = ["claude", "junie"]\n\n[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n")
+    config.write_text(
+        f'[options]\nclients = ["claude", "junie"]\n\n[agents]\nrev = "{ag.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     pending = runner.json("status")["items"][0]["outputs_pending"]
     assert [p["client"] for p in pending] == ["junie"], pending
     assert Path(pending[0]["path"]).as_posix().endswith(".junie/agents/rev.md"), pending
@@ -688,14 +788,17 @@ def test_shared_skills_flips_a_cursor_skill_into_the_pool_and_back(
     pool = bare_project_dir / ".agents/skills/flip-skill"
     config = bare_project_dir / "grimoire.toml"
     config.write_text(
-        '[options]\nclients = ["cursor"]\n\n'
-        f'[skills]\nflip-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["cursor"]\n\n[skills]\nflip-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
     runner.json("install")
 
-    assert (native / "SKILL.md").is_file(), "the resting layout is Cursor's own skills dir"
+    assert (native / "SKILL.md").is_file(), (
+        "the resting layout is Cursor's own skills dir"
+    )
     assert not pool.exists(), "nothing may reach the pool before the opt-in"
 
     # ── off → on ──────────────────────────────────────────────────────────
@@ -704,12 +807,16 @@ def test_shared_skills_flips_a_cursor_skill_into_the_pool_and_back(
     assert all(r["status"] in ("installed", "unchanged", "updated") for r in rows), rows
 
     assert (pool / "SKILL.md").is_file(), "the opt-in must render into the shared pool"
-    assert not native.exists(), "the old native copy must be reaped, not left as a duplicate"
+    assert not native.exists(), (
+        "the old native copy must be reaped, not left as a duplicate"
+    )
     item = next(r for r in runner.json("status")["items"] if r["name"] == "flip-skill")
     assert item["state"] == "installed", item
     [output] = item["outputs"]
     assert output["client"] == "cursor"
-    assert output["path"].replace("\\", "/").endswith(".agents/skills/flip-skill"), output
+    assert output["path"].replace("\\", "/").endswith(".agents/skills/flip-skill"), (
+        output
+    )
     assert not output.get("modified"), "a fresh migration must not report drift"
 
     # ── on → off ──────────────────────────────────────────────────────────
@@ -720,7 +827,11 @@ def test_shared_skills_flips_a_cursor_skill_into_the_pool_and_back(
     assert not pool.exists(), "the pooled copy must be reaped on the reverse flip"
     item = next(r for r in runner.json("status")["items"] if r["name"] == "flip-skill")
     assert item["state"] == "installed", item
-    assert item["outputs"][0]["path"].replace("\\", "/").endswith(".cursor/skills/flip-skill")
+    assert (
+        item["outputs"][0]["path"]
+        .replace("\\", "/")
+        .endswith(".cursor/skills/flip-skill")
+    )
 
     runner.json("uninstall", "skill", "flip-skill")
     assert not native.exists() and not pool.exists()
@@ -738,7 +849,9 @@ def test_shared_skills_global_flip_reanchors_the_record(
     silently does nothing at all. Bump the pin too and the same error is
     propagated from the materialize loop, after the files are on disk."""
     sk = _skill(unique_repo, "glob-flip")
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nglob-flip = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nglob-flip = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", "cursor")
@@ -755,15 +868,23 @@ def test_shared_skills_global_flip_reanchors_the_record(
 
     assert anchors() == ["cursor-root"], anchors()
 
-    runner.json("config", "set", "--global", "options.vendors.cursor.shared_skills", "true")
+    runner.json(
+        "config", "set", "--global", "options.vendors.cursor.shared_skills", "true"
+    )
     rows = runner.json("install", "--global", "--client", "cursor")["items"]
     assert all(r["status"] in ("installed", "unchanged", "updated") for r in rows), rows
 
-    assert (pool / "SKILL.md").is_file(), "global skills must land in $HOME/.agents/skills"
+    assert (pool / "SKILL.md").is_file(), (
+        "global skills must land in $HOME/.agents/skills"
+    )
     assert not native.exists(), "the stranded native copy must be reaped"
     assert anchors() == ["agents-skills"], f"the record must re-anchor, got {anchors()}"
 
-    item = next(r for r in runner.json("status", "--global")["items"] if r["name"] == "glob-flip")
+    item = next(
+        r
+        for r in runner.json("status", "--global")["items"]
+        if r["name"] == "glob-flip"
+    )
     assert item["state"] == "installed", item
 
     runner.json("uninstall", "--global", "skill", "glob-flip")
@@ -785,15 +906,20 @@ def test_shared_skills_flip_preserves_a_hand_edited_copy_and_warns(
     native_doc = bare_project_dir / ".cursor/skills/edited-skill/SKILL.md"
     pool_doc = bare_project_dir / ".agents/skills/edited-skill/SKILL.md"
     (bare_project_dir / "grimoire.toml").write_text(
-        '[options]\nclients = ["cursor"]\n\n'
-        f'[skills]\nedited-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["cursor"]\n\n[skills]\nedited-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
     runner.json("install")
     assert native_doc.is_file()
 
-    native_doc.write_text("---\nname: edited-skill\ndescription: d\n---\n# MINE\n", encoding="utf-8", newline="\n")
+    native_doc.write_text(
+        "---\nname: edited-skill\ndescription: d\n---\n# MINE\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     runner.json("config", "set", "options.vendors.cursor.shared_skills", "true")
 
     result = runner.run("update", format="json", log_level="warn")
@@ -809,7 +935,9 @@ def test_shared_skills_flip_preserves_a_hand_edited_copy_and_warns(
         assert path in stderr.replace("\\", "/"), (
             f"the warning must name both absolute paths ({path} missing); got: {stderr!r}"
         )
-    assert "cursor" in stderr, f"the warning must name the client that now sees both; got: {stderr!r}"
+    assert "cursor" in stderr, (
+        f"the warning must name the client that now sees both; got: {stderr!r}"
+    )
 
 
 def test_an_opted_in_client_joins_the_pool_refcount_without_clobbering_it(
@@ -824,12 +952,15 @@ def test_an_opted_in_client_joins_the_pool_refcount_without_clobbering_it(
     # A tool-namespaced metadata key forces BOTH renderers off the verbatim
     # fast path, so the byte-identity this test relies on is actually
     # exercised rather than trivially true for an untransformed document.
-    sk = _skill(unique_repo, "join-skill", metadata="metadata:\n  claude.user-invocable: true\n")
+    sk = _skill(
+        unique_repo, "join-skill", metadata="metadata:\n  claude.user-invocable: true\n"
+    )
     pool = bare_project_dir / ".agents/skills/join-skill"
     config = bare_project_dir / "grimoire.toml"
     config.write_text(
-        '[options]\nclients = ["codex"]\n\n'
-        f'[skills]\njoin-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["codex"]\n\n[skills]\njoin-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -840,7 +971,9 @@ def test_an_opted_in_client_joins_the_pool_refcount_without_clobbering_it(
     config.write_text(
         '[options]\nclients = ["codex", "cursor"]\n\n'
         "[options.vendors.cursor]\nshared_skills = true\n\n"
-        f'[skills]\njoin-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\njoin-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner.json("install")
 
@@ -860,7 +993,9 @@ def test_an_opted_in_client_joins_the_pool_refcount_without_clobbering_it(
     config.write_text(
         '[options]\nclients = ["cursor"]\n\n'
         "[options.vendors.cursor]\nshared_skills = true\n\n"
-        f'[skills]\njoin-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\njoin-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     row = next(r for r in runner.json("update")["items"] if r["name"] == "join-skill")
     assert "codex" in row.get("reaped_clients", []), row
@@ -892,8 +1027,9 @@ def test_a_flip_refuses_to_clobber_a_hand_authored_file_at_the_new_path(
     pool_doc = bare_project_dir / ".agents/skills/clobber-skill/SKILL.md"
     native_doc = bare_project_dir / ".cursor/skills/clobber-skill/SKILL.md"
     (bare_project_dir / "grimoire.toml").write_text(
-        '[options]\nclients = ["cursor"]\n\n'
-        f'[skills]\nclobber-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["cursor"]\n\n[skills]\nclobber-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -903,7 +1039,11 @@ def test_a_flip_refuses_to_clobber_a_hand_authored_file_at_the_new_path(
     # A hand-authored skill of the same name already sitting in the pool —
     # exactly what a user who curates `.agents/skills` by hand would have.
     pool_doc.parent.mkdir(parents=True)
-    pool_doc.write_text("---\nname: clobber-skill\ndescription: hand written\n---\n# NOT GRIM'S\n", encoding="utf-8", newline="\n")
+    pool_doc.write_text(
+        "---\nname: clobber-skill\ndescription: hand written\n---\n# NOT GRIM'S\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
     runner.json("config", "set", "options.vendors.cursor.shared_skills", "true")
     result = runner.run("install", format="json", check=False)
@@ -918,8 +1058,12 @@ def test_a_flip_refuses_to_clobber_a_hand_authored_file_at_the_new_path(
 
     # --force is the documented remedy, and it completes the migration.
     runner.json("install", "--force")
-    assert "NOT GRIM'S" not in pool_doc.read_text(encoding="utf-8"), "--force must overwrite as it always has"
-    assert not native_doc.parent.exists(), "the forced flip still reaps the old native copy"
+    assert "NOT GRIM'S" not in pool_doc.read_text(encoding="utf-8"), (
+        "--force must overwrite as it always has"
+    )
+    assert not native_doc.parent.exists(), (
+        "the forced flip still reaps the old native copy"
+    )
 
 
 def test_a_flip_does_not_refuse_a_pool_dir_a_sibling_client_already_records(
@@ -937,7 +1081,9 @@ def test_a_flip_does_not_refuse_a_pool_dir_a_sibling_client_already_records(
     v1 = make_artifact(
         repo,
         "skill",
-        {"sibling-skill/SKILL.md": "---\nname: sibling-skill\ndescription: d\n---\n# v1\n"},
+        {
+            "sibling-skill/SKILL.md": "---\nname: sibling-skill\ndescription: d\n---\n# v1\n"
+        },
         tag="v1",
     )
     pool = bare_project_dir / ".agents/skills/sibling-skill"
@@ -947,7 +1093,9 @@ def test_a_flip_does_not_refuse_a_pool_dir_a_sibling_client_already_records(
     config.write_text(
         '[options]\nclients = ["codex", "cursor"]\n\n'
         "[options.vendors.cursor]\nshared_skills = false\n\n"
-        f'[skills]\nsibling-skill = "{v1.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nsibling-skill = "{v1.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -961,13 +1109,17 @@ def test_a_flip_does_not_refuse_a_pool_dir_a_sibling_client_already_records(
     v2 = make_artifact(
         repo,
         "skill",
-        {"sibling-skill/SKILL.md": "---\nname: sibling-skill\ndescription: d\n---\n# v2\n"},
+        {
+            "sibling-skill/SKILL.md": "---\nname: sibling-skill\ndescription: d\n---\n# v2\n"
+        },
         tag="v2",
     )
     config.write_text(
         '[options]\nclients = ["codex", "cursor"]\n\n'
         "[options.vendors.cursor]\nshared_skills = true\n\n"
-        f'[skills]\nsibling-skill = "{v2.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nsibling-skill = "{v2.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner.run("lock", check=False)
     result = runner.run("install", format="json", check=False)
@@ -980,7 +1132,9 @@ def test_a_flip_does_not_refuse_a_pool_dir_a_sibling_client_already_records(
     # `.cursor/`, which makes detection non-empty, and `status` reconciles a
     # record against *detected* clients only — codex has no project marker
     # here and would be filtered out for reasons unrelated to this test.
-    state = json.loads((bare_project_dir / ".grimoire/state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (bare_project_dir / ".grimoire/state.json").read_text(encoding="utf-8")
+    )
     [record] = [r for r in state["records"] if r["name"] == "sibling-skill"]
     assert {o["client"] for o in record["outputs"]} == {"codex", "cursor"}, record
     assert len({o["target"]["relative"] for o in record["outputs"]}) == 1, (
@@ -1006,8 +1160,9 @@ def test_a_flip_onto_a_live_symlink_refuses_instead_of_erroring(
     native = bare_project_dir / ".cursor/skills/symlink-skill"
     pool = bare_project_dir / ".agents/skills"
     (bare_project_dir / "grimoire.toml").write_text(
-        '[options]\nclients = ["cursor"]\n\n'
-        f'[skills]\nsymlink-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["cursor"]\n\n[skills]\nsymlink-skill = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -1049,7 +1204,12 @@ POOL_OPT_IN_CLIENTS = [
 
 @pytest.mark.parametrize(("client", "native_root"), POOL_OPT_IN_CLIENTS)
 def test_pool_reader_keeps_native_default_and_accepts_the_opt_in(
-    grim_at, bare_project_dir: Path, registry: str, unique_repo: str, client: str, native_root: str
+    grim_at,
+    bare_project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    client: str,
+    native_root: str,
 ) -> None:
     """Joining the roster is additive: the default layout is untouched, and a
     native install re-materializes as ``unchanged``, byte-identical and not
@@ -1062,7 +1222,9 @@ def test_pool_reader_keeps_native_default_and_accepts_the_opt_in(
     native = bare_project_dir / native_root / "skills" / name
     pool = bare_project_dir / ".agents/skills" / name
     (bare_project_dir / "grimoire.toml").write_text(
-        f'[options]\nclients = ["{client}"]\n\n[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["{client}"]\n\n[skills]\n{name} = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
@@ -1075,7 +1237,9 @@ def test_pool_reader_keeps_native_default_and_accepts_the_opt_in(
     before = (native / "SKILL.md").read_bytes()
     again = runner.json("install")["items"]
     assert all(r["status"] == "unchanged" for r in again), again
-    assert (native / "SKILL.md").read_bytes() == before, "the default render must be byte-identical"
+    assert (native / "SKILL.md").read_bytes() == before, (
+        "the default render must be byte-identical"
+    )
     item = next(r for r in runner.json("status")["items"] if r["name"] == name)
     assert item["state"] == "installed", item
     assert not any(o.get("modified") for o in item["outputs"]), item
@@ -1095,14 +1259,21 @@ def test_pool_reader_keeps_native_default_and_accepts_the_opt_in(
 
 @pytest.mark.parametrize(("client", "native_root"), POOL_OPT_IN_CLIENTS)
 def test_pool_reader_global_opt_in_reanchors_the_record(
-    grim_binary: Path, grim_home: Path, registry: str, unique_repo: str, client: str, native_root: str
+    grim_binary: Path,
+    grim_home: Path,
+    registry: str,
+    unique_repo: str,
+    client: str,
+    native_root: str,
 ) -> None:
     """Global half: both clients read ``~/.agents/skills`` upstream, so the
     opt-in must re-anchor ``<client>-root`` → ``agents-skills`` rather than
     fail with ``UnknownAnchor`` after the files are on disk."""
     name = f"{client}-glob-pool"
     sk = _skill(unique_repo, name)
-    (grim_home / "grimoire.toml").write_text(f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", client)
@@ -1119,13 +1290,19 @@ def test_pool_reader_global_opt_in_reanchors_the_record(
 
     assert anchors() == [f"{client}-root"], anchors()
 
-    runner.json("config", "set", "--global", f"options.vendors.{client}.shared_skills", "true")
+    runner.json(
+        "config", "set", "--global", f"options.vendors.{client}.shared_skills", "true"
+    )
     rows = runner.json("install", "--global", "--client", client)["items"]
     assert all(r["status"] in ("installed", "unchanged", "updated") for r in rows), rows
-    assert (pool / "SKILL.md").is_file(), "global skills must land in $HOME/.agents/skills"
+    assert (pool / "SKILL.md").is_file(), (
+        "global skills must land in $HOME/.agents/skills"
+    )
     assert not native.exists(), "the native copy must be reaped"
     assert anchors() == ["agents-skills"], anchors()
-    item = next(r for r in runner.json("status", "--global")["items"] if r["name"] == name)
+    item = next(
+        r for r in runner.json("status", "--global")["items"] if r["name"] == name
+    )
     assert item["state"] == "installed", item
 
 
@@ -1147,16 +1324,22 @@ def test_copilot_pool_gap_warns_on_install_and_on_a_later_already_installed_run(
     reaching the old per-artifact check)."""
     name = "cp-pool-skill"
     sk = _skill(unique_repo, name)
-    (grim_home / "grimoire.toml").write_text(f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     copilot_home = grim_home.parent / "copilot-home-diverged"
     runner.env["COPILOT_HOME"] = str(copilot_home)
     runner.json("lock", "--global")
-    runner.json("config", "set", "--global", "options.vendors.copilot.shared_skills", "true")
+    runner.json(
+        "config", "set", "--global", "options.vendors.copilot.shared_skills", "true"
+    )
 
     pool = runner.home / ".agents/skills" / name
 
-    first = runner.run("install", "--global", "--client", "copilot", format="json", log_level="warn")
+    first = runner.run(
+        "install", "--global", "--client", "copilot", format="json", log_level="warn"
+    )
     assert (pool / "SKILL.md").is_file(), "the skill must still install into the pool"
     assert "shared_skills" in first.stderr and "copilot" in first.stderr, (
         f"first install must warn about the pool gap; got: {first.stderr!r}"
@@ -1166,7 +1349,9 @@ def test_copilot_pool_gap_warns_on_install_and_on_a_later_already_installed_run(
     # `AlreadyInstalled` and the materialize loop never runs, so this proves
     # the warning is decoupled from it (finding: the pre-fix check lived only
     # inside that loop and could never fire here).
-    second = runner.run("install", "--global", "--client", "copilot", format="json", log_level="warn")
+    second = runner.run(
+        "install", "--global", "--client", "copilot", format="json", log_level="warn"
+    )
     assert json.loads(second.stdout)["items"][0]["status"] == "unchanged", second.stdout
     assert "shared_skills" in second.stderr and "copilot" in second.stderr, (
         f"a later already-installed run must still warn about the pool gap; got: {second.stderr!r}"
@@ -1179,7 +1364,9 @@ def test_copilot_pool_gap_warns_on_install_and_on_a_later_already_installed_run(
     # install calls above: with COPILOT_HOME diverged, Copilot's native root
     # never materializes (skills route to the pool instead), so autodetect
     # alone would not select it.
-    third = runner.run("update", "--global", "--client", "copilot", format="json", log_level="warn")
+    third = runner.run(
+        "update", "--global", "--client", "copilot", format="json", log_level="warn"
+    )
     assert "shared_skills" in third.stderr and "copilot" in third.stderr, (
         f"`grim update --global` must still warn about the pool gap; got: {third.stderr!r}"
     )
@@ -1193,14 +1380,20 @@ def test_copilot_pool_gap_warning_absent_without_a_diverging_copilot_home(
     Copilot still scans the pool, so no warning is due."""
     name = "cp-pool-ok-skill"
     sk = _skill(unique_repo, name)
-    (grim_home / "grimoire.toml").write_text(f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
-    runner.json("config", "set", "--global", "options.vendors.copilot.shared_skills", "true")
+    runner.json(
+        "config", "set", "--global", "options.vendors.copilot.shared_skills", "true"
+    )
 
     pool = runner.home / ".agents/skills" / name
 
-    result = runner.run("install", "--global", "--client", "copilot", format="json", log_level="warn")
+    result = runner.run(
+        "install", "--global", "--client", "copilot", format="json", log_level="warn"
+    )
     assert (pool / "SKILL.md").is_file()
     assert "shared_skills is set for copilot" not in result.stderr, (
         f"no divergence, so the pool-gap warning must not fire; got: {result.stderr!r}"
@@ -1224,7 +1417,9 @@ def test_opencode_beside_a_pool_writer_installs_a_global_skill_once(
     in the report, so ``status`` resolves the same pair install did."""
     name = "oc-codex-skill"
     sk = _skill(unique_repo, name)
-    (grim_home / "grimoire.toml").write_text(f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     (runner.home / ".codex").mkdir(parents=True)
     opencode_config = runner.home / ".config/opencode/opencode.json"
@@ -1237,15 +1432,21 @@ def test_opencode_beside_a_pool_writer_installs_a_global_skill_once(
     pool = runner.home / ".agents/skills" / name
     native = runner.home / ".config/opencode/skills" / name
     assert (pool / "SKILL.md").is_file(), "the pool copy Codex reads must exist"
-    assert not native.exists(), "OpenCode reads the pool, so a native copy duplicates it"
+    assert not native.exists(), (
+        "OpenCode reads the pool, so a native copy duplicates it"
+    )
 
-    item = next(r for r in runner.json("status", "--global")["items"] if r["name"] == name)
+    item = next(
+        r for r in runner.json("status", "--global")["items"] if r["name"] == name
+    )
     assert item["state"] == "installed", item
     assert item["outputs_pending"] == [], item
     clients = sorted(o["client"] for o in item["outputs"])
     assert clients == ["codex", "opencode"], item
     for output in item["outputs"]:
-        assert output["path"].replace("\\", "/").endswith(f".agents/skills/{name}"), output
+        assert output["path"].replace("\\", "/").endswith(f".agents/skills/{name}"), (
+            output
+        )
 
 
 def _pool_record(project: Path, name: str) -> dict[str, str]:
@@ -1260,7 +1461,9 @@ def _two_client_project(project: Path, name: str, ref: str, vendors: str = "") -
     (project / ".codex").mkdir(exist_ok=True)
     (project / ".opencode").mkdir(exist_ok=True)
     (project / "grimoire.toml").write_text(
-        f'[options]\nclients = ["opencode", "codex"]\n\n{vendors}[skills]\n{name} = "{ref}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["opencode", "codex"]\n\n{vendors}[skills]\n{name} = "{ref}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -1276,19 +1479,28 @@ def test_a_native_opencode_copy_from_an_older_grim_moves_into_the_pool(
     sk = _skill(unique_repo, name)
     native = bare_project_dir / ".opencode/skills" / name
     pool = bare_project_dir / ".agents/skills" / name
-    _two_client_project(bare_project_dir, name, sk.fq, "[options.vendors.opencode]\nshared_skills = false\n\n")
+    _two_client_project(
+        bare_project_dir,
+        name,
+        sk.fq,
+        "[options.vendors.opencode]\nshared_skills = false\n\n",
+    )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
     runner.json("install")
     assert (native / "SKILL.md").is_file() and (pool / "SKILL.md").is_file()
-    assert _pool_record(bare_project_dir, name)["opencode"] == f".opencode/skills/{name}"
+    assert (
+        _pool_record(bare_project_dir, name)["opencode"] == f".opencode/skills/{name}"
+    )
 
     _two_client_project(bare_project_dir, name, sk.fq)
     rows = runner.json("install")["items"]
     assert all(r["status"] in ("installed", "unchanged", "updated") for r in rows), rows
     assert (pool / "SKILL.md").is_file()
     assert not native.exists(), "the native duplicate must be reaped"
-    assert set(_pool_record(bare_project_dir, name).values()) == {f".agents/skills/{name}"}
+    assert set(_pool_record(bare_project_dir, name).values()) == {
+        f".agents/skills/{name}"
+    }
 
     item = next(r for r in runner.json("status")["items"] if r["name"] == name)
     assert item["state"] == "installed", item
@@ -1305,7 +1517,12 @@ def test_an_explicit_false_keeps_both_copies_without_pending_drift(
     Codex's pool copy, and ``status`` reports no pending move."""
     name = "oc-optout"
     sk = _skill(unique_repo, name)
-    _two_client_project(bare_project_dir, name, sk.fq, "[options.vendors.opencode]\nshared_skills = false\n\n")
+    _two_client_project(
+        bare_project_dir,
+        name,
+        sk.fq,
+        "[options.vendors.opencode]\nshared_skills = false\n\n",
+    )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
     runner.json("install")
@@ -1327,16 +1544,27 @@ def test_auto_join_preserves_an_edited_native_copy_and_warns(
     name = "oc-edited"
     sk = _skill(unique_repo, name)
     native_doc = bare_project_dir / ".opencode/skills" / name / "SKILL.md"
-    _two_client_project(bare_project_dir, name, sk.fq, "[options.vendors.opencode]\nshared_skills = false\n\n")
+    _two_client_project(
+        bare_project_dir,
+        name,
+        sk.fq,
+        "[options.vendors.opencode]\nshared_skills = false\n\n",
+    )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
     runner.json("install")
-    native_doc.write_text(f"---\nname: {name}\ndescription: d\n---\n# MINE\n", encoding="utf-8", newline="\n")
+    native_doc.write_text(
+        f"---\nname: {name}\ndescription: d\n---\n# MINE\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
     _two_client_project(bare_project_dir, name, sk.fq)
     result = runner.run("update", format="json", log_level="warn", check=False)
     assert result.returncode == 0, result.stderr
-    assert native_doc.read_text(encoding="utf-8").endswith("# MINE\n"), "an edited copy must never be deleted"
+    assert native_doc.read_text(encoding="utf-8").endswith("# MINE\n"), (
+        "an edited copy must never be deleted"
+    )
     stderr = result.stderr.replace("\\", "/")
     assert "preserved" in stderr, stderr
     for path in (f".opencode/skills/{name}", f".agents/skills/{name}"):
@@ -1359,15 +1587,21 @@ def test_dropping_the_pool_writer_never_leaves_two_copies(
     assert pool.is_dir() and not native.exists()
 
     (bare_project_dir / "grimoire.toml").write_text(
-        f'[options]\nclients = ["opencode"]\n\n[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["opencode"]\n\n[skills]\n{name} = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     for _ in range(2):
         runner.json("update")
         assert native.is_dir() != pool.is_dir(), (
             f"exactly one copy must exist: native={native.is_dir()} pool={pool.is_dir()}"
         )
-    assert native.is_dir() and not pool.exists(), "OpenCode must end up native once Codex is gone"
-    assert _pool_record(bare_project_dir, name) == {"opencode": f".opencode/skills/{name}"}
+    assert native.is_dir() and not pool.exists(), (
+        "OpenCode must end up native once Codex is gone"
+    )
+    assert _pool_record(bare_project_dir, name) == {
+        "opencode": f".opencode/skills/{name}"
+    }
 
 
 def test_kilo_with_external_skills_disabled_stays_native(
@@ -1378,7 +1612,9 @@ def test_kilo_with_external_skills_disabled_stays_native(
     name = "kilo-gated"
     sk = _skill(unique_repo, name)
     (bare_project_dir / "grimoire.toml").write_text(
-        f'[options]\nclients = ["kilo", "codex"]\n\n[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["kilo", "codex"]\n\n[skills]\n{name} = "{sk.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(bare_project_dir)
     runner.env["KILO_DISABLE_EXTERNAL_SKILLS"] = "1"
@@ -1395,7 +1631,9 @@ def test_copilot_with_a_diverging_home_stays_native_at_global_scope(
     so its global skill stays under ``$COPILOT_HOME/skills``."""
     name = "cp-gated"
     sk = _skill(unique_repo, name)
-    (grim_home / "grimoire.toml").write_text(f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     copilot_home = grim_home.parent / "copilot-home-diverged"
     runner.env["COPILOT_HOME"] = str(copilot_home)
@@ -1411,10 +1649,14 @@ def test_antigravity_and_opencode_share_one_project_pool_copy(
     """Antigravity writes the project pool, so OpenCode joins it there."""
     name = "ag-oc"
     sk = _skill(unique_repo, name)
-    (bare_project_dir / "grimoire.toml").write_text(f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (bare_project_dir / "grimoire.toml").write_text(
+        f'[skills]\n{name} = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(bare_project_dir)
     runner.run("lock", check=False)
     runner.json("install", "--client", "antigravity,opencode")
     assert (bare_project_dir / ".agents/skills" / name / "SKILL.md").is_file()
     assert not (bare_project_dir / ".opencode/skills" / name).exists()
-    assert set(_pool_record(bare_project_dir, name).values()) == {f".agents/skills/{name}"}
+    assert set(_pool_record(bare_project_dir, name).values()) == {
+        f".agents/skills/{name}"
+    }

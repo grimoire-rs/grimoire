@@ -310,7 +310,13 @@ def staged_paths_are_agents_only(args: list[str], project_dir: str) -> bool:
     if not _recorded_set_is_the_index(args):
         return False
     out = _git_output(
-        project_dir, "diff", "--cached", "--name-only", "-z", "--no-renames", "--no-ext-diff"
+        project_dir,
+        "diff",
+        "--cached",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--no-ext-diff",
     )
     paths = [p for p in (out or "").split("\0") if p]
     return bool(paths) and all(p.startswith(".agents/") for p in paths)

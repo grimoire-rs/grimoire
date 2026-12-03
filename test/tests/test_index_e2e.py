@@ -101,7 +101,13 @@ def _published(work: Path, sync: dict[str, object] | None) -> Iterator[Published
     shutil.copytree(FIXTURE, root, ignore=shutil.ignore_patterns("INDEXER_REF"))
     if sync is not None:
         config = root / "index.config.json"
-        config.write_text(json.dumps({**json.loads(config.read_text(encoding="utf-8")), "sync": sync}), encoding="utf-8", newline="\n")
+        config.write_text(
+            json.dumps(
+                {**json.loads(config.read_text(encoding="utf-8")), "sync": sync}
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
     _build(root, dist)
     handler = IndexHandler.new()
     with serve(dist, handler) as base:
@@ -139,13 +145,17 @@ def published_incremental(tmp_path: Path) -> Iterator[Published]:
 
 
 def _fixture_ratings() -> dict[str, int]:
-    entries = json.loads((FIXTURE / ".stats.json").read_text(encoding="utf-8"))["entries"]
+    entries = json.loads((FIXTURE / ".stats.json").read_text(encoding="utf-8"))[
+        "entries"
+    ]
     return {ref: entry["rating"]["up"] for ref, entry in entries.items()}
 
 
 def _fixture_refs() -> list[str]:
     metadata = FIXTURE.glob("index/*/*/*/metadata.json")
-    return sorted(json.loads(path.read_text(encoding="utf-8"))["ref"] for path in metadata)
+    return sorted(
+        json.loads(path.read_text(encoding="utf-8"))["ref"] for path in metadata
+    )
 
 
 def _runner(binary: str, published: Published, leg: Path) -> GrimRunner:

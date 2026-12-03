@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """Shared fixtures for the Grimoire acceptance-test suite."""
+
 from __future__ import annotations
 
 import json
@@ -35,9 +36,7 @@ _zot = None
 def _host_reachable(host: str, timeout: float = 2.0) -> bool:
     """Return True when the OCI ``/v2/`` endpoint on *host* answers."""
     try:
-        with urllib.request.urlopen(
-            f"http://{host}/v2/", timeout=timeout
-        ) as resp:
+        with urllib.request.urlopen(f"http://{host}/v2/", timeout=timeout) as resp:
             return resp.status in (200, 401)
     except Exception:
         return False
@@ -258,19 +257,26 @@ _CLAUDE_MANAGED_DIR = {
 }.get(sys.platform, Path("/etc/claude-code"))
 
 
-def _host_managed_claude_config_dir(managed_dir: Path = _CLAUDE_MANAGED_DIR) -> str | None:
+def _host_managed_claude_config_dir(
+    managed_dir: Path = _CLAUDE_MANAGED_DIR,
+) -> str | None:
     """The ``env.CLAUDE_CONFIG_DIR`` the host's managed settings impose, if
     any: ``managed-settings.json`` then ``managed-settings.d/*.json`` in name
     order, the last value set winning — the order grim itself reads."""
     drop_in_dir = managed_dir / "managed-settings.d"
     drop_ins = sorted(
-        p for p in (drop_in_dir.iterdir() if drop_in_dir.is_dir() else ())
+        p
+        for p in (drop_in_dir.iterdir() if drop_in_dir.is_dir() else ())
         if p.suffix == ".json" and not p.name.startswith(".")
     )
     found = None
     for path in [managed_dir / "managed-settings.json", *drop_ins]:
         try:
-            value = json.loads(path.read_text(encoding="utf-8")).get("env", {}).get("CLAUDE_CONFIG_DIR")
+            value = (
+                json.loads(path.read_text(encoding="utf-8"))
+                .get("env", {})
+                .get("CLAUDE_CONFIG_DIR")
+            )
         except (OSError, ValueError, AttributeError):
             continue
         if isinstance(value, str) and value:
