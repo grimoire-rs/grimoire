@@ -573,8 +573,12 @@ other client declines hooks. Hooks arm on Linux and macOS. On Windows they arm
 for Claude only, and every other client reports `not-armed` with cause
 `platform-unsupported`.
 
-Copilot's hooks cover `PreToolUse`, `PostToolUse` and `SessionStart` only.
-A `gatekeeper` at `PostToolUse` is declined there (no verdict channel). A
+Copilot's hooks cover `PreToolUse`, `PostToolUse`, `SessionStart` and `Stop`.
+Grim registers the PascalCase names, which Copilot documents as aliases. The
+`Stop` verdict (`decision` `block` or `allow`) is documented too. Both are read
+from CLI 1.0.119 and not run, because Copilot is not installed on the test
+host. A Copilot hook fails closed at `PreToolUse` on a non-zero exit only. Its
+documentation lets a timed-out hook proceed, even there. A `gatekeeper` at `PostToolUse` is declined there (no verdict channel). A
 `mutator` on its shell tool registers, and Copilot's transcript still shows the
 original command while the rewritten one runs. An input rewrite uses
 `hookSpecificOutput.updatedInput`, and a `PostToolUse` result rewrite uses
