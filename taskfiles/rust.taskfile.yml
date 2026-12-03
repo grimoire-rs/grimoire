@@ -23,13 +23,15 @@ tasks:
       Runs all Rust-specific checks sequentially (fail-fast):
         1. cargo fmt --all --check
         2. cargo clippy
-        3. cargo-deny license audit
-        4. cargo build --release
-        5. cargo nextest run
+        3. hawkeye license header check
+        4. cargo-deny license audit
+        5. cargo build --release
+        6. cargo nextest run
       Use during review-fix loops when only Rust code changed.
     cmds:
       - task: format:check
       - task: clippy:check
+      - task: license:check
       - task: license:deps
       - task: build
       - task: test:unit
@@ -89,6 +91,12 @@ tasks:
     desc: Check license headers on all source files
     deps:
       - install:hawkeye
+    sources:
+      - '{{.ROOT_DIR}}/.licenserc.toml'
+      - '{{.ROOT_DIR}}/src/**/*.rs'
+      - '{{.ROOT_DIR}}/crates/**/*.rs'
+      - '{{.ROOT_DIR}}/build.rs'
+      - '{{.ROOT_DIR}}/build/**/*.rs'
     cmd: hawkeye check
 
   license:format:

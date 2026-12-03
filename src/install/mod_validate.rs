@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Grimoire Authors
+
 //! Install-time validation of a mod layer, before any byte is written.
 //!
 //! The registry is untrusted: build-time checks bind honest tooling only, so

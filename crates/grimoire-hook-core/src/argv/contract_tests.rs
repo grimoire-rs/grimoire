@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Grimoire Authors
+
 //! Contract tests for C-N4, written from the grammar and not from `parse`'s body.
 
 use std::ffi::OsString;
