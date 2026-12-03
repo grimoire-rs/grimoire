@@ -602,6 +602,11 @@ A `mutator` can replace the result the model sees after a tool ran. Return
 | [Codex][codex] | none: a mutator declined at `PostToolUse` |
 
 Copilot takes text, so a value that is not a string is written as JSON text.
+Qoder also documents `updatedMCPToolOutput`, for MCP tools only. The `vendor`
+object is the way to set it: write it at
+`hookSpecificOutput.updatedMCPToolOutput` in the `qoder` object. Grim has no
+second rewrite target for it. Qoder documents this field, and no live run has
+verified it.
 Codex has no field for a rewritten result. Its `updatedMCPToolOutput` fails the
 hook on Codex 0.173.0, so grim registers no `PostToolUse` mutator there and
 `grim status` reports it `not-registered`, naming the tier.
