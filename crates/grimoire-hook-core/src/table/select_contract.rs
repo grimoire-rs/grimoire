@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Grimoire Authors
+
 //! Contract tests for C-N10, written from the read rule and not from `select`'s body.
 
 use std::ffi::OsString;

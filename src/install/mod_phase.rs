@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Grimoire Authors
+
 //! The mod phase of an install pass: the write half and the disarm half.
 //!
 //! Both halves run inside [`install_and_persist`](super::installer::install_and_persist)

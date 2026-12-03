@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 The Grimoire Authors
+
 //! Pure renderers from a validated mod to each client's files.
 //!
 //! Every JSON file is a `serde_json::Value` written pretty with a trailing
