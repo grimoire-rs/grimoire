@@ -2445,7 +2445,7 @@ impl HookArmingInputs {
             clients,
             scope: scope.scope,
             workspace: scope.workspace.clone(),
-            armed: armed_rows(ctx.grim_home(), scope),
+            armed: armed_rows(ctx.grim_home(), &scope.workspace, scope.scope),
             user_owned,
             unquotable,
             hooks_disabled,
@@ -2659,24 +2659,18 @@ fn hook_arming_for_row(
 /// recoverable where over-claiming one is not.
 fn armed_rows(
     grim_home: &std::path::Path,
-    scope: &scope_resolution::ResolvedScope,
+    workspace: &std::path::Path,
+    scope: ConfigScope,
 ) -> std::collections::BTreeSet<(String, String, String)> {
-    let root = crate::install::hook_registrar::root_scope_for(&scope.workspace, scope.scope);
-    let Ok(Some(token)) = crate::install::hook_dispatch::existing_root_token(grim_home, root) else {
+    let root = crate::install::hook_registrar::root_scope_for(workspace, scope);
+    let Ok(Some(_)) = crate::install::hook_dispatch::existing_root_token(grim_home, root) else {
         return std::collections::BTreeSet::new();
     };
     let (table, _degrade) = crate::install::hook_registrar::read_table_logged(grim_home);
-    table
-        .roots
-        .get(&token)
-        .map(|entry| {
-            entry
-                .hooks
-                .iter()
-                .map(|row| (row.client.clone(), row.artifact.clone(), row.id.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
+    crate::install::hook_dispatch::scope_roots(&table, root)
+        .flat_map(|entry| &entry.hooks)
+        .map(|row| (row.client.clone(), row.artifact.clone(), row.id.clone()))
+        .collect()
 }
 
 /// Whether any hook is declared in the config or contributed by a locked
@@ -10432,5 +10426,57 @@ mod proof_memo_tests {
             .recv_timeout(Duration::from_secs(10))
             .expect("the key is read within 10 s");
         assert_eq!(seen, Some((false, None)));
+    }
+}
+
+#[cfg(test)]
+mod partition_read_tests {
+    use super::*;
+    use crate::install::hook_dispatch::{DispatchGuard, RootScope, converge_root, partition_token, root_token};
+    use std::path::Path;
+
+    fn row(id: &str) -> crate::install::hook_dispatch::DispatchEntry {
+        use crate::oci::hook::{CanonicalEvent, HookHandler, HookPayloadMode, HookTier};
+        crate::install::hook_dispatch::DispatchEntry {
+            artifact: "guard".to_string(),
+            id: id.to_string(),
+            client: "claude".to_string(),
+            event: CanonicalEvent::PreToolUse,
+            tier: HookTier::Observer,
+            matcher: None,
+            handler: HookHandler::Argv(vec!["true".to_string()]),
+            timeout: None,
+            payload: HookPayloadMode::Stdin,
+            payload_dir: Path::new("/p").to_path_buf(),
+            resolved_digest: None,
+            policy: None,
+        }
+    }
+
+    /// A partition root's rows read as armed beside the base root's, and another
+    /// scope's rows never do.
+    #[test]
+    fn partition_rows_read_armed_and_another_scope_does_not() {
+        let home = tempfile::tempdir().unwrap();
+        let ws = Path::new("/ws/one");
+        let root = RootScope::Workspace(ws);
+        let other = RootScope::Workspace(Path::new("/ws/two"));
+        let map = |value: &str| {
+            std::iter::once(("statusMessage".to_string(), serde_json::json!(value)))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let guard = DispatchGuard::try_acquire(home.path()).unwrap();
+        let write = |token, scope, id: &str| converge_root(home.path(), &guard, &token, scope, &[row(id)]).unwrap();
+        write(root_token(home.path(), root).unwrap(), root, "base");
+        write(partition_token(home.path(), root, &map("a")).unwrap(), root, "a");
+        write(partition_token(home.path(), root, &map("b")).unwrap(), root, "b");
+        write(root_token(home.path(), other).unwrap(), other, "stranger");
+        drop(guard);
+
+        let ids: Vec<String> = armed_rows(home.path(), ws, ConfigScope::Project)
+            .into_iter()
+            .map(|(_, _, id)| id)
+            .collect();
+        assert_eq!(ids, ["a", "b", "base"]);
     }
 }

@@ -26,7 +26,7 @@
       ]
     },
     "HookEntry": {
-      "description": "One `[[hooks]]` entry: a single handler bound to a moment and a tier.\n\n`[[hooks]]` is an array of tables because a pre/post pair sharing one\npayload tree is the common case. Unknown top-level keys are **not** denied\nhere (unlike every other grim manifest type): the format reserves\n`<vendor>.<field>` override tables and the [`RESERVED_POLICY_KEY`], both of\nwhich must round-trip through a grim that does not understand them. What\ncloses the hole `deny_unknown_fields` would have closed is validation:\nevery client name in `ClientTarget::ALL` is a reserved key, and using one\nfor anything but a vendor override fails `grim build`.",
+      "description": "One `[[hooks]]` entry: a single handler bound to a moment and a tier.\n\n`[[hooks]]` is an array of tables because a pre/post pair sharing one\npayload tree is the common case. Unknown top-level keys are **not** denied\nhere (unlike every other grim manifest type): the format reserves\n`<vendor>.<field>` override tables and the [`RESERVED_POLICY_KEY`], both of\nwhich must round-trip through a grim that does not understand them. What\ncloses the hole `deny_unknown_fields` would have closed is validation:\nevery client name in `ClientTarget::ALL` is a reserved key, and using one\nfor anything but a vendor override fails `grim build`.\n\nIn a client's override table, keys other than `event` and `handler` pass\nthrough to that client's registration element. Keys grim needs to run its\nlauncher are refused at `grim build`.",
       "oneOf": [
         {
           "description": "Exec-form argument vector — no shell involved.",

@@ -380,6 +380,18 @@ pub fn existing_root_token(grim_home: &Path, root: RootScope<'_>) -> io::Result<
     Ok(Some(token_from_key(&key, root)?))
 }
 
+/// Every root of `root`'s scope in `table`: the base root and each partition root.
+///
+/// A partition root's token cannot be derived without its field map, but every
+/// root records the scope it was written for, so the scope names them all.
+pub fn scope_roots<'a>(
+    table: &'a grimoire_hook_core::table::DispatchTable,
+    root: RootScope<'_>,
+) -> impl Iterator<Item = &'a DispatchRoot> {
+    let display = root.display().to_string();
+    table.roots.values().filter(move |entry| entry.root == display)
+}
+
 /// Derive `root`'s token under the machine-local key, creating that key on
 /// first use.
 ///
@@ -402,12 +414,68 @@ pub fn root_token(grim_home: &Path, root: RootScope<'_>) -> io::Result<RootToken
 /// The HMAC itself, shared by the creating and non-creating entry points so the
 /// two can never derive different tokens from one key.
 fn token_from_key(key: &[u8], root: RootScope<'_>) -> io::Result<RootToken> {
+    token_from_message(key, root.display().as_bytes())
+}
+
+/// Derive the token of `root`'s partition for a non-empty passthrough `map`.
+///
+/// The message is `root ‖ 0x00 ‖ hex16(sha256(canonical JSON of map))`, so equal
+/// maps in one scope share a root and every other map gets its own. An old
+/// launcher treats the result as any other root.
+///
+/// # Errors
+///
+/// As [`root_token`].
+pub fn partition_token(
+    grim_home: &Path,
+    root: RootScope<'_>,
+    map: &std::collections::BTreeMap<String, serde_json::Value>,
+) -> io::Result<RootToken> {
+    use sha2::Digest as _;
+    fn canonical(value: &serde_json::Value, out: &mut String) {
+        match value {
+            serde_json::Value::Object(object) => {
+                let sorted: std::collections::BTreeMap<_, _> = object.iter().collect();
+                out.push('{');
+                for (i, (key, value)) in sorted.into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&serde_json::Value::String(key.clone()).to_string());
+                    out.push(':');
+                    canonical(value, out);
+                }
+                out.push('}');
+            }
+            serde_json::Value::Array(items) => {
+                out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    canonical(item, out);
+                }
+                out.push(']');
+            }
+            scalar => out.push_str(&scalar.to_string()),
+        }
+    }
+    let mut json = String::new();
+    canonical(&serde_json::Value::Object(map.clone().into_iter().collect()), &mut json);
+    let digest = Sha256::digest(json.as_bytes());
+    let mut message = root.display().as_bytes().to_vec();
+    message.push(0);
+    message.extend_from_slice(hex::encode(&digest[..8]).as_bytes());
+    token_from_message(&machine_key(grim_home)?, &message)
+}
+
+fn token_from_message(key: &[u8], message: &[u8]) -> io::Result<RootToken> {
     // `new_from_slice` is infallible for HMAC (any key length is accepted —
     // RFC 2104 hashes an over-long key and zero-pads a short one), but the
     // signature is fallible, so the error is mapped rather than unwrapped.
     let mut mac = Hmac::<Sha256>::new_from_slice(key)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "hook root key is not a usable HMAC key"))?;
-    mac.update(root.display().as_bytes());
+    mac.update(message);
     let tag = mac.finalize().into_bytes();
     RootToken::parse(&hex::encode(&tag[..ROOT_TOKEN_BYTES])).ok_or_else(|| {
         io::Error::new(

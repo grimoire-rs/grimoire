@@ -374,13 +374,40 @@ jobs:
           tar -xzf "$archive" -C "$OLD_GRIM_DIR" --strip-components=1 grimoire-x86_64-unknown-linux-gnu/grim
           rm -rf "$download"
           "$OLD_GRIM_DIR/grim" --version
+      - name: Fetch grim 0.17.0
+        id: old-grim-0-17-0
+        if: ${{ !cancelled() }}
+        env:
+          OLD_GRIM_URL: https://github.com/grimoire-rs/grimoire/releases/download/v0.17.0/grimoire-x86_64-unknown-linux-gnu.tar.gz
+          OLD_GRIM_SHA256: 9db2bfc6dc3e5f1de2f3163caaf415ed1de362f2c3149527fc782b7c097b776c
+          OLD_GRIM_DIR: ${{ runner.temp }}/grim-0.17.0
+        run: |
+          set -euo pipefail
+          download="$(mktemp -d)"
+          for asset in "$OLD_GRIM_URL" "$OLD_GRIM_URL.sha256"; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 3 --retry-delay 5 --retry-all-errors \
+              --output "$download/${asset##*/}" "$asset"
+          done
+          archive="$download/${OLD_GRIM_URL##*/}"
+          echo "$OLD_GRIM_SHA256  $archive" | sha256sum --check --strict
+          read -r published _ < "$archive.sha256"
+          if [[ "$published" != "$OLD_GRIM_SHA256" ]]; then
+            echo "::error::the release's .sha256 asset does not match the pinned SHA-256"
+            exit 1
+          fi
+          mkdir -p "$OLD_GRIM_DIR"
+          tar -xzf "$archive" -C "$OLD_GRIM_DIR" --strip-components=1 grimoire-x86_64-unknown-linux-gnu/grim
+          rm -rf "$download"
+          "$OLD_GRIM_DIR/grim" --version
       - name: Old grim interop (required)
-        if: ${{ !cancelled() && steps.old-grim.outcome == 'success' && steps.old-grim-0-16-0.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.old-grim.outcome == 'success' && steps.old-grim-0-16-0.outcome == 'success' && steps.old-grim-0-17-0.outcome == 'success' }}
         run: task test:old-grim
         env:
           SKIP_BUILD: "true"
           GRIM_OLD_BIN: ${{ runner.temp }}/grim-0.15.1/grim
           GRIM_OLD_BIN_0_16_0: ${{ runner.temp }}/grim-0.16.0/grim
+          GRIM_OLD_BIN_0_17_0: ${{ runner.temp }}/grim-0.17.0/grim
       - name: Upload Old Grim Results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

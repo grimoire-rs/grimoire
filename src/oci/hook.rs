@@ -325,6 +325,10 @@ pub const RESERVED_POLICY_KEY: &str = "policy";
 /// closes the hole `deny_unknown_fields` would have closed is validation:
 /// every client name in `ClientTarget::ALL` is a reserved key, and using one
 /// for anything but a vendor override fails `grim build`.
+///
+/// In a client's override table, keys other than `event` and `handler` pass
+/// through to that client's registration element. Keys grim needs to run its
+/// launcher are refused at `grim build`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct HookEntry {
     /// Stable id, unique within the artifact. Reaches the dispatch table and
@@ -375,9 +379,11 @@ pub struct HookEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy: Option<serde_json::Value>,
     /// Per-vendor override tables (`cursor.event`, `claude.timeout`, …),
-    /// captured verbatim. Keys outside `ClientTarget::ALL` fail `grim build`;
-    /// there is deliberately no free-form escape hatch, because a typo'd
-    /// namespace would silently install a hook with none of its overrides.
+    /// captured verbatim. Keys outside `ClientTarget::ALL` fail `grim build`,
+    /// because a typo'd namespace would silently install a hook with none of
+    /// its overrides. Within a client's table, keys other than `event` and
+    /// `handler` pass through to that client's registration element; keys grim
+    /// needs for the launcher are refused at `grim build`.
     ///
     /// **Never interpolated into a generated command string** (C-018b) — a
     /// vendor override reaches that vendor's own structured field or nothing.
@@ -758,6 +764,7 @@ impl HookManifest {
                     }
                 }
             }
+            validate_passthrough(entry)?;
             // Rule 3.
             if let Some(matcher) = &entry.matcher {
                 validate_matcher_form(matcher)?;
@@ -788,6 +795,28 @@ impl HookManifest {
 }
 
 impl HookEntry {
+    /// The keys of `client`'s `[hooks.<client>]` table that pass through to that
+    /// client's registration element: everything except `event` and `handler`.
+    /// Empty when the entry has no table for the client.
+    pub fn passthrough(&self, client: &str) -> BTreeMap<String, serde_json::Value> {
+        self.vendor
+            .get(client)
+            .and_then(serde_json::Value::as_object)
+            .map(|table| {
+                table
+                    .iter()
+                    .filter(|(key, _)| !matches!(key.as_str(), "event" | "handler"))
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// `client`'s `timeout` override in seconds, when its table carries a valid one.
+    pub fn timeout_override(&self, client: &str) -> Option<u64> {
+        self.passthrough(client).get("timeout")?.as_u64().filter(|t| *t > 0)
+    }
+
     /// Whether any per-client override table on this entry names a native
     /// moment (`<vendor>.event`) — the only way an entry with no canonical
     /// [`HookEntry::event`] still names one (validation rule 9).
@@ -803,6 +832,79 @@ impl HookEntry {
             .filter_map(serde_json::Value::as_object)
             .any(|table| table.contains_key("event"))
     }
+}
+
+/// Registration keys grim writes itself: they point the client at grim's
+/// launcher or mark the element as grim's, so a passthrough value would replace
+/// the launcher or break ownership. `handler` is not listed: it is read by its own
+/// rule and never passes through.
+const RESERVED_REGISTRATION_KEYS: &[&str] = &[
+    "type",
+    "command",
+    "args",
+    "exec",
+    "bash",
+    "powershell",
+    "command_windows",
+    "commandWindows",
+    "shell",
+    "matcher",
+    "hooks",
+    crate::install::vendor::HOOK_MARKER_KEY,
+];
+
+/// Claude honours `if` only at these events; elsewhere the hook never runs.
+const CLAUDE_IF_EVENTS: &[&str] = &[
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PermissionRequest",
+    "PermissionDenied",
+    "PreSkillShellCommand",
+];
+
+/// Rules for the `[hooks.<client>]` passthrough keys: reserved keys, a background
+/// run on a tier whose stdout is read, and an unusable `timeout`.
+fn validate_passthrough(entry: &HookEntry) -> Result<(), HookError> {
+    for client in entry.vendor.keys() {
+        let fields = entry.passthrough(client);
+        for (key, value) in &fields {
+            if RESERVED_REGISTRATION_KEYS.contains(&key.as_str()) {
+                return Err(HookError::VendorFieldReserved {
+                    client: client.clone(),
+                    key: key.clone(),
+                });
+            }
+            let background = matches!(key.as_str(), "async" | "asyncRewake") && value == &serde_json::Value::Bool(true);
+            if background && entry.tier != HookTier::Observer {
+                return Err(HookError::AsyncVerdictTier {
+                    id: entry.id.clone(),
+                    client: client.clone(),
+                });
+            }
+            if key == "timeout" && value.as_u64().is_none_or(|t| t == 0) {
+                return Err(HookError::VendorFieldInvalid {
+                    client: client.clone(),
+                    key: key.clone(),
+                    reason: "expected a positive integer number of seconds",
+                });
+            }
+        }
+        if client == "claude" && fields.contains_key("if") {
+            let table = entry.vendor.get(client).and_then(serde_json::Value::as_object);
+            let event = table
+                .and_then(|t| t.get("event"))
+                .and_then(serde_json::Value::as_str)
+                .or_else(|| entry.event.map(CanonicalEvent::as_str));
+            if event.is_some_and(|e| !CLAUDE_IF_EVENTS.contains(&e)) {
+                tracing::warn!(
+                    "hook '{}': claude ignores `if` at this event, so the hook never runs there",
+                    entry.id
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The first `[[hooks]]` entry that names neither `argv` nor `command`, as the
@@ -1036,6 +1138,9 @@ pub struct HookRegistration {
     /// Client-side timeout in seconds, where the surface accepts one. Grim
     /// enforces the authored timeout itself regardless; this is a backstop.
     pub timeout: Option<u64>,
+    /// Extra keys written into this client's handler element, after grim's
+    /// own keys and before the ownership marker. Empty by default.
+    pub fields: BTreeMap<String, serde_json::Value>,
 }
 
 /// A hook manifest rejected at parse or `grim build` validation time — plus
@@ -1261,6 +1366,38 @@ pub enum HookError {
          run `grim build`, `grim release`, then `{0} add <reference>` and `{0} install`"
     )]
     DevInstallUnsupported(crate::config::scope::Invocation),
+    /// A `[hooks.<client>]` key that grim writes itself.
+    #[error(
+        "key '{key}' in [hooks.{client}] is reserved: grim sets it to point the client at its launcher or to mark \
+         the element as its own"
+    )]
+    VendorFieldReserved {
+        /// The client table that carries the key.
+        client: String,
+        /// The reserved key.
+        key: String,
+    },
+    /// `async` or `asyncRewake` on a `gatekeeper` or `mutator`.
+    #[error(
+        "hook '{id}' sets a background run in [hooks.{client}] but its tier reads the hook's output: a background \
+         run's stdout is never read, so the verdict cannot reach the client"
+    )]
+    AsyncVerdictTier {
+        /// The entry id.
+        id: String,
+        /// The client table that carries the key.
+        client: String,
+    },
+    /// A `[hooks.<client>]` value grim cannot use.
+    #[error("key '{key}' in [hooks.{client}] is invalid: {reason}")]
+    VendorFieldInvalid {
+        /// The client table that carries the key.
+        client: String,
+        /// The offending key.
+        key: String,
+        /// What a valid value looks like.
+        reason: &'static str,
+    },
 }
 
 /// The one refusal every not-yet-implemented `ArtifactKind::Hook` seam returns.
@@ -2042,6 +2179,111 @@ payload = "stdin"
             matches!(&err, HookError::MutatorRequiresCanonicalEvent(id) if id == "a"),
             "must be the mutator-specific refusal, not TierNotValidAtEvent: {err:?}"
         );
+    }
+
+    fn build_err(entry: &str) -> Option<HookError> {
+        HookManifest::from_toml_str(&manifest(entry))
+            .unwrap()
+            .validate(Path::new("/tmp/h"))
+            .err()
+    }
+
+    #[test]
+    fn a_reserved_registration_key_is_refused_for_every_client() {
+        for key in [
+            "command",
+            "args",
+            "type",
+            "matcher",
+            "hooks",
+            "shell",
+            "commandWindows",
+            "com.grimoire.managed",
+        ] {
+            let err = build_err(&format!(
+                "id = \"a\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\n\"{key}\" = \"x\""
+            ))
+            .unwrap_or_else(|| panic!("{key} must be refused"));
+            assert!(
+                matches!(&err, HookError::VendorFieldReserved { client, key: k } if client == "claude" && k == key),
+                "{key}: {err:?}"
+            );
+            assert_eq!(
+                crate::error::classify_error(&anyhow::Error::from(crate::error::Error::Hook(err))),
+                crate::ExitCode::DataError
+            );
+        }
+        assert!(
+            build_err("id = \"a\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\nstatusMessage = \"x\"\nevent = \"Stop\"")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_background_run_is_refused_on_a_tier_whose_output_is_read() {
+        for (tier, key) in [("gatekeeper", "async"), ("mutator", "asyncRewake")] {
+            let err = build_err(&format!(
+                "id = \"a\"\nevent = \"PreToolUse\"\ntier = \"{tier}\"\nargv = [\"sh\"]\n\n[hooks.claude]\n{key} = true"
+            ))
+            .unwrap_or_else(|| panic!("{tier} {key} must be refused"));
+            assert!(
+                matches!(&err, HookError::AsyncVerdictTier { id, client } if id == "a" && client == "claude"),
+                "{err:?}"
+            );
+        }
+        for body in [
+            "tier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\nasync = true",
+            "tier = \"gatekeeper\"\nargv = [\"sh\"]\n\n[hooks.claude]\nasync = false",
+        ] {
+            let source = format!("id = \"a\"\nevent = \"PreToolUse\"\n{body}");
+            assert!(build_err(&source).is_none(), "{body}");
+        }
+    }
+
+    #[test]
+    fn an_unusable_timeout_override_is_refused() {
+        for value in ["\"10\"", "0", "-3", "1.5", "true"] {
+            let err = build_err(&format!(
+                "id = \"a\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\ntimeout = {value}"
+            ))
+            .unwrap_or_else(|| panic!("{value} must be refused"));
+            assert!(
+                matches!(&err, HookError::VendorFieldInvalid { key, .. } if key == "timeout"),
+                "{value}: {err:?}"
+            );
+        }
+        assert!(
+            build_err(
+                "id = \"a\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\ntimeout = 10"
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn a_claude_if_outside_its_events_builds() {
+        let source = "id = \"a\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\nif = \"Bash(git *)\"";
+        assert!(build_err(source).is_none());
+    }
+
+    #[test]
+    fn passthrough_leaves_out_event_and_handler() {
+        let m = HookManifest::from_toml_str(&manifest(
+            "id = \"a\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\nevent = \"Stop\"\nstatusMessage = \"x\"\ntimeout = 7",
+        ))
+        .unwrap();
+        let entry = &m.hooks[0];
+        assert_eq!(
+            entry
+                .passthrough("claude")
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["statusMessage", "timeout"]
+        );
+        assert!(entry.passthrough("codex").is_empty());
+        assert_eq!(entry.timeout_override("claude"), Some(7));
+        assert_eq!(entry.timeout_override("codex"), None);
     }
 
     #[test]

@@ -617,6 +617,8 @@ fn converge_on(
     let armed_paths = ArmedPaths {
         launcher: &launcher,
         token: &token,
+        grim_home,
+        root,
         host_os: HostOs::current(),
         scope,
     };
@@ -630,9 +632,10 @@ fn converge_on(
         )
         .0
         .roots
-        .get(&token)
-        .map(|entry| entry.hooks.clone())
-        .unwrap_or_default(),
+        .values()
+        .filter(|entry| entry.root == root.display())
+        .flat_map(|entry| entry.hooks.clone())
+        .collect(),
         None => Vec::new(),
     };
 
@@ -723,7 +726,7 @@ fn converge_on(
     // entry is missing degrades to no-match ⇒ exit 0, whereas a table entry with
     // no registration is inert. Both orders are safe; this one leaves no window
     // in which a client can invoke a launcher that finds nothing to do.
-    let write = match super::hook_dispatch::converge_root(grim_home, &guard, &token, root, &union) {
+    let write = match converge_scope_roots(grim_home, &guard, &token, root, &per_client) {
         Ok(write) => write,
         Err(e) => return dispatch_failure(e, &surfaces, grim_home, confine, policy.invocation()),
     };
@@ -808,8 +811,9 @@ fn converge_on(
             .filter(|armed| unregistered.contains(&armed.client))
         {
             armed.rows.clear();
+            armed.row_roots.clear();
         }
-        if let Err(e) = super::hook_dispatch::converge_root(grim_home, &guard, &token, root, &union_of(&per_client)) {
+        if let Err(e) = converge_scope_roots(grim_home, &guard, &token, root, &per_client) {
             tracing::warn!(error = %e, "dispatch table could not drop the unregistered clients' rows");
         }
     }
@@ -980,10 +984,59 @@ fn union_of(per_client: &[ArmedClient]) -> Vec<DispatchEntry> {
         .iter()
         .flat_map(|armed| armed.rows.iter().chain(&armed.carried).cloned())
         .collect();
-    union.sort_by(|a, b| {
+    sort_rows(&mut union);
+    union
+}
+
+fn sort_rows(rows: &mut [DispatchEntry]) {
+    rows.sort_by(|a, b| {
         (&a.artifact, &a.id, a.event.as_str(), &a.client).cmp(&(&b.artifact, &b.id, b.event.as_str(), &b.client))
     });
-    union
+}
+
+/// Write this scope's dispatch roots wholesale: the base root, one partition root
+/// per distinct passthrough map, and the removal of any partition root of the
+/// scope that no current hook produces.
+fn converge_scope_roots(
+    grim_home: &Path,
+    guard: &DispatchGuard,
+    base: &RootToken,
+    root: RootScope<'_>,
+    per_client: &[ArmedClient],
+) -> Result<DispatchWrite, DispatchError> {
+    let mut by_root: BTreeMap<RootToken, Vec<DispatchEntry>> = BTreeMap::new();
+    by_root.entry(base.clone()).or_default();
+    for armed in per_client {
+        let pairs = armed
+            .rows
+            .iter()
+            .zip(&armed.row_roots)
+            .chain(armed.carried.iter().zip(&armed.carried_roots));
+        for (row, token) in pairs {
+            by_root.entry(token.clone()).or_default().push(row.clone());
+        }
+    }
+    let (table, _) = grimoire_hook_core::table::read_table_diagnosed(
+        &super::hook_dispatch::dispatch_path(grim_home),
+        &mut Vec::new(),
+    );
+    let display = root.display();
+    for (token, entry) in &table.roots {
+        if entry.root == display {
+            by_root.entry(token.clone()).or_default();
+        }
+    }
+    let mut outcome = DispatchWrite::Unchanged;
+    for (token, mut rows) in by_root {
+        sort_rows(&mut rows);
+        let write = super::hook_dispatch::converge_root(grim_home, guard, &token, root, &rows)?;
+        outcome = match (outcome, write) {
+            (DispatchWrite::Written, _) | (_, DispatchWrite::Written) => DispatchWrite::Written,
+            (DispatchWrite::Removed, _) | (_, DispatchWrite::Removed) => DispatchWrite::Removed,
+            _ => DispatchWrite::Unchanged,
+        };
+    }
+    Ok(outcome)
 }
 
 /// What every registration embeds, resolved once per command: the launcher
@@ -991,6 +1044,9 @@ fn union_of(per_client: &[ArmedClient]) -> Vec<DispatchEntry> {
 struct ArmedPaths<'a> {
     launcher: &'a Path,
     token: &'a RootToken,
+    /// Where the machine key lives, for a partition root's token.
+    grim_home: &'a Path,
+    root: RootScope<'a>,
     host_os: HostOs,
     scope: ConfigScope,
 }
@@ -1032,11 +1088,16 @@ struct ArmedClient {
     registrations: Vec<crate::oci::hook::HookRegistration>,
     /// The dispatch rows of exactly those accepted registrations.
     rows: Vec<DispatchEntry>,
+    /// The root each of `rows` belongs to: the base root, or a partition root for a
+    /// hook that carries registration fields. Parallel to `rows`.
+    row_roots: Vec<RootToken>,
     /// Everything accepted, in desired order. On a named run it also holds the
     /// hooks outside the closure: the order and timeouts a surface must keep.
     every: Vec<crate::oci::hook::HookRegistration>,
     /// The rows a named run keeps for accepted hooks outside its closure.
     carried: Vec<DispatchEntry>,
+    /// Parallel to `carried`, as `row_roots` is to `rows`.
+    carried_roots: Vec<RootToken>,
 }
 
 impl ArmedClient {
@@ -1055,6 +1116,7 @@ impl ArmedClient {
             .and_then(|s| crate::store::read_regular_to_string(s).ok());
         let vendor = self.client.vendor();
         let rows = std::mem::take(&mut self.rows);
+        let roots = std::mem::take(&mut self.row_roots);
         let registrations = std::mem::take(&mut self.registrations);
         let stands = |row: &DispatchEntry| {
             standing.iter().any(|stood| {
@@ -1065,16 +1127,18 @@ impl ArmedClient {
             })
         };
         let mut retired: Vec<String> = Vec::new();
-        for (row, registration) in rows.into_iter().zip(registrations) {
+        for ((row, registration), root) in rows.into_iter().zip(registrations).zip(roots) {
             let named = closure.contains(&(ArtifactKind::Hook, row.artifact.clone()));
             if named || (stands(&row) && runs_retired_shim(vendor, text.as_deref(), &registration)) {
                 if !named && !retired.contains(&row.artifact) {
                     retired.push(row.artifact.clone());
                 }
                 self.rows.push(row);
+                self.row_roots.push(root);
                 self.registrations.push(registration);
             } else if stands(&row) {
                 self.carried.push(row);
+                self.carried_roots.push(root);
             }
         }
         retired
@@ -1129,21 +1193,37 @@ fn register_desired(
     armed: &ArmedPaths<'_>,
 ) -> ArmedClient {
     let vendor = client.vendor();
-    let mut registrations = Vec::with_capacity(desired.len());
-    let mut rows = Vec::with_capacity(desired.len());
+    let mut accepted: Vec<(crate::oci::hook::HookRegistration, DispatchEntry, RootToken)> =
+        Vec::with_capacity(desired.len());
     for hook in desired {
+        // A hook with no passthrough fields for this client stays on the base
+        // root; one with fields gets the partition root of its map.
+        let fields = hook.manifest.passthrough(vendor.name());
+        let token = if fields.is_empty() {
+            armed.token.clone()
+        } else {
+            match super::hook_dispatch::partition_token(armed.grim_home, armed.root, &fields) {
+                Ok(token) => token,
+                Err(e) => {
+                    tracing::warn!(
+                        "hook '{}/{}' not registered for {}: its registration root could not be derived ({e})",
+                        hook.entry.artifact,
+                        hook.entry.id,
+                        vendor.name(),
+                    );
+                    continue;
+                }
+            }
+        };
         match vendor.hook_registration(
             &hook.manifest,
             hook.event,
             armed.launcher,
-            armed.token,
+            &token,
             armed.host_os,
             armed.scope,
         ) {
-            Ok(registration) => {
-                registrations.push(registration);
-                rows.push(hook.entry.clone());
-            }
+            Ok(registration) => accepted.push((registration, hook.entry.clone(), token)),
             Err(decline) => tracing::warn!(
                 "hook '{}/{}' not registered for {}: {}; it gets no dispatch entry there either, so nothing runs \
                  for that client",
@@ -1154,13 +1234,27 @@ fn register_desired(
             ),
         }
     }
+    // Every partition element is written after every base one, so a base
+    // element's position (Codex keys its trust on it) never shifts when a
+    // partition comes or goes. The sort is stable.
+    accepted.sort_by_key(|(_, _, token)| token != armed.token);
+    let mut registrations = Vec::with_capacity(accepted.len());
+    let mut rows = Vec::with_capacity(accepted.len());
+    let mut row_roots = Vec::with_capacity(accepted.len());
+    for (registration, row, token) in accepted {
+        registrations.push(registration);
+        rows.push(row);
+        row_roots.push(token);
+    }
     ArmedClient {
         client,
         surface,
         every: registrations.clone(),
         carried: Vec::new(),
+        carried_roots: Vec::new(),
         registrations,
         rows,
+        row_roots,
     }
 }
 
@@ -1398,7 +1492,7 @@ fn one_per_matcher(registrations: &[crate::oci::hook::HookRegistration]) -> Vec<
 
 /// Whether two registrations land on one surface element.
 fn same_element(a: &crate::oci::hook::HookRegistration, b: &crate::oci::hook::HookRegistration) -> bool {
-    a.event == b.event && a.matcher == b.matcher && a.command == b.command
+    a.event == b.event && a.matcher == b.matcher && a.command == b.command && a.fields == b.fields
 }
 
 /// `Ok(())` for a `NotFound` removal — the target is already gone, which is
@@ -1600,6 +1694,12 @@ fn converge_splice_holding(
             );
             continue;
         };
+        // A group may hold several owned elements (one per partition root), so
+        // an upsert finds the one carrying this element's root.
+        let want = element_root(&handler.element);
+        let ours = |element: &serde_json::Value| {
+            owned_element(element) && element_root(element).is_none_or(|root| Some(root) == want)
+        };
         let path = NestedHandlerPath {
             group: NestedGroupPath {
                 container: handler.shape.container,
@@ -1608,7 +1708,7 @@ fn converge_splice_holding(
                 elements_key: handler.shape.elements_key,
             },
             group_value: &handler.group_value,
-            owned: owned_element,
+            owned: &ours,
         };
         if let Splice::Changed(next) = json_splice::upsert_nested_handler(&text, &path, &handler.element)? {
             text = next;
@@ -1647,26 +1747,38 @@ fn converge_splice_holding(
                 .filter(|(value, _)| value == group_value)
                 .map(|(_, element)| element)
                 .collect();
-            // Wanted comes before held; the exact element wins, then the first
-            // that stands for the registration, else the first owned one.
-            let keeper = wanted
+            // One element is kept per wanted or held target, wanted first: the
+            // exact element wins, then the first that stands for the target, else
+            // the first unclaimed owned one of the target's root.
+            let mut keep: Vec<usize> = Vec::new();
+            for (_, _, target) in wanted
                 .iter()
                 .chain(&held)
-                .find(|(m, g, _)| m == member && g == group_value)
-                .map(|(_, _, target)| {
-                    elements
-                        .iter()
-                        .position(|e| *e == target)
-                        .or_else(|| elements.iter().position(|e| stands_for(e, target)))
-                        .unwrap_or(0)
-                });
+                .filter(|(m, g, _)| m == member && g == group_value)
+            {
+                let free = |at: &usize| !keep.contains(at);
+                let at = (0..elements.len())
+                    .filter(free)
+                    .find(|at| elements[*at] == target)
+                    .or_else(|| {
+                        (0..elements.len())
+                            .filter(free)
+                            .find(|at| stands_for(elements[*at], target))
+                    })
+                    .or_else(|| {
+                        (0..elements.len()).filter(free).find(|at| {
+                            element_root(elements[*at]).is_none_or(|root| Some(root) == element_root(target))
+                        })
+                    });
+                keep.extend(at);
+            }
             let path = NestedHandlerPath {
                 group,
                 group_value,
-                owned: owned_element,
+                owned: &owned_element,
             };
             for (at, element) in elements.into_iter().enumerate() {
-                if keeper == Some(at) {
+                if keep.contains(&at) {
                     continue;
                 }
                 match json_splice::remove_nested_handler(&text, &path, element) {
@@ -1765,10 +1877,12 @@ pub(crate) fn read_table_logged(
 /// mints the machine key or takes the table lock, and any failure reads as no
 /// entry.
 fn root_in_table(grim_home: &Path, root: RootScope<'_>) -> bool {
-    let Ok(Some(token)) = super::hook_dispatch::existing_root_token(grim_home, root) else {
+    let Ok(Some(_)) = super::hook_dispatch::existing_root_token(grim_home, root) else {
         return false;
     };
-    read_table_logged(grim_home).0.roots.contains_key(&token)
+    super::hook_dispatch::scope_roots(&read_table_logged(grim_home).0, root)
+        .next()
+        .is_some()
 }
 
 /// Each hook client's registration surface at one scope, as it read at one moment.
@@ -1836,19 +1950,21 @@ fn armed_elements(
         &super::hook_dispatch::dispatch_path(grim_home),
         &mut Vec::new(),
     );
-    let Some(entry) = table.roots.get(&token) else {
-        return elements;
-    };
     let launcher = super::launcher::path(grim_home);
     let paths = ArmedPaths {
         launcher: &launcher,
         token: &token,
+        grim_home,
+        root,
         host_os: HostOs::current(),
         scope,
     };
     for (client, _) in &surfaces.0 {
         let vendor = client.vendor();
-        let rows: Vec<&DispatchEntry> = entry.hooks.iter().filter(|row| row.client == vendor.name()).collect();
+        let rows: Vec<&DispatchEntry> = super::hook_dispatch::scope_roots(&table, root)
+            .flat_map(|entry| &entry.hooks)
+            .filter(|row| row.client == vendor.name())
+            .collect();
         let armed_row = |hook: &DesiredHook| {
             rows.iter().any(|row| {
                 row.artifact == hook.entry.artifact && row.id == hook.entry.id && row.event == hook.entry.event
@@ -2046,6 +2162,12 @@ fn owned_element(element: &serde_json::Value) -> bool {
             .and_then(serde_json::Value::as_str)
             .is_some_and(command_runs_retired_shim)
         || hook_command::dispatcher_call(element).is_some()
+}
+
+/// The dispatch root an element's launcher call names, or `None` for an element
+/// that makes no such call (the retired shim).
+fn element_root(element: &serde_json::Value) -> Option<String> {
+    hook_command::dispatcher_call(element).map(|call| call.root.to_string())
 }
 
 /// [`super::launcher::runs_legacy_shim`], and the shim's path ends there: a
@@ -2475,6 +2597,12 @@ fn desired_entries(
                 // dispatch table takes the row, `Vendor::hook_registration`
                 // takes the entry, and both must come from this one read.
                 let manifest_entry = hook.clone();
+                // The client's timeout override bounds the launcher too, so the
+                // run fits inside the client's own budget.
+                let timeout = match hook.timeout_override(&output.client) {
+                    Some(limit) => Some(limit.min(hook.timeout.unwrap_or(crate::oci::hook::DEFAULT_TIMEOUT_SECS))),
+                    None => hook.timeout,
+                };
                 // A native-only moment (`<vendor>.event` with no canonical
                 // `event`) has no `CanonicalEvent`, and the dispatch table is
                 // keyed on one. Skipped with a line rather than defaulted: a
@@ -2509,7 +2637,7 @@ fn desired_entries(
                         tier: hook.tier,
                         matcher: hook.matcher,
                         handler: hook.handler,
-                        timeout: hook.timeout,
+                        timeout,
                         payload: hook.payload.unwrap_or_default(),
                         payload_dir: payload_dir.clone(),
                         resolved_digest: resolved_digest.clone(),
@@ -3349,6 +3477,7 @@ mod tests {
     struct ProbeArmedPaths {
         launcher: PathBuf,
         token: RootToken,
+        grim_home: PathBuf,
     }
 
     impl ProbeArmedPaths {
@@ -3356,6 +3485,8 @@ mod tests {
             ArmedPaths {
                 launcher: &self.launcher,
                 token: &self.token,
+                grim_home: &self.grim_home,
+                root: RootScope::Global,
                 host_os: HostOs::Unix,
                 scope: ConfigScope::Global,
             }
@@ -3366,6 +3497,7 @@ mod tests {
         ProbeArmedPaths {
             launcher: crate::install::launcher::path(grim_home),
             token: crate::install::hook_dispatch::root_token(grim_home, RootScope::Global).unwrap(),
+            grim_home: grim_home.to_path_buf(),
         }
     }
 
@@ -3886,8 +4018,10 @@ mod tests {
                 row("gate", crate::oci::hook::HookTier::Gatekeeper),
                 row("watch", crate::oci::hook::HookTier::Observer),
             ],
+            row_roots: Vec::new(),
             every: Vec::new(),
             carried: Vec::new(),
+            carried_roots: Vec::new(),
         };
         let old = r#"{"hooks":{"Stop":[{"hooks":[{"command":"/old/grim-hook.sh"}]}]}}"#;
         assert_eq!(retrusted_gatekeepers(&armed, old), vec!["g/gate".to_string()]);
@@ -3931,6 +4065,7 @@ mod tests {
             command: crate::oci::hook::HookCommand::Argv(Vec::new()),
             shell: None,
             timeout: None,
+            fields: Default::default(),
         };
         let _ = converge_splice(&ClaudeVendor, &surface, &[registration], None);
     }
@@ -5797,6 +5932,7 @@ mod tests {
             command: crate::oci::hook::HookCommand::Shell("/h/grim-hook codex PreToolUse t".to_string()),
             shell: None,
             timeout: Some(30),
+            fields: Default::default(),
         };
         let (bash, write) = (registration("Bash"), registration("Write"));
         let document = |registrations: &[crate::oci::hook::HookRegistration]| {
@@ -6036,8 +6172,10 @@ mod tests {
             surface: Some(file.surface.clone()),
             registrations: vec![codex_entry("Write", None)],
             rows: vec![row],
+            row_roots: vec![RootToken::for_test(&"0".repeat(32))],
             every: vec![codex_entry("Write", None)],
             carried: Vec::new(),
+            carried_roots: Vec::new(),
         };
 
         armed.narrow(&BTreeSet::new(), &standing);
@@ -6725,6 +6863,7 @@ mod tests {
             command: crate::oci::hook::HookCommand::Shell("/h/grim-hook codex PreToolUse t".to_string()),
             shell: None,
             timeout,
+            fields: Default::default(),
         }
     }
 
@@ -6875,5 +7014,220 @@ mod tests {
         let timed = serde_json::to_string(&copilot.hook_file_document(&[exec("Bash", Some(60))]).unwrap()).unwrap();
         assert!(registered_on(&copilot, Some(&timed), &exec("Bash", None)));
         assert!(!registered_on(&copilot, Some(&timed), &exec("Write", None)));
+    }
+
+    /// Entries of one `shell-guard` artifact: `(id, matcher, extra TOML lines)`, each
+    /// an observer at `PreToolUse` with a 30 s timeout.
+    fn passthrough_manifest(entries: &[(&str, &str, &str)]) -> String {
+        let mut text = "schema = 1\nname = \"shell-guard\"\ndescription = \"d\"\n".to_string();
+        for (id, matcher, extra) in entries {
+            text.push_str(&format!(
+                "\n[[hooks]]\nid = \"{id}\"\nevent = \"PreToolUse\"\ntier = \"observer\"\nmatcher = \"{matcher}\"\n\
+                 timeout = 30\ncommand = \"sh guard.sh\"\n{extra}\n"
+            ));
+        }
+        text
+    }
+
+    /// Claude project converge over `manifest`; returns the settings elements at
+    /// `PreToolUse` and the dispatch table's roots.
+    fn converge_passthrough(
+        ws: &Path,
+        home: &Path,
+        manifest: &str,
+    ) -> (Vec<serde_json::Value>, serde_json::Map<String, serde_json::Value>) {
+        let roots = roots_for(home, ws);
+        let root = RootScope::Workspace(ws);
+        let mut state = InstallState::empty(&ws.join("state.json"));
+        let mut record = hook_record(home, root, &["claude"]);
+        let payload = crate::install::hook_dispatch::payload_dir(home, root, "shell-guard");
+        std::fs::write(payload.join(HOOK_MANIFEST_FILE), manifest).unwrap();
+        super::test_fixture::restamp(&mut record, &payload);
+        state.record(record);
+        converge_clients(&state, ws, ConfigScope::Project, &roots, &arming_policy());
+        let settings: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(ws.join(CLAUDE_LOCAL_SETTINGS)).unwrap()).unwrap();
+        let elements = settings["hooks"]["PreToolUse"]
+            .as_array()
+            .map(|groups| {
+                groups
+                    .iter()
+                    .flat_map(|g| g["hooks"].as_array().cloned().unwrap_or_default())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let table: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(crate::install::hook_dispatch::dispatch_path(home))
+                .unwrap_or_else(|_| r#"{"roots":{}}"#.to_string()),
+        )
+        .unwrap();
+        (elements, table["roots"].as_object().unwrap().clone())
+    }
+
+    /// The hook ids a table root runs.
+    fn root_ids(root: &serde_json::Value) -> Vec<&str> {
+        root["hooks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn hooks_with_equal_fields_share_a_partition_and_differing_fields_split() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let manifest = passthrough_manifest(&[
+            ("base", "Bash", ""),
+            ("one", "Bash", "[hooks.claude]\nstatusMessage = \"b\""),
+            ("two", "Bash", "[hooks.claude]\nstatusMessage = \"c\""),
+            ("same", "Bash", "[hooks.claude]\nstatusMessage = \"b\""),
+        ]);
+        let (elements, roots) = converge_passthrough(ws.path(), home.path(), &manifest);
+
+        assert_eq!(elements.len(), 3, "{elements:#?}");
+        let with = |message: &str| elements.iter().find(|e| e["statusMessage"] == message).unwrap();
+        assert_ne!(with("b")["command"], with("c")["command"], "one partition root each");
+        let base = elements.iter().find(|e| e.get("statusMessage").is_none()).unwrap();
+        assert_eq!(roots.len(), 3, "{roots:#?}");
+        // Each launcher call runs only its own partition's hooks.
+        let ids_for = |element: &serde_json::Value| {
+            let command = element["command"]
+                .as_str()
+                .or_else(|| element["args"][2].as_str())
+                .unwrap()
+                .to_string();
+            let args = element["args"].to_string();
+            let (_, root) = roots
+                .iter()
+                .find(|(token, _)| command.contains(token.as_str()) || args.contains(token.as_str()))
+                .unwrap();
+            let mut ids = root_ids(root);
+            ids.sort_unstable();
+            ids.into_iter().map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(ids_for(base), ["base"]);
+        assert_eq!(ids_for(with("b")), ["one", "same"]);
+        assert_eq!(ids_for(with("c")), ["two"]);
+    }
+
+    #[test]
+    fn a_hook_without_fields_keeps_its_element_and_a_vanished_partition_is_reaped() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let plain = passthrough_manifest(&[("base", "Bash", "")]);
+        let (alone, alone_roots) = converge_passthrough(ws.path(), home.path(), &plain);
+
+        let both = passthrough_manifest(&[
+            ("base", "Bash", ""),
+            ("x", "Bash", "[hooks.claude]\nstatusMessage = \"b\""),
+        ]);
+        let (with, with_roots) = converge_passthrough(ws.path(), home.path(), &both);
+        assert_eq!(with.len(), 2);
+        assert_eq!(with_roots.len(), 2);
+        assert!(alone.iter().all(|e| with.contains(e)), "the base element is unchanged");
+
+        let (after, after_roots) = converge_passthrough(ws.path(), home.path(), &plain);
+        assert_eq!(
+            after, alone,
+            "the partition element is removed, the base one is byte-identical"
+        );
+        assert_eq!(after_roots, alone_roots, "the partition root's rows are removed");
+    }
+
+    #[test]
+    fn a_timeout_override_bounds_both_the_element_and_the_dispatch_row() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let manifest = passthrough_manifest(&[("fast", "Bash", "[hooks.claude]\ntimeout = 10")]);
+        let (elements, roots) = converge_passthrough(ws.path(), home.path(), &manifest);
+        assert_eq!(elements.len(), 1);
+        assert_eq!(elements[0]["timeout"], 10);
+        let row = &roots.values().next().unwrap()["hooks"][0];
+        assert_eq!(row["timeout"], 10);
+    }
+
+    /// Codex trusts a hook by `<file>:<event>:<group>:<handler>` and the hash of its
+    /// command text, so adding or removing a partition hook must not move or
+    /// re-hash a base hook.
+    #[test]
+    fn a_codex_partition_comes_and_goes_without_touching_the_base_groups() {
+        let home = tempfile::tempdir().unwrap();
+        let roots = roots_for(home.path(), home.path());
+        let trust = |_: &str, _: &LockedSource| true;
+        let paths = probe_armed_paths(home.path());
+        let groups = |entries: &[(&str, &str, &str)]| {
+            let mut state = InstallState::empty(&home.path().join("state.json"));
+            let mut record = hook_record(home.path(), RootScope::Global, &["codex"]);
+            let payload = crate::install::hook_dispatch::payload_dir(home.path(), RootScope::Global, "shell-guard");
+            std::fs::write(payload.join(HOOK_MANIFEST_FILE), passthrough_manifest(entries)).unwrap();
+            super::test_fixture::restamp(&mut record, &payload);
+            state.record(record);
+            let desired = desired_entries(
+                &CodexVendor,
+                &state,
+                &roots,
+                RootScope::Global,
+                &trust,
+                &Invocation::GLOBAL,
+            );
+            let armed = register_desired(ClientTarget::Codex, None, &desired, &paths.borrow());
+            let every = one_per_matcher(&armed.every);
+            CodexVendor.hook_file_document(&every).unwrap()["hooks"]["PreToolUse"]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        let base = [("a", "Bash", ""), ("b", "Write", "")];
+        // `0p` sorts ahead of both base ids, so only the partition rule keeps it last.
+        let partition = ("0p", "Bash", "[hooks.codex]\nstatusMessage = \"p\"");
+        let before = groups(&base);
+        let with = groups(&[partition, base[0], base[1]]);
+        assert_eq!(before.len(), 2);
+        assert_eq!(with.len(), 3, "{with:#?}");
+        assert_eq!(
+            &with[..2],
+            &before[..],
+            "base groups keep their index, command and hash input"
+        );
+        assert_eq!(with[2]["hooks"][0]["statusMessage"], "p");
+        assert_ne!(with[2]["hooks"][0]["command"], before[0]["hooks"][0]["command"]);
+        assert_eq!(groups(&base), before, "removing the partition restores the file");
+    }
+
+    /// Two partition hooks and a base one on one matcher all read as armed
+    /// elements, not only the base root's hook.
+    #[test]
+    fn the_armed_read_sees_partition_roots_beside_the_base_root() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let manifest = passthrough_manifest(&[
+            ("base", "Bash", ""),
+            ("a", "Bash", "[hooks.claude]\nstatusMessage = \"a\""),
+            ("b", "Bash", "[hooks.claude]\nstatusMessage = \"b\""),
+        ]);
+        let roots = roots_for(home.path(), ws.path());
+        let root = RootScope::Workspace(ws.path());
+        let mut state = InstallState::empty(&ws.path().join("state.json"));
+        let mut record = hook_record(home.path(), root, &["claude"]);
+        let payload = crate::install::hook_dispatch::payload_dir(home.path(), root, "shell-guard");
+        std::fs::write(payload.join(HOOK_MANIFEST_FILE), manifest).unwrap();
+        super::test_fixture::restamp(&mut record, &payload);
+        state.record(record);
+        converge_clients(&state, ws.path(), ConfigScope::Project, &roots, &arming_policy());
+
+        let now = surface_snapshot(ws.path(), ConfigScope::Project);
+        let armed = armed_elements(
+            &now,
+            &state,
+            ws.path(),
+            ConfigScope::Project,
+            &roots,
+            &Invocation::GLOBAL,
+        );
+        let mut ids: Vec<_> = armed.iter().map(|a| a.row.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["a", "b", "base"]);
     }
 }

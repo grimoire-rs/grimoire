@@ -319,6 +319,7 @@ impl Vendor for CodexVendor {
             if let Some(timeout) = registration.timeout {
                 handler.insert("timeout".to_string(), serde_json::Value::from(timeout));
             }
+            handler.extend(registration.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
             let mut group = serde_json::Map::new();
             if let Some(matcher) = &registration.matcher {
                 group.insert("matcher".to_string(), serde_json::Value::String(matcher.clone()));
@@ -719,6 +720,25 @@ pub(crate) fn codex_root(codex_home: Option<PathBuf>, home: Option<PathBuf>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hook_file_document_merges_fields_into_the_handler() {
+        let registration = crate::oci::hook::HookRegistration {
+            event: "PreToolUse".to_owned(),
+            matcher: Some("Bash".to_owned()),
+            command: crate::oci::hook::HookCommand::Shell("/h/grim-hook codex".to_owned()),
+            shell: None,
+            timeout: Some(5),
+            fields: [("extra".to_owned(), serde_json::json!({"a": 1}))].into(),
+        };
+        assert_eq!(
+            CodexVendor.hook_file_document(&[registration]).unwrap(),
+            serde_json::json!({"hooks": {"PreToolUse": [{
+                "matcher": "Bash",
+                "hooks": [{"type": "command", "command": "/h/grim-hook codex", "timeout": 5, "extra": {"a": 1}}],
+            }]}})
+        );
+    }
     use std::path::Path;
 
     #[test]

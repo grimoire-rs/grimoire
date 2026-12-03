@@ -43,7 +43,7 @@ use crate::export::resolve::{self, IncludeOrigin, PluginPick, PluginSelection};
 use crate::hook::policy::FLAG_ALSO_GRANTS;
 use crate::install::adoption::{self, ContentMode, NotAttempted, PrepassReport, Unproven, UnprovenOutput};
 use crate::install::client_target::ClientTarget;
-use crate::install::hook_dispatch::existing_root_token;
+use crate::install::hook_dispatch::{existing_root_token, scope_roots};
 use crate::install::hook_registrar::{
     read_table_logged, registration_remedy, root_scope_for, unparseable_surfaces, unregistered_gatekeepers,
 };
@@ -1307,15 +1307,14 @@ pub(crate) fn warn_kept_modified(pruned: &[PrunedArtifact], grim: &Invocation) {
 fn armed_hooks(scope: &scope_resolution::ResolvedScope) -> BTreeSet<String> {
     let grim_home = scope.roots.grim_home.as_path();
     let root = root_scope_for(&scope.workspace, scope.scope);
-    let Ok(Some(token)) = existing_root_token(grim_home, root) else {
+    let Ok(Some(_)) = existing_root_token(grim_home, root) else {
         return BTreeSet::new();
     };
     let (table, _degrade) = read_table_logged(grim_home);
-    table
-        .roots
-        .get(&token)
-        .map(|entry| entry.hooks.iter().map(|row| row.artifact.clone()).collect())
-        .unwrap_or_default()
+    scope_roots(&table, root)
+        .flat_map(|entry| &entry.hooks)
+        .map(|row| row.artifact.clone())
+        .collect()
 }
 
 /// What a named run reads before it converges: the hooks the dispatch table

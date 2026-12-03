@@ -347,6 +347,7 @@ impl Vendor for CopilotVendor {
             if let Some(timeout) = registration.timeout {
                 entry.insert("timeoutSec".to_string(), serde_json::Value::from(timeout));
             }
+            entry.extend(registration.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
             events
                 .entry(registration.event.clone())
                 .or_insert_with(|| serde_json::Value::Array(Vec::new()))
@@ -832,6 +833,29 @@ pub(crate) fn copilot_home_diverges_from_default(copilot_home: Option<PathBuf>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hook_file_document_merges_fields_into_the_entry() {
+        let registration = crate::oci::hook::HookRegistration {
+            event: "PreToolUse".to_owned(),
+            matcher: Some("Bash".to_owned()),
+            command: crate::oci::hook::HookCommand::Argv(vec!["/h/grim-hook".to_owned(), "copilot".to_owned()]),
+            shell: None,
+            timeout: Some(5),
+            fields: [("extra".to_owned(), serde_json::json!({"a": 1}))].into(),
+        };
+        assert_eq!(
+            CopilotVendor.hook_file_document(&[registration]).unwrap(),
+            serde_json::json!({"version": 1, "hooks": {"PreToolUse": [{
+                "type": "command",
+                "exec": "/h/grim-hook",
+                "args": ["copilot"],
+                "matcher": "Bash",
+                "timeoutSec": 5,
+                "extra": {"a": 1},
+            }]}})
+        );
+    }
     use crate::skill::RuleFrontmatter;
     use std::path::Path;
 
