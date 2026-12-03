@@ -243,6 +243,22 @@ with no pinned entry is unchanged. A pinned entry whose member tag is neither
 written by the run nor on the registry still exits `79`, before any push.
 See [pinned members](./publishing.md#pin).
 
+## A pinned range tag freezes the release `grim lock` picks {#pin-range-claim}
+
+After 0.17.0, `grim release --pin` (or `pin = true`) resolves a
+[`requires`](./artifacts.md#requires) tag shaped like a version, such as
+`shared:2.1`, through its [claim](./artifacts.md#what-the-tag-claims) and
+freezes the release [`grim lock`](./commands.md#lock) selects for it. Before, it
+froze the manifest the literal tag `2.1` named.
+
+**What you will see.** A re-release of an artifact pinned from a range tag can
+freeze a different digest than before: the newest release the claim allows,
+where it froze the older one the literal tag named. A claim that no release
+meets now exits `79`, as `grim lock` does, instead of freezing the literal tag.
+Bundle members, a tag that is not a version (a channel such as `stable`) and an
+entry already pinned by digest are unchanged. See
+[publishing dependencies](./publishing.md#requires).
+
 ## Global Claude hooks need Claude Code 2.1.139 {#claude-hooks-exec-form}
 
 After 0.17.0, grim registers Claude Code's global hooks on Linux and macOS

@@ -1041,7 +1041,12 @@ artifact, the same as for [bundle members](#pin). That includes the rule for
 members of the same manifest. A relative reference is
 resolved against the release target first and then pinned absolute. A tag in
 a requirement is a [version claim](./artifacts.md#what-the-tag-claims), and
-`--pin` freezes it to a digest claim, which names one exact manifest.
+`--pin` freezes it to a digest claim, which names one exact manifest. For a tag
+shaped like a version, such as `./shared:2.1`, `--pin` resolves the claim the way
+[`grim lock`](./commands.md#lock) does and freezes the newest release it allows,
+which can be newer than the manifest the literal tag `2.1` names. A claim no
+release meets exits `79`. Any other tag, such as `stable`, freezes the manifest it
+names, and so does every [bundle member](#pin).
 
 ### Publish order {#requires-publish-order}
 

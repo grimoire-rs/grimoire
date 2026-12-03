@@ -38,9 +38,12 @@ use crate::oci::release::{
     resolve_cascade, version_tag,
 };
 use crate::oci::settings::SETTINGS_LAYER_MEDIA_TYPE;
+use crate::oci::version_claim::{Claim, EdgeOrigin, claim_of};
 use crate::oci::version_evidence::{annotated_version, evidence};
 use crate::oci::{Algorithm, ArtifactKind, Digest, Identifier, PinnedIdentifier};
+use crate::resolve::graph::release_for_claim;
 use crate::resolve::resolve_error::{ResolveError, ResolveErrorKind};
+use crate::resolve::resolve_options::ResolveOptions;
 use anyhow::Context as _;
 
 use super::build::{
@@ -349,7 +352,17 @@ pub(crate) async fn run_with(
     // The lock and `grim build` hash stay on the uncompressed tar; only the pushed blob is encoded.
     let (layer_blob, layer) = layer::encode_layer(&packed.tar, args.compression);
     if args.pin {
-        super::grim(pin_members(&access, &mut requires, &repo, push.as_ref(), planned).await)?;
+        super::grim(
+            pin_members(
+                &access,
+                &mut requires,
+                &repo,
+                push.as_ref(),
+                planned,
+                EdgeOrigin::Requires,
+            )
+            .await,
+        )?;
     }
     let requires_layer = requires_layer(&requires)?;
     if args.compression == Compression::Gzip {
@@ -480,7 +493,7 @@ async fn release_bundle(
     // Pinning deliberately freezes a relative member to its absolute,
     // digest-pinned form — reproducibility forfeits late binding.
     if args.pin {
-        super::grim(pin_members(&access, &mut members, repo, push, planned).await)?;
+        super::grim(pin_members(&access, &mut members, repo, push, planned, EdgeOrigin::BundleMember).await)?;
     }
 
     let manifest = BundleManifest::new(members);
@@ -579,7 +592,7 @@ async fn release_mcp(
     }
 
     if args.pin {
-        super::grim(pin_members(&access, &mut requires, repo, push, planned).await)?;
+        super::grim(pin_members(&access, &mut requires, repo, push, planned, EdgeOrigin::Requires).await)?;
     }
     let requires_layer = requires_layer(&requires)?;
     let layer = descriptor
@@ -678,7 +691,7 @@ async fn release_settings(
     }
 
     if args.pin {
-        super::grim(pin_members(&access, &mut requires, repo, push, planned).await)?;
+        super::grim(pin_members(&access, &mut requires, repo, push, planned, EdgeOrigin::Requires).await)?;
     }
     let requires_layer = requires_layer(&requires)?;
     let mut annotations = annotations_for_settings(
@@ -838,6 +851,7 @@ async fn pin_members(
     repo: &Identifier,
     push: Option<&PushTarget>,
     planned: &PlannedTags,
+    origin: EdgeOrigin,
 ) -> Result<(), ResolveError> {
     for member in members.iter_mut() {
         let mid = crate::oci::member_ref::MemberRef::parse(&member.id)
@@ -868,11 +882,19 @@ async fn pin_members(
                 kind,
             )
         };
-        let digest = access
-            .resolve_digest(&net_id, Operation::Resolve)
-            .await
-            .map_err(|e| named(ResolveErrorKind::RegistryUnreachable(e)))?
-            .ok_or_else(|| named(ResolveErrorKind::TagNotFound))?;
+        // A `requires` range tag is a claim: pin the release `grim lock` selects for it.
+        let digest = if let Claim::Range(req) = claim_of(&mid, origin) {
+            let key = (member.kind, member.name.clone());
+            release_for_claim(&key, &net_id, &req, access, &ResolveOptions::default())
+                .await?
+                .digest()
+        } else {
+            access
+                .resolve_digest(&net_id, Operation::Resolve)
+                .await
+                .map_err(|e| named(ResolveErrorKind::RegistryUnreachable(e)))?
+                .ok_or_else(|| named(ResolveErrorKind::TagNotFound))?
+        };
         member.id = mid.clone_with_digest(digest).to_string();
     }
     Ok(())
@@ -2561,9 +2583,16 @@ mod tests {
             name: "x".to_string(),
             id: "../skills/x:0".to_string(),
         }];
-        pin_members(&access, &mut members, &release_target, None, &PlannedTags::default())
-            .await
-            .expect("relative member must resolve then pin");
+        pin_members(
+            &access,
+            &mut members,
+            &release_target,
+            None,
+            &PlannedTags::default(),
+            EdgeOrigin::BundleMember,
+        )
+        .await
+        .expect("relative member must resolve then pin");
         assert_eq!(
             members[0].id,
             format!("localhost:5000/acme/skills/x:0@{digest}"),
@@ -2584,9 +2613,16 @@ mod tests {
             name: "x".to_string(),
             id: "../skills/x:0".to_string(),
         }];
-        let err = pin_members(&access, &mut members, &release_target, None, &PlannedTags::default())
-            .await
-            .expect_err("escaping member must fail");
+        let err = pin_members(
+            &access,
+            &mut members,
+            &release_target,
+            None,
+            &PlannedTags::default(),
+            EdgeOrigin::BundleMember,
+        )
+        .await
+        .expect_err("escaping member must fail");
         assert!(matches!(err.kind, ResolveErrorKind::BundleInvalid(_)), "got {err:?}");
     }
 
@@ -2654,6 +2690,7 @@ mod tests {
             &release_target,
             Some(&push),
             &PlannedTags::default(),
+            EdgeOrigin::BundleMember,
         )
         .await
         .expect("member must resolve via the push endpoint");
@@ -2695,6 +2732,7 @@ mod tests {
             &release_target,
             Some(&push),
             &PlannedTags::default(),
+            EdgeOrigin::BundleMember,
         )
         .await
         .expect("a foreign-registry member resolves where it lives");
@@ -2736,13 +2774,136 @@ mod tests {
         let mut planned = PlannedTags::default();
         planned.record(&member_repo, &["latest".to_string()], &planned_digest);
         let mut members = vec![skill_member("../skills/x:latest")];
-        pin_members(&access, &mut members, &release_target, None, &planned)
-            .await
-            .expect("a planned tag needs no registry");
+        pin_members(
+            &access,
+            &mut members,
+            &release_target,
+            None,
+            &planned,
+            EdgeOrigin::BundleMember,
+        )
+        .await
+        .expect("a planned tag needs no registry");
         assert!(
             members[0].id.ends_with(&format!("@{planned_digest}")),
             "{}",
             members[0].id
+        );
+    }
+
+    /// Publish `tar` under `repo` with every tag in `tags`; returns its digest.
+    async fn push_tagged(access: &Arc<dyn OciAccess>, repo: &Identifier, tar: &[u8], tags: &[&str]) -> Digest {
+        access.push_blob(repo, tar).await.unwrap();
+        let digest = access.push_manifest(repo, &manifest_of(tar)).await.unwrap();
+        for tag in tags {
+            access.put_tag(repo, tag, &digest).await.unwrap();
+        }
+        digest
+    }
+
+    /// Issue 413: the literal tag `2.1` names 2.1.4, the claim `^2.1` selects 2.3.0, as `grim lock` does.
+    #[tokio::test]
+    async fn pin_members_resolves_a_requires_range_tag_through_the_claim() {
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let access: Arc<dyn OciAccess> = Arc::new(MemoryRegistry::new());
+        let repo = Identifier::parse("localhost:5000/acme/skills/shared").unwrap();
+        let old = push_tagged(&access, &repo, b"shared 2.1.4", &["2.1.4", "2.1", "2"]).await;
+        let new = push_tagged(&access, &repo, b"shared 2.3.0", &["2.3.0", "2.3", "2", "latest"]).await;
+        assert_ne!(old, new);
+
+        let release_target = Identifier::parse("localhost:5000/acme/skills/drive").unwrap();
+        let mut requires = vec![skill_member("localhost:5000/acme/skills/shared:2.1")];
+        pin_members(
+            &access,
+            &mut requires,
+            &release_target,
+            None,
+            &PlannedTags::default(),
+            EdgeOrigin::Requires,
+        )
+        .await
+        .expect("range claim resolves");
+        assert_eq!(requires[0].id, format!("localhost:5000/acme/skills/shared:2.1@{new}"));
+    }
+
+    /// No release fits the claim: 79, as `grim lock` refuses, not a silent literal fallback.
+    #[tokio::test]
+    async fn pin_members_refuses_a_requires_range_no_release_fits() {
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let access: Arc<dyn OciAccess> = Arc::new(MemoryRegistry::new());
+        let repo = Identifier::parse("localhost:5000/acme/skills/shared").unwrap();
+        push_tagged(&access, &repo, b"shared 1.0.0", &["1.0.0", "1.0", "1"]).await;
+
+        let release_target = Identifier::parse("localhost:5000/acme/skills/drive").unwrap();
+        let mut requires = vec![skill_member("localhost:5000/acme/skills/shared:2.1")];
+        let err = pin_members(
+            &access,
+            &mut requires,
+            &release_target,
+            None,
+            &PlannedTags::default(),
+            EdgeOrigin::Requires,
+        )
+        .await
+        .expect_err("nothing in ^2.1");
+        assert!(
+            matches!(err.kind, ResolveErrorKind::NoMatchingVersion { .. }),
+            "{err:?}"
+        );
+    }
+
+    /// A bundle member's tag is literal by contract: `2.1` pins what `2.1` names.
+    #[tokio::test]
+    async fn pin_members_keeps_a_bundle_member_range_tag_literal() {
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let access: Arc<dyn OciAccess> = Arc::new(MemoryRegistry::new());
+        let repo = Identifier::parse("localhost:5000/acme/skills/shared").unwrap();
+        let old = push_tagged(&access, &repo, b"shared 2.1.4", &["2.1.4", "2.1", "2"]).await;
+        push_tagged(&access, &repo, b"shared 2.3.0", &["2.3.0", "2.3", "2", "latest"]).await;
+
+        let release_target = Identifier::parse("localhost:5000/acme/bundles/tools").unwrap();
+        let mut members = vec![skill_member("localhost:5000/acme/skills/shared:2.1")];
+        pin_members(
+            &access,
+            &mut members,
+            &release_target,
+            None,
+            &PlannedTags::default(),
+            EdgeOrigin::BundleMember,
+        )
+        .await
+        .expect("literal member resolves");
+        assert_eq!(members[0].id, format!("localhost:5000/acme/skills/shared:2.1@{old}"));
+    }
+
+    /// A non-semver tag on a `requires` edge keeps the literal lookup.
+    #[tokio::test]
+    async fn pin_members_keeps_a_requires_channel_tag_literal() {
+        use crate::oci::access::memory_registry::MemoryRegistry;
+
+        let access: Arc<dyn OciAccess> = Arc::new(MemoryRegistry::new());
+        let repo = Identifier::parse("localhost:5000/acme/skills/shared").unwrap();
+        let stable = push_tagged(&access, &repo, b"shared stable", &["stable"]).await;
+        push_tagged(&access, &repo, b"shared 2.3.0", &["2.3.0", "2.3", "2", "latest"]).await;
+
+        let release_target = Identifier::parse("localhost:5000/acme/skills/drive").unwrap();
+        let mut requires = vec![skill_member("localhost:5000/acme/skills/shared:stable")];
+        pin_members(
+            &access,
+            &mut requires,
+            &release_target,
+            None,
+            &PlannedTags::default(),
+            EdgeOrigin::Requires,
+        )
+        .await
+        .expect("channel tag resolves");
+        assert_eq!(
+            requires[0].id,
+            format!("localhost:5000/acme/skills/shared:stable@{stable}")
         );
     }
 
@@ -2761,9 +2922,16 @@ mod tests {
         let mut planned = PlannedTags::default();
         planned.record(&member_repo, &["2.1.0".to_string()], &sha("b"));
         let mut members = vec![skill_member("../skills/x:latest")];
-        pin_members(&access, &mut members, &release_target, None, &planned)
-            .await
-            .expect("the registry answers a tag the plan lacks");
+        pin_members(
+            &access,
+            &mut members,
+            &release_target,
+            None,
+            &planned,
+            EdgeOrigin::BundleMember,
+        )
+        .await
+        .expect("the registry answers a tag the plan lacks");
         assert!(members[0].id.ends_with(&format!("@{digest}")), "{}", members[0].id);
     }
 
@@ -2782,9 +2950,16 @@ mod tests {
         let mut planned = PlannedTags::default();
         planned.record(&pull_member, &["0".to_string()], &planned_digest);
         let mut members = vec![skill_member("../skills/x:0")];
-        pin_members(&access, &mut members, &release_target, Some(&push), &planned)
-            .await
-            .expect("the plan is keyed by the pull name");
+        pin_members(
+            &access,
+            &mut members,
+            &release_target,
+            Some(&push),
+            &planned,
+            EdgeOrigin::BundleMember,
+        )
+        .await
+        .expect("the plan is keyed by the pull name");
         assert_eq!(members[0].id, format!("pull.example/acme/skills/x:0@{planned_digest}"));
     }
 
@@ -2799,9 +2974,16 @@ mod tests {
             name: "foo".to_string(),
             id: "../skills/foo".to_string(),
         }];
-        let err = pin_members(&access, &mut members, &release_target, None, &PlannedTags::default())
-            .await
-            .expect_err("an empty registry has no such tag");
+        let err = pin_members(
+            &access,
+            &mut members,
+            &release_target,
+            None,
+            &PlannedTags::default(),
+            EdgeOrigin::BundleMember,
+        )
+        .await
+        .expect_err("an empty registry has no such tag");
         let msg = err.to_string();
         assert!(msg.contains("'foo' ("), "{msg}");
         assert!(msg.contains("/skills/foo:latest): tag not found"), "{msg}");
