@@ -290,6 +290,14 @@ actually triggered a tool call through it. A `PostToolUse` result rewrite throug
 `hookSpecificOutput.updatedToolOutput` follows Qoder's documentation and was not run. No Qoder hook has been seen firing
 from a grim registration yet.
 
+Qoder's `Stop` event takes no verdict from grim. Qoder's CLI hooks page names
+`deny` as the blocking token, and its SDK page names `block`. Grim cannot pick
+one without a run, and a wrong token would let a gatekeeper that never blocks
+pass as armed. A `gatekeeper` at `Stop` is therefore declined on Qoder, and
+`grim status` reads `not-registered`. An `observer` at `Stop` arms. A run on `qodercli` 1.1.102 on 2026-12-03 could not settle the
+token: it answered "Not logged in", so every Qoder cell on this page is
+documented, not verified.
+
 ### Settings: project scope is Claude-only {#gap-settings}
 
 [Settings][settings-kind] (experimental) apply on thirteen clients. Only
