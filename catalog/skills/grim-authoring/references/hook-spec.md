@@ -566,7 +566,9 @@ only. Qoder declines a `PreToolUse` `mutator` at every scope. Its hook schema
 has no input rewrite field, so that entry is `declined`, never degraded. A
 `PostToolUse` result rewrite follows its documentation and was not run.
 Qoder's registration is unverified at both scopes: no Qoder hook has been seen
-firing from a grim registration yet. Every
+firing from a grim registration yet. A `gatekeeper` at `Stop` declines on Qoder, because its CLI and SDK
+documentation disagree on the blocking token (`deny` or `block`) and no run has
+settled it. Every
 other client declines hooks. Hooks arm on Linux and macOS. On Windows they arm
 for Claude only, and every other client reports `not-armed` with cause
 `platform-unsupported`.

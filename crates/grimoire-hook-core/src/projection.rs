@@ -513,4 +513,25 @@ mod tests {
             );
         }
     }
+
+    /// Qoder's Stop verdict stays empty (the CLI docs say `deny`, the SDK docs
+    /// say `block`), and only PostToolUse rewrites a result, verbatim, at the
+    /// CLI-documented field.
+    #[test]
+    fn qoder_stop_has_no_verdict_and_only_post_tool_use_rewrites_a_result() {
+        let row = |event| projection_for("qoder", event).expect("row");
+        let stop = row(CanonicalEvent::Stop);
+        assert!(stop.verdict.is_empty() && stop.reason.is_empty());
+        assert!(stop.verdict_tokens.is_empty());
+        for event in [
+            CanonicalEvent::PreToolUse,
+            CanonicalEvent::SessionStart,
+            CanonicalEvent::Stop,
+        ] {
+            assert!(row(event).result_rewrite.is_none(), "{event}");
+        }
+        let target = row(CanonicalEvent::PostToolUse).result_rewrite.expect("rewrite target");
+        assert_eq!(target.path, "hookSpecificOutput.updatedToolOutput");
+        assert_eq!(target.wrap, ResultWrap::Verbatim);
+    }
 }

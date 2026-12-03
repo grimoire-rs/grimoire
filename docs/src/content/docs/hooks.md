@@ -839,6 +839,12 @@ to the model in a live run on 2026-12-03. The Qoder and Copilot forms are
 documented, not verified: Qoder had no login, and Copilot is not installed on
 the test host.
 
+[Qoder][qoder] has no verdict at `Stop` in grim's table: its CLI documentation
+names `deny` and its SDK documentation names `block`, and grim writes neither
+without a run. A `gatekeeper` at `Stop` declines on Qoder, and the other
+clients keep it. The run that could settle the token did not happen: `qodercli`
+1.1.102 answered "Not logged in" on 2026-12-03.
+
 [Codex][codex] takes no `context` at `Stop`. It fails a `Stop` hook whose answer
 has any `hookSpecificOutput` member, and its context field lives under that
 member. Grim writes none there and drops the `context` with a warning. A

@@ -471,6 +471,17 @@ covers both: no Qoder hook has been observed firing, and the project
 registration is documented, not verified. `qodercli` 1.1.102 answered "Not logged
 in" on 2026-12-03.
 
+*Residual, #432 (2026-12-03).* The Qoder `Stop` row keeps `verdict: &[]` and
+`reason: &[]`: the CLI hooks page says `deny` and the SDK page says `block`, and
+under DD-16 a cell on disagreeing sources stays empty with the disagreement as
+its reason. Mechanical consequence: a gatekeeper requires a verdict column, so a
+`gatekeeper` at Qoder `Stop` declines `TierUnsupported`; an observer arms, and
+the row still carries `continue`/`stopReason`, which no tier can reach there. The rows that did land on unambiguous
+documentation are `hookSpecificOutput.updatedToolOutput` at `PostToolUse`
+(verbatim) and the `systemMessage` column. No live probe: `qodercli` 1.1.102
+answered "Not logged in" (one attempt, scratch `QODER_CONFIG_DIR`). A later
+logged-in run decides the `Stop` token and may fill the row (additive).
+
 The full amended contract set — **C-015…C-026**, of which C-022 carries A2 and
 C-009 carries A3 — plus threat rows 13/14 and the re-controls on rows 1/2/4/10
 live in the plan's Component Contracts section and are normative there rather
@@ -2196,6 +2207,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#432) | **A8 residual: Qoder `Stop` verdict stays empty.** CLI docs say `deny`, SDK docs say `block` (DD-16), so a `gatekeeper` at Qoder `Stop` declines; `updatedToolOutput` and the user-message column land on documentation. `qodercli` 1.1.102, 2026-12-03: not run, no login. |
 | 2026-12-03 | Hook parity loop (#424) | **A1 / A8 amended: Qoder arms at project scope.** `.qoder/settings.local.json` is the project surface and `.git/info/exclude` carries the ignore rule (not `.gitignore`, which is tracked); I1 unchanged; Codex and Copilot stay global-only and `grim status` names their tracked-file reason. Not run: Qoder had no login (1.1.102). |
 | 2026-12-03 | Hook parity loop (#431) | **A14: native non-command handlers, `schema = 2`, identity record; D1 note; threat-model I2 note.** `[hooks.<client>] handler` (`prompt`, `agent`, `http`, `mcp_tool`) adds a client-run element beside the launcher element; `schema = 2` required; per-client support; owned by marker or recorded hash in `$GRIM_HOME/hooks/native_elements/`; five new exit-65 refusals. Claude 2.1.335 prompt handler at `Stop` live 2026-12-03; Codex `mcp_tool`, Copilot, Qoder documented, not verified. |
 | 2026-12-03 | Hook parity loop (#421) | **A13: native events are dispatchable; amends D3.** `<client>.event` name rule, addressing and the `EventNotDeclared` decline shown as `<client>: <decline>`, advisory warn-only known names, dispatch row `event` holds the native name, launcher selects native rows, answer is the merged `vendor` object with the last hook winning per field, no mutator. Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; Qoder and Copilot not run. |
