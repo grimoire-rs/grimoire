@@ -45,7 +45,7 @@ preferences, not copies. Team-shared — commit it.
   Contract detail: `docs/src/content/docs/stability.md`,
   `.agents/adr/adr_render_layout_stability.md`.
 - Discussions: `.agents/discussions/` (hex default) — `/hex-discuss`
-  artifacts; `State: active` there arms the hex-state no-edit rule. Most recently drained: `harness-mods-artifact-kind.md` (→ architect, 2026-11-18).
+  artifacts; `State: active` there arms the hex-state no-edit rule. Most recently drained: `hook-parity-loop.md` (→ loop, 2026-12-02).
 - Worktrees: agent worktrees at the hex default `.agents/worktrees/`
   (gitignored); human feature worktrees are siblings `../grimoire-wt-<topic>`
   (`AGENTS.md` › "Workflow"). Whoever creates one removes it.
@@ -105,6 +105,20 @@ research-axes:
   `nox-review` has no model flag and inherits that global default.
 
 ## Memory
+
+- **Active plan (2026-12-02, hex-plan xhigh, no ADR):** `.agents/plans/plan_hook_parity_loop.md`, state `plan-approved`, branch `hex/hook-parity-loop`, next: `/hex-execute .agents/plans/plan_hook_parity_loop.md`. Seventeen issues [#418](https://github.com/grimoire-rs/grimoire/issues/418) to [#434](https://github.com/grimoire-rs/grimoire/issues/434); contract wave, then three code pipelines (response, envelope/dispatch/arming, registration), then fixture and live proof, then one serial records pipeline. Planner rulings PD-1 to PD-15 are the planner's, not owner decisions; PD-9 diverges from the discussion's `.gitignore` wording for #424 (`.git/info/exclude`, untracked intent kept).
+  **Pitfall:** one commit per issue with a contract wave and cross-pipeline issues needs a trailer per working commit (`Hex-Issue: #N`) and a recompose by trailer at finalize; the schema golden is regenerated per commit, never merged by hand.
+  **Pitfall:** on this host Agent spawns return asynchronously even when the brief says foreground; wait on the completion notice, never poll the transcript file.
+
+- **Discussion drained (2026-12-02, → loop):**
+  `.agents/discussions/hook-parity-loop.md`. One unattended loop fixes the 17 hook-parity issues [#418](https://github.com/grimoire-rs/grimoire/issues/418) to [#434](https://github.com/grimoire-rs/grimoire/issues/434) (tracked in [#417](https://github.com/grimoire-rs/grimoire/issues/417)) and ends in one pull request from `main` with 17 linear commits, one `Fixes #N` each.
+  - Owner rule: everything a hook can do in a native client is reachable through grim, by passthrough where no common concept exists; the loop proves it with a parity matrix per client.
+  - Owner rule: additive only. No existing hook interface breaks except through the two bug fixes (#418, #419).
+  - Owner decisions: open passthrough for vendor-native events (#421); the shell-tool mutator refusal is lifted (#427); project scope only through an untracked file, so Qoder gets it and Codex and Copilot stay global-only (#424); native handler types are registered as written beside the launcher (#431); six new clients are built and listed as supported without a live run (#434); work without a live run still closes its issue.
+  - Loop grant, for this loop only: push its feature branch, open the pull request, dispatch CI including the deep tier. It never merges and never pushes to `main`.
+  - Five open questions ride with recommendations, first among them how #421, #429 and #431 stay additive against the items `stability.md` freezes.
+  Research: `.agents/research/research_hook_parity_loop_{recon,delivery_shapes,history}.md`.
+  **Pitfall:** `ProjectionRow` (seven issues), `assemble` (four) and `hook_registration` (five) are true conflict zones; cut pipelines along them, not along issue numbers.
 
 - **Active plan (2026-12-01, hex-plan high, no ADR):** `.agents/plans/bugfix_plan_publish_pinned_members.md`, state `review`, finalized 2026-12-01 on `fix/publish-pinned-members` onto `main` `9ab3615c` ([#414](https://github.com/grimoire-rs/grimoire/issues/414)), next: the owner merges the pull request. Two `grim publish` bugs with `pin = true`: a dry run resolves a member of the same manifest on the registry (fails 79, or previews a stale pin), and a real run without cascade pushes the members and then fails on the pinned entry. Fix: a planned-tags map that `pin_members` reads first, and a planning pass before the first push when an entry pins. Eight contracts, eight scenarios, P1 fix then P2 records. Out of scope: [#413](https://github.com/grimoire-rs/grimoire/issues/413). Two open questions ride with recommendations; the plan's decisions 1 to 5 are the planner's, not owner decisions.
   **Pitfall:** on a `requires` edge a bare reference and `:latest` are the same claim (`version_claim.rs:83`); only a bundle member's tag is literal.
