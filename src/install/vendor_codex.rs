@@ -270,6 +270,12 @@ impl Vendor for CodexVendor {
         hook_config_path(workspace, scope)
     }
 
+    fn hooks_disabled(&self, scope: ConfigScope) -> Option<bool> {
+        let config = settings_config_path(scope, codex_root(env_dir("CODEX_HOME"), home_dir()))?;
+        let text = std::fs::read_to_string(config).ok()?;
+        super::codex_trust::hooks_feature_disabled(&text)
+    }
+
     /// Shell form through `cmd /C` on Windows, which cannot carry an embedded quote.
     fn hook_command_form(&self, _scope: ConfigScope, _host_os: HostOs) -> CommandForm {
         CommandForm::Shell(WindowsShell::Cmd)

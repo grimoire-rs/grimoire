@@ -1780,6 +1780,8 @@ payload = "stdin"
     /// The event echo is required by claude, codex and qoder and by no copilot
     /// row — the fact `RESPONSE_PROJECTION` used to omit (WP-K stub finding
     /// F-6). Qoder's CLI discriminates `hookSpecificOutput` on `hookEventName`.
+    /// Codex Stop is the one codex row without it: Codex fails a Stop hook whose
+    /// answer carries any `hookSpecificOutput`.
     ///
     /// Asserted per row rather than per client, because the column is per row:
     /// the point of moving it here was that "which clients require it" stops
@@ -1787,7 +1789,9 @@ payload = "stdin"
     #[test]
     fn only_claude_codex_and_qoder_rows_echo_the_firing_event() {
         for row in RESPONSE_PROJECTION {
-            let expected = matches!(row.client, "claude" | "codex" | "qoder").then_some(EVENT_ECHO_FIELD);
+            let codex_stop = row.client == "codex" && row.event == CanonicalEvent::Stop;
+            let expected =
+                (matches!(row.client, "claude" | "codex" | "qoder") && !codex_stop).then_some(EVENT_ECHO_FIELD);
             assert_eq!(
                 row.event_echo, expected,
                 "{}/{}: the echo requirement moved without a decision",

@@ -217,6 +217,17 @@ fn a_codex_deny_with_a_blank_reason_carries_the_fallback() {
 }
 
 #[test]
+fn a_codex_ask_is_answered_as_a_deny_with_its_reason() {
+    let doc = codex_pre_tool_use(r#"cat >/dev/null; printf '%s' '{"decision":"ask","reason":"confirm"}'"#);
+    assert_eq!(doc["decision"], "block", "{doc}");
+    let nested = &doc["hookSpecificOutput"];
+    assert_eq!(nested["permissionDecision"], "deny", "{doc}");
+    assert_eq!(nested["permissionDecisionReason"], "confirm", "{doc}");
+    assert_eq!(doc["reason"], "confirm", "{doc}");
+    assert!(!doc.to_string().contains("\"ask\""), "{doc}");
+}
+
+#[test]
 fn rows_with_no_opinion_exit_zero_with_empty_stdout() {
     let f = Fixture::new();
     f.write_table(&Fixture::table_of(vec![f.row("o", "observer", SILENT)]));

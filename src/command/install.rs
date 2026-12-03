@@ -146,7 +146,7 @@ pub async fn run(ctx: &Context, args: &InstallArgs) -> anyhow::Result<(InstallRe
     )?;
 
     record_changed(ctx, &run.items, &scope.set);
-    let armed = armed_after_convergence(ctx.grim_home(), &scope.workspace, scope.scope);
+    let armed = armed_after_convergence(ctx, &scope, &target, Some(&lock));
     finish(run, &armed)
 }
 
@@ -453,7 +453,7 @@ async fn dev_install(
         .await,
     )?;
 
-    let armed = armed_after_convergence(ctx.grim_home(), &scope.workspace, scope.scope);
+    let armed = armed_after_convergence(ctx, scope, &target, Some(&synth));
     finish(run, &armed)
 }
 
@@ -525,10 +525,9 @@ pub(crate) fn fresh_lock(
 /// The `(client, tier)` pairs the dispatch table holds per hook, after
 /// convergence has run.
 ///
-/// Read from the table rather than re-derived from the trust gates: `grim
-/// status` and `grim hook list` already answer "is this armed?" from the same
-/// file, and a third *derivation* is how three commands come to disagree about
-/// one hook. This is a third consumer of one source.
+/// Read from the table, then narrowed by `status::retain_running`, so a row
+/// the client will not run (flag off, hooks disabled, approval pending) is not
+/// reported armed and the three commands agree about one hook.
 ///
 /// Uses [`hook_dispatch::existing_root_token`], which never creates the machine
 /// key. A report path must not mint arming key material, and by the time this
@@ -539,11 +538,13 @@ pub(crate) fn fresh_lock(
 /// report that failed to describe it would turn a completed install into an
 /// error (I3).
 fn armed_after_convergence(
-    grim_home: &std::path::Path,
-    workspace: &std::path::Path,
-    scope: crate::config::ConfigScope,
+    ctx: &Context,
+    resolved: &ResolvedScope,
+    target: &InstallTarget,
+    lock: Option<&crate::lock::grimoire_lock::GrimoireLock>,
 ) -> std::collections::BTreeMap<String, Vec<crate::api::install_report::ArmedEntry>> {
     use crate::install::hook_dispatch;
+    let (grim_home, workspace, scope) = (ctx.grim_home(), &resolved.workspace, resolved.scope);
     let mut out: std::collections::BTreeMap<String, Vec<crate::api::install_report::ArmedEntry>> =
         std::collections::BTreeMap::new();
     let root = crate::install::hook_registrar::root_scope_for(workspace, scope);
@@ -567,6 +568,13 @@ fn armed_after_convergence(
     for pairs in out.values_mut() {
         pairs.sort();
         pairs.dedup();
+    }
+    // A row a client will not run is not armed: same verdicts as `grim status`.
+    match super::status::HookArmingInputs::resolve(ctx, resolved, target, lock) {
+        Ok(inputs) => super::status::retain_running(&mut out, &inputs),
+        Err(e) => {
+            tracing::warn!("could not check which armed hooks the clients will run, so `armed` is unfiltered: {e:#}")
+        }
     }
     out
 }

@@ -89,6 +89,19 @@ To arm the hook for an unverified client, run grim on Linux or macOS. On
 Windows it arms for Claude Code. Declaring a hook is never an error, so the
 declaration can stay in `grimoire.toml` for other machines.
 
+## Warning: the client has its hooks switched off {#client-hooks-disabled}
+
+`grim hook list` shows the hook as `not-armed` with cause
+`client-hooks-disabled` for Codex.
+
+This issue occurs when Codex's own `config.toml` under `$CODEX_HOME` sets
+`[features] hooks = false`. Codex then runs no hook, whatever grim registered.
+Grim reads that key at global scope only. A Codex profile or a `--disable
+hooks` switch also stops hooks, and grim cannot see either.
+
+To fix it, set `features.hooks` to `true` in that file or remove the key, then
+run `grim install`.
+
 ## Warning: the hook dispatch table would grow past its limit {#dispatch-full}
 
 `grim install` warns that the hook dispatch table would grow past its

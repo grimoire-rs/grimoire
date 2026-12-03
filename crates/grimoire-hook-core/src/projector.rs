@@ -225,10 +225,22 @@ pub fn project(
     // alone. The token comes from the row, because one canonical `deny` is
     // `block` in codex's coarse `decision` and `deny` in its
     // `permissionDecision`.
-    if response.decision != Decision::None {
+    //
+    // On a row whose `allow` is honoured only with a rewrite, a rewrite alone
+    // is the allow, and an `allow` with no rewrite is dropped.
+    let decision = if row.allow_requires_mutation && response.updated_input.is_some() {
+        match response.decision {
+            Decision::None => Decision::Allow,
+            other => other,
+        }
+    } else {
+        response.decision
+    };
+    if decision != Decision::None {
         let mut written = 0_usize;
         for (target, tokens) in row.verdict.iter().zip(row.verdict_tokens) {
-            let token = match response.decision {
+            let token = match decision {
+                Decision::Allow if row.allow_requires_mutation && response.updated_input.is_none() => None,
                 Decision::Allow => tokens.allow,
                 Decision::Deny => tokens.deny,
                 Decision::Ask => tokens.ask,
@@ -246,18 +258,12 @@ pub fn project(
             // **restrictive** one refuses: the pair was `Declined` for
             // `gatekeeper` and a registration outlived the decline, which is grim
             // about to invent a spelling it never verified.
-            if response.decision == Decision::Allow {
+            if decision == Decision::Allow {
                 diagnostics.push(Diagnostic::warn(format!(
                     "{client} cannot express an `allow` at {event}, so the verdict was dropped and \
                      the client's own approval flow applies"
                 )));
-            } else if response.decision == Decision::Ask
-                && let Some((target, token)) = row
-                    .verdict
-                    .iter()
-                    .zip(row.verdict_tokens)
-                    .find_map(|(target, tokens)| tokens.deny.map(|deny| (target, deny)))
-            {
+            } else if decision == Decision::Ask && row.verdict_tokens.iter().any(|tokens| tokens.deny.is_some()) {
                 // `ask` degrades to `deny` where the pair cannot express it
                 // (audit finding P-4). Before this, an `ask` at `PostToolUse` or
                 // `Stop` — where `verdict_tokens` carries `deny: Some("block")`
@@ -280,8 +286,12 @@ pub fn project(
                 // events (`allow`/`deny` both project), so only `ask` is
                 // inexpressible — a per-verdict fact, not a per-tier one — and a
                 // hand-pushed manifest never runs `grim build` at all (P-3).
-                write_at(&mut document, target, serde_json::Value::String(token.to_owned()));
-                written += 1;
+                for (target, tokens) in row.verdict.iter().zip(row.verdict_tokens) {
+                    if let Some(deny) = tokens.deny {
+                        write_at(&mut document, target, serde_json::Value::String(deny.to_owned()));
+                        written += 1;
+                    }
+                }
                 diagnostics.push(Diagnostic::warn(format!(
                     "{client} cannot express an `ask` at {event}; it was reported as a block so the \
                      hook's reason still reaches the user — the author asked to escalate, not to deny"
@@ -290,7 +300,10 @@ pub fn project(
                 return Err(unpermitted("decision"));
             }
         }
-        if written > 0 && !row.reason.is_empty() {
+        // An `allow` on a rewrite-only row carries no reason of its own: grim does
+        // not invent one for a verdict that blocks nothing.
+        let bare_allow = row.allow_requires_mutation && decision == Decision::Allow && response.reason.is_none();
+        if written > 0 && !row.reason.is_empty() && !bare_allow {
             // The reason companion travels with the verdict and only with it: a
             // reason with no verdict to explain is not a thing any v1 client
             // accepts, and codex enforces its presence in its output parser
@@ -562,7 +575,6 @@ mod tests {
 
     /// The codex `PreToolUse` row writes an `allow` only together with a rewrite.
     #[test]
-    #[ignore = "contract C-201: enabled by #420 A2"]
     fn codex_allow_is_written_only_with_a_rewrite() {
         let allow = CanonicalResponse {
             decision: Decision::Allow,
@@ -587,6 +599,94 @@ mod tests {
             Some("allow")
         );
         assert!(read_at(&rewritten, "hookSpecificOutput.updatedInput").is_some());
+    }
+
+    fn codex_pre_tool_use(response: &CanonicalResponse) -> (serde_json::Value, Vec<Diagnostic>) {
+        let mut diagnostics = Vec::new();
+        let doc = super::project(
+            "codex",
+            CanonicalEvent::PreToolUse,
+            "PreToolUse",
+            response,
+            &mut diagnostics,
+        )
+        .expect("projects");
+        (doc, diagnostics)
+    }
+
+    #[test]
+    fn a_codex_allow_without_a_rewrite_writes_no_verdict_and_one_warning() {
+        let allow = CanonicalResponse {
+            decision: Decision::Allow,
+            reason: Some("fine".to_string()),
+            ..CanonicalResponse::default()
+        };
+        let (doc, diagnostics) = codex_pre_tool_use(&allow);
+        assert!(!doc.to_string().contains("approve"), "{doc}");
+        assert!(read_at(&doc, "decision").is_none(), "{doc}");
+        assert!(
+            read_at(&doc, "hookSpecificOutput.permissionDecision").is_none(),
+            "{doc}"
+        );
+        assert!(read_at(&doc, "reason").is_none(), "{doc}");
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    }
+
+    #[test]
+    fn a_codex_ask_is_written_as_a_deny_with_the_reason_at_both_paths() {
+        let ask = CanonicalResponse {
+            decision: Decision::Ask,
+            reason: Some("confirm".to_string()),
+            ..CanonicalResponse::default()
+        };
+        let (doc, _) = codex_pre_tool_use(&ask);
+        assert_eq!(
+            read_at(&doc, "decision").and_then(serde_json::Value::as_str),
+            Some("block"),
+            "{doc}"
+        );
+        assert_eq!(
+            read_at(&doc, "hookSpecificOutput.permissionDecision").and_then(serde_json::Value::as_str),
+            Some("deny"),
+            "{doc}"
+        );
+        assert_eq!(
+            read_at(&doc, "reason").and_then(serde_json::Value::as_str),
+            Some("confirm"),
+            "{doc}"
+        );
+        assert_eq!(
+            read_at(&doc, "hookSpecificOutput.permissionDecisionReason").and_then(serde_json::Value::as_str),
+            Some("confirm"),
+            "{doc}"
+        );
+        assert!(!doc.to_string().contains("\"ask\""), "{doc}");
+    }
+
+    #[test]
+    fn a_codex_mutator_only_rewrite_is_a_nested_allow_with_no_top_level_decision() {
+        let rewrite = CanonicalResponse {
+            updated_input: Some(serde_json::json!({"path": "a"})),
+            ..CanonicalResponse::default()
+        };
+        let (doc, diagnostics) = codex_pre_tool_use(&rewrite);
+        assert_eq!(
+            read_at(&doc, "hookSpecificOutput.permissionDecision").and_then(serde_json::Value::as_str),
+            Some("allow"),
+            "{doc}"
+        );
+        assert_eq!(
+            read_at(&doc, "hookSpecificOutput.updatedInput"),
+            Some(&serde_json::json!({"path": "a"}))
+        );
+        assert!(read_at(&doc, "decision").is_none(), "{doc}");
+        assert!(read_at(&doc, "reason").is_none(), "{doc}");
+        assert!(
+            read_at(&doc, "hookSpecificOutput.permissionDecisionReason").is_none(),
+            "{doc}"
+        );
+        assert!(!doc.to_string().contains("approve"), "{doc}");
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }
 
     /// **Publisher-controlled text reaches the client with control characters

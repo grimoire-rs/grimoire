@@ -346,7 +346,7 @@ At `PreToolUse`:
 | Client | Verdict field | `updated_input` |
 |---|---|---|
 | [Claude Code][claude] | `hookSpecificOutput.permissionDecision` | `hookSpecificOutput.updatedInput` |
-| [Codex][codex] | `decision` (`approve` or `block`) and `hookSpecificOutput.permissionDecision` | `hookSpecificOutput.updatedInput` |
+| [Codex][codex] | `decision` (`block`) and `hookSpecificOutput.permissionDecision` (`deny`, or `allow` beside a rewrite) | `hookSpecificOutput.updatedInput` |
 | [Copilot][copilot] | `hookSpecificOutput.permissionDecision` | `hookSpecificOutput.updatedInput` |
 | [Qoder][qoder] (unverified, no live firing test yet) | `hookSpecificOutput.permissionDecision` | not supported |
 
@@ -356,13 +356,20 @@ handler gave no reason gets the text `denied by grim hook <artifact>/<id>`, on
 every client, because Codex rejects an empty reason. An empty or blank reason
 takes that default text too.
 
-At `PostToolUse` and `Stop`, most clients accept only a blocking verdict. Where
-a client cannot express a verdict at that event, grim adjusts it:
+At `PostToolUse` and `Stop`, most clients accept only a blocking verdict. Codex
+also has no `ask` or bare `allow` at `PreToolUse`. Where a client cannot express
+a verdict at that event, grim adjusts it:
 
 - `ask` becomes `deny`, with the reason attached.
-- `allow` is dropped with a warning, and the client's own flow applies.
+- `allow` is dropped with a warning, and the client's own flow applies. On
+  Codex at `PreToolUse` an `allow` is written only beside an `updated_input`
+  rewrite.
 - A verdict or rewrite the client has no field for at all yields no answer,
   with a warning.
+
+[Codex][codex] takes no `context` at `Stop`. It fails a `Stop` hook whose answer
+has any `hookSpecificOutput` member, and its context field lives under that
+member. Grim writes none there and drops the `context` with a warning.
 
 ## Global-only clients {#global-only}
 

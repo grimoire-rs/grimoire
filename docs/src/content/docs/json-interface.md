@@ -835,6 +835,7 @@ after the table says.
 | `not-armed` | `grim-home-shared` | Windows only: `GRIM_HOME` is not a local path under `%USERPROFILE%` or `%LOCALAPPDATA%`, such as a UNC path. Another host could then run this host's launcher, or on a settings row change this host's settings records. Give each host its own local `GRIM_HOME`. |
 | `not-armed` | `binding-name-reserved` | A hook is bound under a name grim keeps under `$GRIM_HOME/hooks` (`bin`, `consent`, `dispatch.json`, `dispatch.json.lock`, `grim-hook`, `grim-hook.exe`, `payload`, `root-key`), or under a name ending in `.exe`, `.com`, `.bat` or `.cmd`. Rename the binding in `grimoire.toml`. |
 | `not-armed` | `platform-unsupported` | grim runs on Windows and the client is not one that arms there yet (only Claude Code does), so grim registers nothing for it. Reported once the flag and consent gates are clear. Until then the gate's own cause shows. See [hooks do not arm on Windows](./hooks-troubleshooting.md#platform-unsupported). |
+| `not-armed` | `client-hooks-disabled` | The client's own config file turns its hooks feature off (Codex: `features.hooks = false` in `$CODEX_HOME/config.toml`, read at global scope only), so the client runs no hook. Set the key to `true` or remove it, then re-run `grim install`. A profile or a command-line switch that disables hooks is invisible to grim. |
 | `not-armed` | `not-registered` | grim registered nothing for this client, so nothing runs. Five causes share this token: the entry's tier at that event or its matcher made translation lossy; this hook's [installed payload cannot be used](./hooks-troubleshooting.md#payload-unarmable), such as one gone, edited, unreadable, or a `hook.toml` that does not read, parse or pass `grim build`'s rules, which costs that hook alone while the others still arm; the client's own hook config could not be edited (unreadable, unparseable, or at project scope resolving outside the workspace through a symlink); the [dispatch table](./hooks-troubleshooting.md#dispatch-full) is at its 1 MiB cap and this workspace's rows were not added; or the machine's dispatch table is one this grim cannot read (newer schema, unparseable, or over the size cap), so it was [left untouched](./hooks-troubleshooting.md#dispatch-unreadable). Re-run `grim install` to see which one it reports. |
 | `not-armed` | `surface-user-owned` | The client's own hook file (Codex `hooks.json`, Copilot `hooks/grim.json`) exists and grim did not write it, so grim neither overwrites nor deletes it. Move the file aside, then re-run `grim install`. |
 | `not-armed` | `dispatch-lock-held` | Another `grim install` holds the dispatch lock. **The only `transient: true` cause.** |
@@ -877,6 +878,8 @@ client with its cause.
 
 A refused `GRIM_HOME` reads `not-armed` with its own cause, and `outputs` stays
 `[]`. grim believes no settings record or consent record under a home it refused.
+
+For a hook whose dispatch row is present, grim reports the first cause that applies in this order: `binding-name-reserved`, `feature-flag-off`, `client-hooks-disabled`, `client-trust-pending`, then the consent causes. The `armed` list on an `install` row leaves out a client that `grim status` would flag for one of the middle three.
 
 New causes may be added in a minor release under the [additive
 policy](#null-policy). Treat an unrecognized `cause` as "not armed, reason
