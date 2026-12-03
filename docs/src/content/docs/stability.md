@@ -757,6 +757,8 @@ never affects the exit code.
 - A `mutator` hook is valid at `PostToolUse` as well as `PreToolUse`, and may return `updated_result`, a replacement tool result. `grim build` still refuses a mutator at `SessionStart` and `Stop` with exit 65. See [Result rewrite](./hooks.md#handler-result-rewrite).
 - The Codex Hook cell in the [clients matrix](./clients.md) reads `◐` instead of `✓`. Codex has no field for a rewritten tool result, so a `PostToolUse` mutator is declined there.
 - The Claude Code `hookSpecificOutput.updatedToolOutput` is an object, not a string, for a string `updated_result` over a `tool_response` that is an object with a string `stdout`. That object is the client's own, with `stdout` replaced.
+- A hook `matcher` that is a glob (`*` or `?` other than the whole-string `*`) registers after 0.17.0, as an anchored regular expression in the client's matcher field. Before, grim declined it on every client. Exact names, `A|B` alternations and match-all register as before. See [Glob matchers](./hooks.md#handler-matchers).
+- After 0.17.0, `grim build` refuses a hook `matcher` with an empty `|` branch, such as `a||b`, with exit code 65. Before, it built.
 
 ## The compatibility promise {#promise}
 

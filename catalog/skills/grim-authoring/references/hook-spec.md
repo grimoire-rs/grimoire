@@ -183,8 +183,9 @@ hook 'native-only' declares tier 'mutator' on a native-only event: 'mutator' req
 
 ## Matchers
 
-A `matcher` is an exact tool name or a glob in grim's own dialect,
-translated into each target client's dialect at registration time. It is
+A `matcher` is an exact tool name, an `A|B` alternation, or a glob in grim's
+own dialect. `*` matches any run of characters and `?` matches one. Grim
+translates it into each target client's dialect at registration time. It is
 **not a regex**, and the charset is an allowlist — `[A-Za-z0-9_*?./-|]`,
 at most 256 bytes:
 
@@ -200,13 +201,30 @@ An allowlist rather than a denylist of quotes and control characters is
 deliberate: a denylist still admits bidi and homoglyph characters that let
 a matcher spoof what an approval prompt displays.
 
-The format documents three forms as translating losslessly to every client
-that hosts hooks — an exact name (`Bash`), a `*` glob, and `A|B`
-alternation — so those are the safe choices; anything else risks a
-per-client decline. An **empty** matcher is refused at build, because Claude
-reads it as match-all while Copilot rejects it outright, so no translation is
-both faithful and non-skipped. Omit the key instead of writing
-`matcher = ""`.
+A glob such as `mcp__github__*` selects one MCP server's tools. Grim
+registers it as the anchored regex `^(?:mcp__github__.*)$`: per `|` branch, `.`
+becomes `\.`, `*` becomes `.*` and `?` becomes `.`. An exact name, an
+alternation and the whole-string `*` register as before, byte for byte. Grim's
+launcher matches the glob itself, so the client's regex and the launcher select
+the same tools.
+
+Claude Code 2.1.335 and Codex 0.173.0 fired a `mcp__alpha__*` hook for one MCP
+server's tools only, in a run on 2026-12-03. Codex names such a tool
+`mcp__alpha__grim_status`. The other clients get the same regex and were not
+run.
+
+An **empty** matcher is refused at build, because Claude reads it as match-all
+while Copilot rejects it outright. So is an empty `|` branch (`a||b`, or a
+leading or trailing `|`), because a regex client reads it as match-everything.
+Omit the key instead of writing `matcher = ""`.
+
+```
+$ grim build ./hooks/meta-guard --kind hook
+invalid matcher 'a||b': an empty '|' branch matches every tool on a regex client
+```
+
+A client whose matcher cannot take the regex form declines the pair with
+`MatcherNotLossless`. No client does today.
 
 ## The Handler
 
@@ -559,6 +577,7 @@ Every row below fails `grim build` with **exit 65**.
 | `mutator` at `SessionStart` or `Stop` | `tier 'mutator' is not valid at event 'Stop'` |
 | `gatekeeper` on a verdictless event | `tier 'gatekeeper' is not valid at event 'SessionStart'` |
 | `mutator` on a native-only moment | `declares tier 'mutator' on a native-only event: 'mutator' requires event = "PreToolUse" or "PostToolUse"` |
+| An empty `\|` branch in `matcher` | `invalid matcher 'a||b': an empty '|' branch matches every tool on a regex client` |
 | Regex or other stray characters in `matcher` | `invalid matcher '^Bash$': expected only [A-Za-z0-9_*?./-\|]` |
 | `matcher` over 256 bytes | `matcher of 257 bytes exceeds the 256-byte limit` |
 | `matcher = ""` | `an empty matcher is ambiguous across clients; omit 'matcher' to match every tool` |
