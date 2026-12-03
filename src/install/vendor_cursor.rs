@@ -109,7 +109,36 @@ const CURSOR_SETTINGS_FIELDS: &[SettingsField] = &[
     SettingsField::new("/network/useHttp1ForAgent", Ty::Bool, Scalar, GlobalOnly),
 ];
 
+/// Native hook events cursor documents.
+const KNOWN_NATIVE_EVENTS: &[&str] = &[
+    "sessionStart",
+    "sessionEnd",
+    "preToolUse",
+    "postToolUse",
+    "postToolUseFailure",
+    "subagentStart",
+    "subagentStop",
+    "beforeShellExecution",
+    "afterShellExecution",
+    "beforeMCPExecution",
+    "afterMCPExecution",
+    "beforeReadFile",
+    "afterFileEdit",
+    "beforeSubmitPrompt",
+    "preCompact",
+    "stop",
+    "afterAgentResponse",
+    "afterAgentThought",
+    "beforeTabFileRead",
+    "afterTabFileEdit",
+    "workspaceOpen",
+];
+
 impl Vendor for CursorVendor {
+    fn known_native_events(&self) -> &'static [&'static str] {
+        KNOWN_NATIVE_EVENTS
+    }
+
     fn name(&self) -> &'static str {
         "cursor"
     }

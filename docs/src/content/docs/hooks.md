@@ -221,6 +221,100 @@ Claude Code 2.1.335 wrote `statusMessage` into the element in a run on
 2026-12-03. Whether the client shows the text is documented, not verified: a
 `-p` run shows none, and the display needs an interactive session.
 
+## Native events {#native-events}
+
+Grim has four events of its own: `PreToolUse`, `PostToolUse`, `SessionStart`
+and `Stop`. A client can fire others, such as `UserPromptSubmit`. A hook
+reaches one by naming it for that client:
+
+```toml
+[[hooks]]
+id   = "prompt-guard"
+tier = "gatekeeper"
+argv = ["sh", "${GRIM_HOOK_DIR}/guard.sh"]
+
+[hooks.claude]
+event = "UserPromptSubmit"
+```
+
+The name is a letter followed by up to 63 letters, digits or underscores.
+`grim build` refuses anything else with exit code 65. A name that is one of
+the four events, or the client's own spelling of one, means that event for the
+client. The override replaces a canonical `event` for that client only.
+
+A hook with no canonical `event` runs only on the clients whose table names one.
+Every other client declines it, and `grim status` and `grim hook list` show
+`<client>: the hook names a native event for other clients only`. Grim keeps
+no table of a client's events. A name it does not know builds and installs with
+one warning, and registers as written, so a misspelled name registers and
+never fires. `grim hook list` shows the event as `<client>.<Name>`.
+
+At a native event grim composes no verdict. The answer is the `vendor` object
+of the invoking client, merged across hooks as
+[Vendor fields](#handler-vendor) describes. Hooks run in run order,
+gatekeepers and then observers. Each field is written by the last hook in run
+order that sets it, so the strictest-verdict rule does not apply. Grim drops
+`decision`, `reason`, `user_message`, `stop` and the rewrites with one warning,
+because they have no native spelling. A native event with no `vendor` object
+and no `context` for the client writes nothing and exits `0`.
+
+`context` is the one canonical member a native event can use. A hook that sets
+`context` and no `vendor` object makes grim print the text as plain stdout, but
+only at the events where the client reads it:
+
+| Client | Event | Plain `context` |
+|---|---|---|
+| Claude Code | `WorktreeCreate` | Printed. Verified on 2.1.335 on 2026-12-03. |
+| Claude Code | `UserPromptSubmit` | Printed. Documented, not verified. |
+| Kiro | `UserPromptSubmit` | Printed. Documented, not verified. |
+| Every other client and event | any | Not printed. |
+
+At every other event, such as Codex `PreCompact`, stdout stays empty. Codex
+treats non-JSON stdout there as invalid, and Gemini CLI rejects plain text.
+The audit trail records `plain context is not written at this native event`.
+
+Control characters are escaped, and no newline follows the text. Several hooks'
+`context` join in run order. At `WorktreeCreate` the joined text is the one
+path Claude reads, so install only one such hook per workspace. When a `vendor`
+object is set too, the JSON answer wins, and grim drops `context` with the same
+warning.
+For `WorktreeCreate`, Claude Code takes the working directory of a new worktree from that text:
+
+```toml
+[[hooks]]
+id   = "worktree-dir"
+tier = "observer"
+argv = ["sh", "${GRIM_HOOK_DIR}/make-worktree.sh"]
+
+[hooks.claude]
+event = "WorktreeCreate"
+```
+
+The script prints `{"context": "<dir>"}`. It must also create `<dir>` as a git
+repository, because Claude refuses any other directory. On 2026-12-03, Claude
+Code 2.1.335 used that directory as the session working directory.
+
+The tier sets the run order and nothing else. A `mutator` is declined at a
+native event, because a rewrite is an input rewrite and a native event has no
+field for one. The envelope carries the native name in `event` and
+`native_event`. A `matcher` applies to `tool_name` when the payload carries
+one, and otherwise the hook runs, because the client has already chosen the
+event. As at any event, a gatekeeper whose handler gave no usable verdict is
+withheld.
+
+```json
+{"vendor": {"claude": {"decision": "block", "reason": "not today"}}}
+```
+
+Claude Code 2.1.335 and Codex 0.173.0 blocked a prompt at `UserPromptSubmit`
+from that answer in a live run on 2026-12-03. Claude showed the reason. `codex
+exec` showed that the prompt was blocked and printed no reason. Qoder and
+Copilot were not run: Qoder had no login, and Copilot is not installed on the
+test host.
+
+A 0.17.0 launcher does not run a native-event hook. It skips the row until
+`grim install` of a later grim writes the launcher again.
+
 ## Handler contract {#handler-contract}
 
 A handler is the program a `[[hooks]]` entry names with `argv` or `command`. It

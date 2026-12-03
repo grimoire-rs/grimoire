@@ -284,7 +284,49 @@ const CLAUDE_SETTINGS_FIELDS: &[SettingsField] = &[
     SettingsField::new("/sandbox/filesystem/allowRead", Ty::StringList, Set, Both),
 ];
 
+/// Native hook events claude documents.
+const KNOWN_NATIVE_EVENTS: &[&str] = &[
+    "SessionStart",
+    "Setup",
+    "UserPromptSubmit",
+    "UserPromptExpansion",
+    "PreSkillShellCommand",
+    "PreToolUse",
+    "PermissionRequest",
+    "PermissionDenied",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PostToolBatch",
+    "Notification",
+    "MessageDisplay",
+    "SubagentStart",
+    "SubagentStop",
+    "TaskCreated",
+    "TaskCompleted",
+    "Stop",
+    "StopFailure",
+    "TeammateIdle",
+    "InstructionsLoaded",
+    "ConfigChange",
+    "CwdChanged",
+    "DirectoryAdded",
+    "FileChanged",
+    "WorktreeCreate",
+    "WorktreeRemove",
+    "PreCompact",
+    "PostCompact",
+    "PreModelSwitch",
+    "PostModelSwitch",
+    "Elicitation",
+    "ElicitationResult",
+    "SessionEnd",
+];
+
 impl Vendor for ClaudeVendor {
+    fn known_native_events(&self) -> &'static [&'static str] {
+        KNOWN_NATIVE_EVENTS
+    }
+
     fn name(&self) -> &'static str {
         "claude"
     }

@@ -173,8 +173,8 @@ pub struct Invocation<'a> {
     /// from the dispatch table's own `root` field. Diagnostics and the
     /// envelope's `scope` member; never matched against anything (C-007).
     pub scope: &'a str,
-    /// The canonical firing event.
-    pub event: CanonicalEvent,
+    /// The canonical firing event; `None` at a client's own event.
+    pub event: Option<CanonicalEvent>,
     /// The client's own spelling of that event, needed because the event echo
     /// must carry the **firing** name.
     pub native_event: &'a str,
@@ -187,6 +187,13 @@ pub struct Invocation<'a> {
     /// Where the audit records go (C-012). The trail is the dispatch table's
     /// sibling of the dispatch table.
     pub audit: &'a AuditLog,
+}
+
+impl<'a> Invocation<'a> {
+    /// The name the envelope and the audit trail record: canonical, or the client's own.
+    fn event_name(&self) -> &'a str {
+        self.event.map_or(self.native_event, |event| event.as_str())
+    }
 }
 
 /// Partition `armed` into Decision O's phases, preserving declaration order
@@ -336,7 +343,7 @@ pub fn compose(
         outcomes.push(invoke(entry, invocation, raw, threaded, logged, deadline, diagnostics));
     }
 
-    settle_vendor_verdicts(invocation.client, Some(invocation.event), &mut outcomes, diagnostics);
+    settle_vendor_verdicts(invocation.client, invocation.event, &mut outcomes, diagnostics);
     Composition {
         response: assemble(&outcomes, input.as_deref(), &rewrote),
         withheld: withheld_cause(&outcomes),
@@ -420,7 +427,7 @@ pub fn record_no_matches(invocation: &Invocation<'_>, declined: &[&DispatchEntry
         .map(|entry| {
             AuditRecord::new(&AuditInput {
                 hook_id: &entry.id,
-                event: entry.event,
+                event: invocation.event_name(),
                 client: invocation.client,
                 tier: entry.tier,
                 correlation_id: invocation.correlation_id,
@@ -542,7 +549,7 @@ fn invoke(
     let record = |outcome: AuditOutcome, verdict: Option<AuditVerdict>, sizes: (usize, usize), changed: &[String]| {
         AuditRecord::new(&AuditInput {
             hook_id: &entry.id,
-            event: entry.event,
+            event: invocation.event_name(),
             client: invocation.client,
             tier: entry.tier,
             // The envelope's own id, so the record joins to the stdin grim
@@ -569,7 +576,7 @@ fn invoke(
     };
 
     let meta = EnvelopeMeta {
-        event: invocation.event,
+        event: invocation.event_name(),
         native_event: invocation.native_event,
         client: invocation.client,
         scope: invocation.scope,
@@ -682,14 +689,15 @@ fn invoke(
 
     // A rewrite counts only at its own event: the input before the tool runs, the result after.
     let at = invocation.event;
-    if at != CanonicalEvent::PreToolUse && response.updated_input.take().is_some() {
+    let name = invocation.event_name();
+    if at != Some(CanonicalEvent::PreToolUse) && response.updated_input.take().is_some() {
         diagnostics.push(Diagnostic::warn(format!(
-            "{hook}: `updated_input` has no effect at {at} and was dropped"
+            "{hook}: `updated_input` has no effect at {name} and was dropped"
         )));
     }
-    if at != CanonicalEvent::PostToolUse && response.updated_result.take().is_some() {
+    if at != Some(CanonicalEvent::PostToolUse) && response.updated_result.take().is_some() {
         diagnostics.push(Diagnostic::warn(format!(
-            "{hook}: `updated_result` has no effect at {at} and was dropped"
+            "{hook}: `updated_result` has no effect at {name} and was dropped"
         )));
     }
 
@@ -727,7 +735,7 @@ fn invoke(
         changed = Vec::new();
     }
     if entry.tier != HookTier::Gatekeeper
-        && crate::projector::strip_vendor_verdict(invocation.client, Some(invocation.event), &mut response.vendor)
+        && crate::projector::strip_vendor_verdict(invocation.client, invocation.event, &mut response.vendor)
     {
         diagnostics.push(Diagnostic::warn(format!(
             "{hook} is declared `{}`, so its client verdict was ignored — only a `gatekeeper` may \
@@ -1623,7 +1631,7 @@ mod tests {
             // one client serves; `claude` matches `hook_dispatch`'s own
             // test-helper default rather than inventing a second convention.
             client: "claude".to_string(),
-            event: CanonicalEvent::PreToolUse,
+            event: crate::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
             tier,
             matcher: None,
             handler,
@@ -1693,7 +1701,7 @@ mod tests {
         Invocation {
             client: "claude",
             scope: "global",
-            event: CanonicalEvent::PreToolUse,
+            event: Some(CanonicalEvent::PreToolUse),
             native_event: "PreToolUse",
             cwd: "/repo",
             session_id: Some("s-1"),
@@ -1919,7 +1927,7 @@ mod tests {
         ];
         let audit = audit_at(dir.path());
         let post = Invocation {
-            event: CanonicalEvent::PostToolUse,
+            event: Some(CanonicalEvent::PostToolUse),
             native_event: "PostToolUse",
             ..invocation(&audit)
         };
@@ -1946,7 +1954,7 @@ mod tests {
         ];
         let audit = audit_at(dir.path());
         let post = Invocation {
-            event: CanonicalEvent::PostToolUse,
+            event: Some(CanonicalEvent::PostToolUse),
             native_event: "PostToolUse",
             ..invocation(&audit)
         };
@@ -1984,7 +1992,7 @@ mod tests {
         )];
         let audit = audit_at(dir.path());
         let post = Invocation {
-            event: CanonicalEvent::PostToolUse,
+            event: Some(CanonicalEvent::PostToolUse),
             native_event: "PostToolUse",
             ..invocation(&audit)
         };

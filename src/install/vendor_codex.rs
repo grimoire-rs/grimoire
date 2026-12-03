@@ -215,7 +215,29 @@ const CODEX_SETTINGS_FIELDS: &[SettingsField] = &[
     ),
 ];
 
+/// Native hook events codex documents.
+const KNOWN_NATIVE_EVENTS: &[&str] = &[
+    "SessionStart",
+    "SessionEnd",
+    "SubagentStart",
+    "PreToolUse",
+    "PermissionRequest",
+    "PostToolUse",
+    "PreModelRequest",
+    "PostModelRequest",
+    "PreCompact",
+    "PostCompact",
+    "UserPromptSubmit",
+    "SubagentStop",
+    "Stop",
+    "Interrupt",
+];
+
 impl Vendor for CodexVendor {
+    fn known_native_events(&self) -> &'static [&'static str] {
+        KNOWN_NATIVE_EVENTS
+    }
+
     fn name(&self) -> &'static str {
         "codex"
     }

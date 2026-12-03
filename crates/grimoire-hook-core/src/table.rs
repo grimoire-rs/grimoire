@@ -101,6 +101,50 @@ impl std::fmt::Display for RootToken {
     }
 }
 
+/// The moment a dispatch row fires on: a canonical event, or a client's own
+/// event name. Both are stored as the one string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DispatchEvent {
+    /// One of the canonical events.
+    Canonical(CanonicalEvent),
+    /// A client's own event name, as written.
+    Native(String),
+}
+
+impl DispatchEvent {
+    /// The stored spelling.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Canonical(event) => event.as_str(),
+            Self::Native(name) => name,
+        }
+    }
+
+    /// The canonical event, or `None` for a native name.
+    pub fn canonical(&self) -> Option<CanonicalEvent> {
+        match self {
+            Self::Canonical(event) => Some(*event),
+            Self::Native(_) => None,
+        }
+    }
+
+    fn from_spelling(spelling: String) -> Self {
+        canonical_event(&spelling).map_or(Self::Native(spelling), Self::Canonical)
+    }
+}
+
+impl Serialize for DispatchEvent {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl PartialEq<CanonicalEvent> for DispatchEvent {
+    fn eq(&self, other: &CanonicalEvent) -> bool {
+        self.canonical() == Some(*other)
+    }
+}
+
 /// One armed hook, as the runtime needs it — the dispatch table's leaf.
 ///
 /// Everything here is grim-resolved at install time. The runtime looks a row up
@@ -160,7 +204,7 @@ pub struct DispatchEntry {
     /// which is the fail-safe direction.
     pub client: String,
     /// The canonical firing event.
-    pub event: CanonicalEvent,
+    pub event: DispatchEvent,
     /// What the handler may do with the moment.
     pub tier: HookTier,
     /// grim's **own** matcher dialect, kept verbatim so grim — not the vendor —
@@ -241,7 +285,7 @@ impl TryFrom<serde_json::Value> for DispatchEntry {
             artifact: text(&mut row, "artifact")?,
             id: text(&mut row, "id")?,
             client: text(&mut row, "client")?,
-            event: canonical_event(&text(&mut row, "event")?).ok_or(BadField("event"))?,
+            event: DispatchEvent::from_spelling(text(&mut row, "event")?),
             tier: HookTier::ALL
                 .into_iter()
                 .find(|t| t.as_str() == tier)
@@ -604,7 +648,7 @@ pub struct Selection {
     /// Whether the table has a root for the invocation's token. `false` is the
     /// benign unknown-root case: the launcher warns under `GRIM_LOG` and exits 0.
     pub root_known: bool,
-    /// The rows addressed to `(client, canonical event)`, fully parsed, in stored
+    /// The rows addressed to `(client, event)`, canonical or native, fully parsed, in stored
     /// order. The tool matcher has not been applied.
     pub rows: Vec<DispatchEntry>,
     /// The root's readable path (`DispatchRoot::root`), diagnostics only; empty when
@@ -674,11 +718,10 @@ impl std::error::Error for TableError {}
 /// (no derive and no `RawValue`: both are a measurable share of the launcher's
 /// size budget, and a table is a few kilobytes), then `schema` (exactly
 /// up to [`DISPATCH_SCHEMA`]; a newer one is an error). An unknown root is an empty
-/// selection, not an error, and so is an event that names no canonical event or
-/// a client with no projection at that event.
+/// selection, not an error, and so is a client with no projection at a canonical event.
 ///
 /// Each row is probed for string `client` and `event`; a failed probe or a
-/// mismatch against `(inv.client, canonical event)` skips the row. A row that
+/// mismatch against `(inv.client, event)` skips the row. A row that
 /// passes the probe must then parse fully or the call errors, because skipping it
 /// could drop a gatekeeper. A root this build cannot read at all is skipped, per
 /// the additive-read rule. **The tool matcher is not evaluated here**; dispatch
@@ -733,27 +776,27 @@ pub fn select(bytes: &[u8], inv: &crate::argv::Invocation) -> Result<Selection, 
         return Ok(selection);
     };
     selection.scope = scope;
-    // An event naming no canonical event addresses no row, and is not an error.
-    let Some(event) = crate::canonical_event(&inv.event) else {
-        selection
-            .diagnostics
-            .push(Diagnostic::debug("event maps to no canonical event; nothing ran"));
-        return Ok(selection);
+    // A canonical event selects canonical rows, any other name selects the rows
+    // naming it; a row naming a canonical spelling was read as that canonical event.
+    let wanted = match crate::canonical_event(&inv.event) {
+        Some(event) => {
+            // A client with no projection at this event is one this build cannot
+            // answer for (a newer client literal, say). Running its gatekeepers only
+            // to drop their verdict would forge a pass, so nothing is selected.
+            if crate::projection_for(&inv.client, event).is_none() {
+                selection.diagnostics.push(Diagnostic::debug(
+                    "no projection for this client and event; nothing ran",
+                ));
+                return Ok(selection);
+            }
+            event.as_str()
+        }
+        None => inv.event.as_str(),
     };
-
-    // A client with no projection at this event is one this build cannot answer
-    // for (a newer client literal, say). Running its gatekeepers only to drop
-    // their verdict would forge a pass, so nothing is selected.
-    if crate::projection_for(&inv.client, event).is_none() {
-        selection.diagnostics.push(Diagnostic::debug(
-            "no projection for this client and event; nothing ran",
-        ));
-        return Ok(selection);
-    }
 
     for row in hooks {
         let addressed = row.get("client").and_then(Value::as_str) == Some(inv.client.as_str())
-            && row.get("event").and_then(Value::as_str) == Some(event.as_str());
+            && row.get("event").and_then(Value::as_str) == Some(wanted);
         if !addressed {
             continue;
         }

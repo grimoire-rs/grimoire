@@ -60,8 +60,8 @@ use std::path::Path;
 
 use serde_json::value::RawValue;
 
+use crate::HookTier;
 use crate::diag::Diagnostic;
-use crate::{CanonicalEvent, HookTier};
 
 /// The envelope's `schema` value — the contract version of the object above,
 /// deliberately the same number as the manifest's
@@ -109,8 +109,8 @@ pub const ENV_ALLOWLIST: [&str; 9] = [
 /// owned copy would be a second place for one of them to drift.
 #[derive(Debug, Clone, Copy)]
 pub struct EnvelopeMeta<'a> {
-    /// The canonical event.
-    pub event: CanonicalEvent,
+    /// The canonical event's name, or the client's own name at a native event.
+    pub event: &'a str,
     /// The client's own spelling of the same moment, needed because
     /// `hookSpecificOutput.hookEventName` must echo the **firing** event on
     /// claude and codex.
@@ -225,7 +225,7 @@ pub fn build(meta: &EnvelopeMeta<'_>, raw: &[u8]) -> Result<Vec<u8>, EnvelopeErr
     let mut out = Vec::with_capacity(raw.len() + ENVELOPE_OVERHEAD_HINT);
     out.push(b'{');
     push_number(&mut out, "schema", ENVELOPE_SCHEMA);
-    push_string(&mut out, "event", meta.event.as_str());
+    push_string(&mut out, "event", meta.event);
     push_string(&mut out, "native_event", meta.native_event);
     push_string(&mut out, "client", meta.client);
     push_string(&mut out, "scope", meta.scope);
@@ -533,7 +533,7 @@ pub fn environment(
     for name in ENV_ALLOWLIST {
         let value = match name {
             "GRIM_HOOK_SCHEMA" => Some(ENVELOPE_SCHEMA.to_string()),
-            "GRIM_HOOK_EVENT" => Some(meta.event.as_str().to_owned()),
+            "GRIM_HOOK_EVENT" => Some(meta.event.to_owned()),
             "GRIM_HOOK_CLIENT" => Some(meta.client.to_owned()),
             "GRIM_HOOK_NAME" => Some(meta.hook.to_owned()),
             "GRIM_HOOK_TIER" => Some(meta.tier.as_str().to_owned()),
@@ -611,7 +611,7 @@ mod tests {
     /// exported `GRIM_HOOK_TOOL` and the envelope's `tool.name` are one value.
     fn meta() -> EnvelopeMeta<'static> {
         EnvelopeMeta {
-            event: CanonicalEvent::PreToolUse,
+            event: "PreToolUse",
             native_event: "PreToolUse",
             client: "codex",
             scope: "project",

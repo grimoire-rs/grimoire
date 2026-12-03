@@ -326,6 +326,10 @@ pub const RESERVED_POLICY_KEY: &str = "policy";
 /// every client name in `ClientTarget::ALL` is a reserved key, and using one
 /// for anything but a vendor override fails `grim build`.
 ///
+/// A client's override table may set `event` to that client's own event name
+/// (a letter, then letters, digits or `_`), which replaces the canonical event
+/// for that client only.
+///
 /// In a client's override table, keys other than `event` and `handler` pass
 /// through to that client's registration element. Keys grim needs to run its
 /// launcher are refused at `grim build`.
@@ -580,6 +584,11 @@ impl HookManifest {
             if let Some(matcher) = &entry.matcher {
                 validate_matcher(matcher)?;
             }
+            for client in entry.vendor.keys() {
+                if let Some(warning) = entry.unknown_native_event(client) {
+                    tracing::warn!("hook '{}': {warning}", entry.id);
+                }
+            }
         }
         self.validate_packed_references(artifact_dir)
     }
@@ -812,6 +821,25 @@ impl HookEntry {
             .unwrap_or_default()
     }
 
+    /// The raw `event` of `client`'s `[hooks.<client>]` table, when it names one.
+    pub fn native_event(&self, client: &str) -> Option<&str> {
+        self.vendor.get(client)?.get("event")?.as_str()
+    }
+
+    /// The warning for a native event `client` does not list, or `None`.
+    ///
+    /// A canonical spelling, or the client's own spelling of one, is not a native name.
+    pub fn unknown_native_event(&self, client: &str) -> Option<String> {
+        let name = self.native_event(client)?;
+        let vendor = client.parse::<ClientTarget>().ok()?.vendor();
+        let known = grimoire_hook_core::canonical_event(name).is_some()
+            || CanonicalEvent::ALL
+                .into_iter()
+                .any(|e| vendor.hook_event_name(e) == Some(name))
+            || vendor.known_native_events().contains(&name);
+        (!known).then(|| format!("event '{name}' is not a known {client} event in this grim; registered as written"))
+    }
+
     /// `client`'s `timeout` override in seconds, when its table carries a valid one.
     pub fn timeout_override(&self, client: &str) -> Option<u64> {
         self.passthrough(client).get("timeout")?.as_u64().filter(|t| *t > 0)
@@ -832,6 +860,15 @@ impl HookEntry {
             .filter_map(serde_json::Value::as_object)
             .any(|table| table.contains_key("event"))
     }
+}
+
+/// Whether `name` fits `^[A-Za-z][A-Za-z0-9_]{0,63}$`: it is an unquoted operand
+/// of the launcher command, which a shell may parse.
+pub(crate) fn native_event_name_valid(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && name.len() <= 64
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Registration keys grim writes itself: they point the client at grim's
@@ -867,6 +904,14 @@ const CLAUDE_IF_EVENTS: &[&str] = &[
 /// run on a tier whose stdout is read, and an unusable `timeout`.
 fn validate_passthrough(entry: &HookEntry) -> Result<(), HookError> {
     for client in entry.vendor.keys() {
+        if let Some(event) = entry.vendor.get(client).and_then(|t| t.get("event"))
+            && !event.as_str().is_some_and(native_event_name_valid)
+        {
+            return Err(HookError::NativeEventName {
+                id: entry.id.clone(),
+                client: client.clone(),
+            });
+        }
         let fields = entry.passthrough(client);
         for (key, value) in &fields {
             if RESERVED_REGISTRATION_KEYS.contains(&key.as_str()) {
@@ -1376,6 +1421,17 @@ pub enum HookError {
         client: String,
         /// The reserved key.
         key: String,
+    },
+    /// A `[hooks.<client>]` `event` that is not a native event name.
+    #[error(
+        "hook '{id}' sets an invalid event in [hooks.{client}]: a native event name is a letter followed by up to \
+         63 letters, digits or underscores"
+    )]
+    NativeEventName {
+        /// The entry id.
+        id: String,
+        /// The client table that carries the event.
+        client: String,
     },
     /// `async` or `asyncRewake` on a `gatekeeper` or `mutator`.
     #[error(
@@ -2258,6 +2314,68 @@ payload = "stdin"
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn a_native_event_name_outside_the_charset_is_refused() {
+        for name in ["Bad Name", "1Start", "", "a.b", "Pre-Tool", "x\\\"y", &"A".repeat(65)] {
+            let err = build_err(&format!(
+                "id = \"a\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.codex]\nevent = \"{name}\""
+            ))
+            .unwrap_or_else(|| panic!("{name:?} must be refused"));
+            assert!(
+                matches!(&err, HookError::NativeEventName { id, client, .. } if id == "a" && client == "codex"),
+                "{name:?}: {err:?}"
+            );
+            assert_eq!(
+                crate::error::classify_error(&anyhow::Error::from(crate::error::Error::Hook(err))),
+                crate::ExitCode::DataError
+            );
+        }
+        let not_text =
+            build_err("id = \"a\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.codex]\nevent = 5").unwrap();
+        assert!(matches!(not_text, HookError::NativeEventName { .. }), "{not_text:?}");
+        for name in ["A", "UserPromptSubmit", "snake_case_9", &"A".repeat(64)] {
+            let source =
+                format!("id = \"a\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.codex]\nevent = \"{name}\"");
+            assert!(build_err(&source).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_native_event_names_itself_in_one_warning() {
+        let entry = |client: &str, name: &str| {
+            let source =
+                format!("id = \"a\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.{client}]\nevent = \"{name}\"");
+            HookManifest::from_toml_str(&manifest(&source)).unwrap().hooks.remove(0)
+        };
+        assert_eq!(
+            entry("claude", "UserPromtSubmit")
+                .unknown_native_event("claude")
+                .as_deref(),
+            Some("event 'UserPromtSubmit' is not a known claude event in this grim; registered as written")
+        );
+        assert_eq!(entry("claude", "UserPromptSubmit").unknown_native_event("claude"), None);
+        assert_eq!(entry("claude", "UserPromptSubmit").unknown_native_event("codex"), None);
+        // A canonical spelling is not a native name at all.
+        assert_eq!(entry("claude", "Stop").unknown_native_event("claude"), None);
+    }
+
+    #[test]
+    fn a_native_event_override_builds_beside_a_canonical_event() {
+        let source = "id = \"a\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\nevent = \"UserPromptSubmit\"";
+        assert!(build_err(source).is_none());
+        let entry = HookManifest::from_toml_str(&manifest(source)).unwrap().hooks.remove(0);
+        assert_eq!(entry.native_event("claude"), Some("UserPromptSubmit"));
+        assert_eq!(entry.native_event("codex"), None);
+    }
+
+    #[test]
+    fn a_native_only_entry_names_an_event_for_its_own_client_only() {
+        let source = "id = \"a\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\nevent = \"UserPromptSubmit\"";
+        let entry = HookManifest::from_toml_str(&manifest(source)).unwrap().hooks.remove(0);
+        assert_eq!(entry.native_event("claude"), Some("UserPromptSubmit"));
+        assert_eq!(entry.native_event("codex"), None);
     }
 
     #[test]

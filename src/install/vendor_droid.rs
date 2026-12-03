@@ -178,7 +178,24 @@ const DROID_SETTINGS_FIELDS: &[SettingsField] = &[
     ),
 ];
 
+/// Native hook events droid documents.
+const KNOWN_NATIVE_EVENTS: &[&str] = &[
+    "PreToolUse",
+    "PostToolUse",
+    "UserPromptSubmit",
+    "Notification",
+    "Stop",
+    "SubagentStop",
+    "PreCompact",
+    "SessionStart",
+    "SessionEnd",
+];
+
 impl Vendor for DroidVendor {
+    fn known_native_events(&self) -> &'static [&'static str] {
+        KNOWN_NATIVE_EVENTS
+    }
+
     fn name(&self) -> &'static str {
         // The CLIENT name. Its on-disk directory is `.factory` — see the
         // module doc; the mismatch is intentional.

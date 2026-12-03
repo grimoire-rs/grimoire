@@ -20,7 +20,7 @@ fn entry(client: &str, event: CanonicalEvent, id: &str) -> DispatchEntry {
         artifact: "guard".to_owned(),
         id: id.to_owned(),
         client: client.to_owned(),
-        event,
+        event: super::DispatchEvent::Canonical(event),
         tier: HookTier::Observer,
         matcher: None,
         handler: HookHandler::Command("true".to_owned()),
@@ -78,6 +78,35 @@ fn an_event_with_no_canonical_event_selects_nothing() {
     let bytes = one_root(vec![row("claude", CanonicalEvent::Stop, "a")]);
     let selection = select(&bytes, &inv("claude", "PermissionRequest", ROOT)).unwrap();
     assert!(selection.rows.is_empty());
+}
+
+fn native_row(client: &str, name: &str, id: &str) -> Value {
+    let mut value = row(client, CanonicalEvent::Stop, id);
+    value["event"] = json!(name);
+    value
+}
+
+#[test]
+fn a_native_invocation_selects_the_rows_naming_that_event_for_its_client() {
+    let bytes = one_root(vec![
+        native_row("claude", "UserPromptSubmit", "a"),
+        native_row("codex", "UserPromptSubmit", "other-client"),
+        native_row("claude", "Notification", "other-event"),
+        row("claude", CanonicalEvent::Stop, "canonical"),
+        native_row("claude", "UserPromptSubmit", "b"),
+    ]);
+    let selection = select(&bytes, &inv("claude", "UserPromptSubmit", ROOT)).unwrap();
+    assert_eq!(
+        selection.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        ["a", "b"]
+    );
+    assert!(selection.rows.iter().all(|r| r.event.canonical().is_none()));
+}
+
+#[test]
+fn a_native_row_is_not_selected_by_a_canonical_invocation() {
+    let bytes = one_root(vec![native_row("claude", "UserPromptSubmit", "a")]);
+    assert!(select_ids(&bytes, &inv("claude", "Stop", ROOT)).is_empty());
 }
 
 #[test]
@@ -417,4 +446,26 @@ fn read_table_diagnosed_returns_the_skipped_row_reasons() {
     assert!(degrade.is_none());
     assert!(table.roots.values().all(|r| r.hooks.is_empty()));
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+}
+
+/// The event is stored as its plain spelling: a canonical row and a native one both
+/// re-read equal.
+#[test]
+fn table_rows_round_trip_byte_identical() {
+    for event in CanonicalEvent::ALL {
+        let written = row("claude", event, "a");
+        assert_eq!(written["event"], json!(event.as_str()));
+        let (table, degrade) = parse_table(&one_root(vec![written.clone()]), &mut Vec::new());
+        assert!(degrade.is_none());
+        let read = table.roots.values().next().unwrap().hooks[0].clone();
+        assert_eq!(read.event, DispatchEvent::Canonical(event));
+        assert_eq!(serde_json::to_value(&read).unwrap(), written);
+    }
+    let mut native = row("claude", CanonicalEvent::Stop, "n");
+    native["event"] = json!("PermissionRequest");
+    let (table, degrade) = parse_table(&one_root(vec![native.clone()]), &mut Vec::new());
+    assert!(degrade.is_none());
+    let read = table.roots.values().next().unwrap().hooks[0].clone();
+    assert_eq!(read.event, DispatchEvent::Native("PermissionRequest".to_owned()));
+    assert_eq!(serde_json::to_value(&read).unwrap(), native);
 }

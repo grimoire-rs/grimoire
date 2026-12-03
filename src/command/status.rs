@@ -671,7 +671,14 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
         // C-022 keys on the **resolved** registry and repository, never on the
         // reference the user typed (B5.4).
         let pinned = locked.and_then(|l| l.source.pinned().cloned());
-        let mut arming = hook_arming_for_row(decl.kind, &decl.name, pinned.as_ref(), hook_inputs.as_ref(), record);
+        let mut arming = hook_arming_for_row(
+            decl.kind,
+            &decl.name,
+            pinned.as_ref(),
+            hook_inputs.as_ref(),
+            record,
+            ctx.grim_home(),
+        );
         warn_unarmed(decl.kind, &decl.name, &arming);
         if let Some(state) = hook_row_state(&arming) {
             entry_state = state;
@@ -857,6 +864,7 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
                 member.source.pinned(),
                 hook_inputs.as_ref(),
                 record,
+                ctx.grim_home(),
             );
             warn_unarmed(member.kind, &member.name, &arming);
             if let Some(state) = hook_row_state(&arming) {
@@ -2587,6 +2595,7 @@ pub fn merge_not_registered(
     installed: &std::collections::BTreeSet<String>,
     armed: impl Fn(&str) -> bool,
     grim: &Invocation,
+    declined: impl Fn(&str) -> Option<crate::install::vendor::HookDecline>,
 ) -> Vec<HookArming> {
     let cause = HookArmingCause::NotRegistered;
     let mut merged: Vec<HookArming> = arming
@@ -2601,7 +2610,10 @@ pub fn merge_not_registered(
         merged.push(HookArming {
             client: client.clone(),
             cause,
-            message: cause.message(grim),
+            message: match declined(client) {
+                Some(reason) => format!("{client}: {reason}"),
+                None => cause.message(grim),
+            },
             transient: cause.transient(),
         });
     }
@@ -2627,6 +2639,7 @@ fn hook_arming_for_row(
     pinned: Option<&PinnedIdentifier>,
     inputs: Option<&HookArmingInputs>,
     record: Option<&InstallRecord>,
+    grim_home: &std::path::Path,
 ) -> Vec<HookArming> {
     let arming = hook_arming(kind, name, pinned, inputs);
     let Some(inputs) = inputs.filter(|_| kind == ArtifactKind::Hook) else {
@@ -2640,6 +2653,10 @@ fn hook_arming_for_row(
         &installed,
         present,
         &inputs.grim,
+        |client| {
+            let root = crate::install::hook_registrar::root_scope_for(&inputs.workspace, inputs.scope);
+            super::hook::list::artifact_decline(grim_home, root, name, client)
+        },
     )
 }
 
@@ -6800,6 +6817,7 @@ mod tests {
             &installed_on(&["claude"]),
             |_| false,
             &crate::config::scope::Invocation::WALKED,
+            |_| None,
         );
         assert_eq!(
             merged.iter().map(|v| (v.client.as_str(), v.cause)).collect::<Vec<_>>(),
@@ -6813,7 +6831,8 @@ mod tests {
                 Vec::new(),
                 &installed_on(&["claude"]),
                 |_| true,
-                &crate::config::scope::Invocation::WALKED
+                &crate::config::scope::Invocation::WALKED,
+                |_| None
             )
             .is_empty()
         );
@@ -6826,7 +6845,8 @@ mod tests {
                 Vec::new(),
                 &installed_on(&[]),
                 |_| false,
-                &crate::config::scope::Invocation::WALKED
+                &crate::config::scope::Invocation::WALKED,
+                |_| None
             )
             .is_empty()
         );
@@ -6838,11 +6858,29 @@ mod tests {
             &installed_on(&["claude"]),
             |_| false,
             &crate::config::scope::Invocation::WALKED,
+            |_| None,
         );
         assert_eq!(
             gated.iter().map(|v| v.cause).collect::<Vec<_>>(),
             [HookArmingCause::FeatureFlagOff],
             "{gated:?}"
+        );
+    }
+
+    /// A known decline names itself in the message, the cause token stays.
+    #[test]
+    fn not_registered_message_names_the_decline() {
+        let merged = merge_not_registered(
+            Vec::new(),
+            &installed_on(&["claude"]),
+            |_| false,
+            &crate::config::scope::Invocation::WALKED,
+            |_| Some(crate::install::vendor::HookDecline::EventNotDeclared),
+        );
+        assert_eq!(merged[0].cause, HookArmingCause::NotRegistered);
+        assert_eq!(
+            merged[0].message,
+            "claude: the hook names a native event for other clients only"
         );
     }
 
@@ -6856,6 +6894,7 @@ mod tests {
             &installed_on(&["codex"]),
             |_| false,
             &crate::config::scope::Invocation::WALKED,
+            |_| None,
         );
         assert_eq!(
             merged.iter().map(|v| (v.client.as_str(), v.cause)).collect::<Vec<_>>(),
@@ -6870,6 +6909,7 @@ mod tests {
             &installed_on(&["codex"]),
             |_| true,
             &crate::config::scope::Invocation::WALKED,
+            |_| None,
         );
         assert_eq!(
             armed.iter().map(|v| v.cause).collect::<Vec<_>>(),
@@ -6911,6 +6951,50 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("codex", HookArmingCause::ClientTrustPending)],
             "{verdicts:?}"
+        );
+    }
+
+    /// A hook naming a Claude-only native event reads, for the other clients, as
+    /// `not-registered` with the decline named in the message.
+    #[test]
+    fn a_status_row_names_the_event_decline_for_clients_that_cannot_address_it() {
+        let home = tempfile::tempdir().unwrap();
+        let payload = crate::install::hook_dispatch::payload_dir(
+            home.path(),
+            crate::install::hook_dispatch::RootScope::Global,
+            "prompt-guard",
+        );
+        std::fs::create_dir_all(&payload).unwrap();
+        std::fs::write(
+            payload.join(crate::oci::hook::HOOK_MANIFEST_FILE),
+            "schema = 1\nname = \"prompt-guard\"\ndescription = \"d\"\n\n[[hooks]]\nid = \"p\"\ntier = \"observer\"\ncommand = \"sh p.sh\"\nclaude = { event = \"UserPromptSubmit\" }\n",
+        )
+        .unwrap();
+        let mut inputs = codex_inputs(Vec::new());
+        inputs.clients = vec![ClientTarget::Codex];
+        let record = InstallRecord {
+            kind: ArtifactKind::Hook,
+            name: "prompt-guard".to_string(),
+            source: crate::lock::locked_source::LockedSource::Registry(pinned('a')),
+            dev: false,
+            outputs: vec![client_output("codex")],
+        };
+        let verdicts = hook_arming_for_row(
+            ArtifactKind::Hook,
+            "prompt-guard",
+            None,
+            Some(&inputs),
+            Some(&record),
+            home.path(),
+        );
+        let not_registered: Vec<_> = verdicts
+            .iter()
+            .filter(|v| v.cause == HookArmingCause::NotRegistered)
+            .map(|v| (v.client.as_str(), v.message.as_str()))
+            .collect();
+        assert_eq!(
+            not_registered,
+            [("codex", "codex: the hook names a native event for other clients only")]
         );
     }
 
@@ -7014,6 +7098,7 @@ mod tests {
             &installed_on(&["codex"]),
             |client| inputs.arms_artifact(client, "g"),
             &inputs.grim,
+            |_| None,
         );
         assert_eq!(
             merged.iter().map(|v| (v.client.as_str(), v.cause)).collect::<Vec<_>>(),
@@ -7026,7 +7111,7 @@ mod tests {
     fn client_hooks_disabled_outranks_a_present_native_element() {
         let inputs = codex_inputs(vec![ClientTarget::Codex]);
         let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
-        let merged = merge_not_registered(verdicts, &installed_on(&["codex"]), |_| true, &inputs.grim);
+        let merged = merge_not_registered(verdicts, &installed_on(&["codex"]), |_| true, &inputs.grim, |_| None);
         assert_eq!(
             merged.iter().map(|v| (v.client.as_str(), v.cause)).collect::<Vec<_>>(),
             [("codex", HookArmingCause::ClientHooksDisabled)],
@@ -7045,6 +7130,7 @@ mod tests {
             &installed_on(&["claude"]),
             |client| inputs.arms_artifact(client, "g"),
             &inputs.grim,
+            |_| None,
         );
         assert_eq!(
             merged.iter().map(|v| (v.client.as_str(), v.cause)).collect::<Vec<_>>(),
@@ -7066,7 +7152,7 @@ mod tests {
         inputs.clients = vec![ClientTarget::Claude];
         let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
         let verdicts = promote_present_gate(verdicts, &inputs, |_| true);
-        let merged = merge_not_registered(verdicts, &installed_on(&["claude"]), |_| true, &inputs.grim);
+        let merged = merge_not_registered(verdicts, &installed_on(&["claude"]), |_| true, &inputs.grim, |_| None);
         assert_eq!(
             merged.iter().map(|v| v.cause).collect::<Vec<_>>(),
             [HookArmingCause::ClientHooksDisabled],
@@ -7160,7 +7246,7 @@ mod tests {
         };
 
         let gated = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
-        let unregistered = merge_not_registered(Vec::new(), &installed_on(&["claude"]), |_| false, &grim);
+        let unregistered = merge_not_registered(Vec::new(), &installed_on(&["claude"]), |_| false, &grim, |_| None);
 
         assert_eq!(gated[0].cause, HookArmingCause::FeatureFlagOff, "{gated:?}");
         assert!(
@@ -7283,6 +7369,7 @@ mod tests {
             &installed_on(&["codex", "claude"]),
             |_| false,
             &crate::config::scope::Invocation::WALKED,
+            |_| None,
         );
         assert_eq!(
             merged.iter().map(|v| v.client.as_str()).collect::<Vec<_>>(),
@@ -10441,7 +10528,7 @@ mod partition_read_tests {
             artifact: "guard".to_string(),
             id: id.to_string(),
             client: "claude".to_string(),
-            event: CanonicalEvent::PreToolUse,
+            event: grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
             tier: HookTier::Observer,
             matcher: None,
             handler: HookHandler::Argv(vec!["true".to_string()]),

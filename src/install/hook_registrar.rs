@@ -1067,9 +1067,9 @@ struct DesiredHook {
     entry: DispatchEntry,
     /// The manifest entry, for the registration assembly site.
     manifest: HookEntry,
-    /// The canonical event, which `HookRegistration` keeps only in the client's
-    /// own spelling.
-    event: CanonicalEvent,
+    /// The event this client fires the hook on, which `HookRegistration` keeps
+    /// only in the client's own spelling.
+    event: grimoire_hook_core::table::DispatchEvent,
 }
 
 /// One client's set **after** the registration verdict: what its surface will
@@ -1217,7 +1217,7 @@ fn register_desired(
         };
         match vendor.hook_registration(
             &hook.manifest,
-            hook.event,
+            hook.event.clone(),
             armed.launcher,
             &token,
             armed.host_os,
@@ -1234,10 +1234,10 @@ fn register_desired(
             ),
         }
     }
-    // Every partition element is written after every base one, so a base
-    // element's position (Codex keys its trust on it) never shifts when a
-    // partition comes or goes. The sort is stable.
-    accepted.sort_by_key(|(_, _, token)| token != armed.token);
+    // Every partition or native-event element is written after every base one,
+    // so a base element's position (Codex keys its trust on it) never shifts
+    // when one comes or goes. The sort is stable.
+    accepted.sort_by_key(|(_, row, token)| token != armed.token || row.event.canonical().is_none());
     let mut registrations = Vec::with_capacity(accepted.len());
     let mut rows = Vec::with_capacity(accepted.len());
     let mut row_roots = Vec::with_capacity(accepted.len());
@@ -1725,10 +1725,22 @@ fn converge_splice_holding(
     // members the desired set names: an element under an event that dropped out
     // of the manifest is a stranded registration. A wanted or held group keeps
     // one owned element and every other group keeps none.
-    for event in CanonicalEvent::ALL {
-        let Some(member) = vendor.hook_event_name(event) else {
-            continue;
-        };
+    // A native event name is no canonical event's spelling, so the members the
+    // file actually holds are walked too, in the default shape.
+    let mut members: Vec<(String, super::vendor::HookSpliceShape)> = CanonicalEvent::ALL
+        .into_iter()
+        .filter_map(|event| {
+            let member = vendor.hook_event_name(event)?;
+            Some((member.to_owned(), shape))
+        })
+        .collect();
+    for member in json_splice::container_members(&text, shape.container) {
+        if !members.iter().any(|(known, _)| *known == member) {
+            members.push((member, shape));
+        }
+    }
+    for (member, shape) in &members {
+        let member = member.as_str();
         let group = NestedGroupPath {
             container: shape.container,
             member,
@@ -2603,22 +2615,24 @@ fn desired_entries(
                     Some(limit) => Some(limit.min(hook.timeout.unwrap_or(crate::oci::hook::DEFAULT_TIMEOUT_SECS))),
                     None => hook.timeout,
                 };
-                // A native-only moment (`<vendor>.event` with no canonical
-                // `event`) has no `CanonicalEvent`, and the dispatch table is
-                // keyed on one. Skipped with a line rather than defaulted: a
-                // substituted moment runs a guardrail at the wrong time, which
-                // the format's own docs call out as the failure to avoid.
-                let Some(event) = hook.event else {
-                    tracing::debug!(
-                        "hook '{}/{}' declares a native-only moment; not dispatchable in v1",
+                // A native-only entry reaches only the clients naming an event.
+                let Some(event) = vendor.resolve_hook_event(&hook) else {
+                    tracing::warn!(
+                        "hook '{}/{}' not registered for {}: {}; it gets no dispatch entry there either, so nothing \
+                         runs for that client",
                         record.name,
-                        hook.id
+                        hook.id,
+                        vendor.name(),
+                        super::vendor::HookDecline::EventNotDeclared.reason()
                     );
                     continue;
                 };
+                if let Some(warning) = hook.unknown_native_event(vendor.name()) {
+                    tracing::warn!("hook '{}/{}': {warning}", record.name, hook.id);
+                }
                 entries.push(DesiredHook {
                     manifest: manifest_entry,
-                    event,
+                    event: event.clone(),
                     entry: DispatchEntry {
                         artifact: record.name.clone(),
                         id: hook.id,
@@ -3923,7 +3937,7 @@ mod tests {
             let registration = vendor
                 .hook_registration(
                     &manifest.hooks[0],
-                    CanonicalEvent::PreToolUse,
+                    grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
                     &paths.launcher,
                     &paths.token,
                     HostOs::Unix,
@@ -4000,7 +4014,7 @@ mod tests {
             artifact: "g".to_string(),
             id: id.to_string(),
             client: "codex".to_string(),
-            event: CanonicalEvent::PreToolUse,
+            event: grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
             tier,
             matcher: None,
             handler: crate::oci::hook::HookHandler::Argv(vec!["true".to_string()]),
@@ -4041,7 +4055,7 @@ mod tests {
         CodexVendor
             .hook_registration(
                 &manifest.hooks[0],
-                CanonicalEvent::Stop,
+                grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::Stop),
                 &paths.launcher,
                 &paths.token,
                 HostOs::Unix,
@@ -4086,7 +4100,7 @@ mod tests {
         let registration = crate::install::vendor_qoder::QoderVendor
             .hook_registration(
                 &manifest.hooks[0],
-                CanonicalEvent::PreToolUse,
+                grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
                 &paths.launcher,
                 &paths.token,
                 HostOs::Unix,
@@ -4444,7 +4458,7 @@ mod tests {
                     artifact: "g".to_string(),
                     id: format!("g-{i:06}"),
                     client: "claude".to_string(),
-                    event: CanonicalEvent::PreToolUse,
+                    event: grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
                     tier: crate::oci::hook::HookTier::Observer,
                     matcher: None,
                     handler: crate::oci::hook::HookHandler::Argv(vec!["true".to_string()]),
@@ -6156,7 +6170,7 @@ mod tests {
             artifact: "outside".to_string(),
             id: "guard".to_string(),
             client: "codex".to_string(),
-            event: CanonicalEvent::PreToolUse,
+            event: grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
             tier: crate::oci::hook::HookTier::Gatekeeper,
             matcher: None,
             handler: crate::oci::hook::HookHandler::Argv(vec!["true".to_string()]),
@@ -6285,7 +6299,7 @@ mod tests {
         ClaudeVendor
             .hook_registration(
                 &manifest.hooks[0],
-                CanonicalEvent::PreToolUse,
+                grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
                 &paths.launcher,
                 &paths.token,
                 HostOs::Unix,
@@ -7029,13 +7043,13 @@ mod tests {
         text
     }
 
-    /// Claude project converge over `manifest`; returns the settings elements at
-    /// `PreToolUse` and the dispatch table's roots.
-    fn converge_passthrough(
+    /// Claude project converge over `manifest`; returns the settings document and
+    /// the dispatch table's roots.
+    fn converge_claude(
         ws: &Path,
         home: &Path,
         manifest: &str,
-    ) -> (Vec<serde_json::Value>, serde_json::Map<String, serde_json::Value>) {
+    ) -> (serde_json::Value, serde_json::Map<String, serde_json::Value>) {
         let roots = roots_for(home, ws);
         let root = RootScope::Workspace(ws);
         let mut state = InstallState::empty(&ws.join("state.json"));
@@ -7047,6 +7061,22 @@ mod tests {
         converge_clients(&state, ws, ConfigScope::Project, &roots, &arming_policy());
         let settings: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(ws.join(CLAUDE_LOCAL_SETTINGS)).unwrap()).unwrap();
+        let table: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(crate::install::hook_dispatch::dispatch_path(home))
+                .unwrap_or_else(|_| r#"{"roots":{}}"#.to_string()),
+        )
+        .unwrap();
+        (settings, table["roots"].as_object().unwrap().clone())
+    }
+
+    /// Claude project converge over `manifest`; returns the settings elements at
+    /// `PreToolUse` and the dispatch table's roots.
+    fn converge_passthrough(
+        ws: &Path,
+        home: &Path,
+        manifest: &str,
+    ) -> (Vec<serde_json::Value>, serde_json::Map<String, serde_json::Value>) {
+        let (settings, roots) = converge_claude(ws, home, manifest);
         let elements = settings["hooks"]["PreToolUse"]
             .as_array()
             .map(|groups| {
@@ -7056,12 +7086,7 @@ mod tests {
                     .collect()
             })
             .unwrap_or_default();
-        let table: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(crate::install::hook_dispatch::dispatch_path(home))
-                .unwrap_or_else(|_| r#"{"roots":{}}"#.to_string()),
-        )
-        .unwrap();
-        (elements, table["roots"].as_object().unwrap().clone())
+        (elements, roots)
     }
 
     /// The hook ids a table root runs.
@@ -7229,5 +7254,181 @@ mod tests {
         let mut ids: Vec<_> = armed.iter().map(|a| a.row.id.as_str()).collect();
         ids.sort_unstable();
         assert_eq!(ids, ["a", "b", "base"]);
+    }
+
+    /// Entries of one `shell-guard` artifact: `(id, extra TOML lines)`, each a
+    /// gatekeeper with no canonical event.
+    fn native_manifest(entries: &[(&str, &str)]) -> String {
+        let mut text = "schema = 1\nname = \"shell-guard\"\ndescription = \"d\"\n".to_string();
+        for (id, extra) in entries {
+            text.push_str(&format!(
+                "\n[[hooks]]\nid = \"{id}\"\ntier = \"gatekeeper\"\ncommand = \"sh guard.sh\"\n{extra}\n"
+            ));
+        }
+        text
+    }
+
+    /// The launcher operands of the element at `event`.
+    fn call_at(settings: &serde_json::Value, event: &str) -> (String, String) {
+        let element = &settings["hooks"][event][0]["hooks"][0];
+        let call = hook_command::dispatcher_call(element).unwrap();
+        (call.event, call.root.to_string())
+    }
+
+    #[test]
+    fn a_native_event_registers_under_its_name_and_dispatches_on_it() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let manifest = native_manifest(&[("prompt", "[hooks.claude]\nevent = \"UserPromptSubmit\"")]);
+        let (settings, roots) = converge_claude(ws.path(), home.path(), &manifest);
+
+        let (event, token) = call_at(&settings, "UserPromptSubmit");
+        assert_eq!(event, "UserPromptSubmit");
+        let row = &roots[&token]["hooks"][0];
+        assert_eq!(
+            (row["id"].as_str(), row["event"].as_str()),
+            (Some("prompt"), Some("UserPromptSubmit"))
+        );
+        assert_eq!(row["client"], "claude");
+    }
+
+    #[test]
+    fn a_native_only_hook_declines_for_clients_that_name_no_event() {
+        let home = tempfile::tempdir().unwrap();
+        let roots = roots_for(home.path(), home.path());
+        let mut state = InstallState::empty(&home.path().join("state.json"));
+        let mut record = hook_record(home.path(), RootScope::Global, &["claude", "codex", "copilot", "qoder"]);
+        let payload = crate::install::hook_dispatch::payload_dir(home.path(), RootScope::Global, "shell-guard");
+        let manifest = native_manifest(&[("prompt", "[hooks.claude]\nevent = \"UserPromptSubmit\"")]);
+        std::fs::write(payload.join(HOOK_MANIFEST_FILE), manifest).unwrap();
+        super::test_fixture::restamp(&mut record, &payload);
+        state.record(record);
+        let trust = |_: &str, _: &LockedSource| true;
+        let desired = |vendor: &dyn Vendor| {
+            desired_entries(vendor, &state, &roots, RootScope::Global, &trust, &Invocation::GLOBAL)
+        };
+
+        assert_eq!(desired(&ClaudeVendor).len(), 1);
+        assert!(desired(&CodexVendor).is_empty());
+        assert!(desired(&crate::install::vendor_copilot::CopilotVendor).is_empty());
+        assert!(desired(&crate::install::vendor_qoder::QoderVendor).is_empty());
+    }
+
+    #[test]
+    fn a_native_event_registers_after_every_base_registration() {
+        let home = tempfile::tempdir().unwrap();
+        let roots = roots_for(home.path(), home.path());
+        let mut state = InstallState::empty(&home.path().join("state.json"));
+        let mut record = hook_record(home.path(), RootScope::Global, &["claude"]);
+        let payload = crate::install::hook_dispatch::payload_dir(home.path(), RootScope::Global, "shell-guard");
+        // `a` sorts ahead of `b`, so only the native-event rule keeps it last.
+        let manifest = native_manifest(&[
+            ("a", "[hooks.claude]\nevent = \"UserPromptSubmit\""),
+            ("b", "event = \"PreToolUse\""),
+        ]);
+        std::fs::write(payload.join(HOOK_MANIFEST_FILE), manifest).unwrap();
+        super::test_fixture::restamp(&mut record, &payload);
+        state.record(record);
+        let trust = |_: &str, _: &LockedSource| true;
+        let desired = desired_entries(
+            &ClaudeVendor,
+            &state,
+            &roots,
+            RootScope::Global,
+            &trust,
+            &Invocation::GLOBAL,
+        );
+        let paths = probe_armed_paths(home.path());
+        let armed = register_desired(ClientTarget::Claude, None, &desired, &paths.borrow());
+
+        let events: Vec<&str> = armed.registrations.iter().map(|r| r.event.as_str()).collect();
+        assert_eq!(events, ["PreToolUse", "UserPromptSubmit"]);
+        let rows: Vec<&str> = armed.rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(rows, ["b", "a"]);
+    }
+
+    #[test]
+    fn every_event_token_of_the_charset_is_owned_and_round_trips() {
+        let longest = format!("A{}", "z_9".repeat(21));
+        for name in ["A", "UserPromptSubmit", "snake_case_9", longest.as_str()] {
+            assert!(crate::oci::hook::native_event_name_valid(name), "{name}");
+            let element = serde_json::json!({
+                "command": format!("/h/grim-hook claude {name} 0123456789abcdef0123456789abcdef")
+            });
+            assert!(owned_element(&element), "{name}");
+            assert_eq!(hook_command::dispatcher_call(&element).unwrap().event, name);
+        }
+    }
+
+    #[test]
+    fn windows_and_legacy_elements_stay_owned_and_matched_by_partition_root() {
+        let partition = "fedcba9876543210fedcba9876543210";
+        let windows = serde_json::json!({
+            "command": format!(r"& 'C:\Users\my dev\.grimoire\hooks\grim-hook.exe' claude PreToolUse {partition}")
+        });
+        assert!(owned_element(&windows));
+        assert_eq!(element_root(&windows).as_deref(), Some(partition));
+        let native = serde_json::json!({
+            "command": format!(r"C:\Users\dev\hooks\grim-hook.exe claude UserPromptSubmit {partition}")
+        });
+        assert!(owned_element(&native));
+        assert_eq!(element_root(&native).as_deref(), Some(partition));
+        let legacy = serde_json::json!({
+            "command": "L='/home/u/.grimoire/hooks/bin/grim-hook'\n\"$L\" run --client claude"
+        });
+        assert!(owned_element(&legacy));
+        assert_eq!(element_root(&legacy), None);
+    }
+
+    /// A launcher element registered under a native event name leaves the client
+    /// file exactly as a canonical-event one does once nothing is wanted.
+    #[test]
+    fn uninstall_reaps_a_launcher_element_under_a_native_event() {
+        let mut covered = Vec::new();
+        for client in crate::install::client_target::ClientTarget::ALL {
+            let vendor = client.vendor();
+            if !matches!(vendor.hook_surface(), Some(HookSurface::SpliceConfig)) {
+                continue;
+            }
+            let spelled = |name: &str| {
+                CanonicalEvent::ALL
+                    .into_iter()
+                    .any(|e| vendor.hook_event_name(e) == Some(name))
+            };
+            let registration = |event: &str| crate::oci::hook::HookRegistration {
+                event: event.to_owned(),
+                matcher: None,
+                command: crate::oci::hook::HookCommand::Shell(format!(
+                    "/h/grim-hook {} {event} 0123456789abcdef0123456789abcdef",
+                    vendor.name()
+                )),
+                shell: None,
+                timeout: None,
+                fields: Default::default(),
+            };
+            let roundtrip = |event: &str| {
+                let dir = tempfile::tempdir().unwrap();
+                let surface = dir.path().join("hooks.json");
+                converge_splice(vendor, &surface, &[registration(event)], None).unwrap();
+                assert!(std::fs::read_to_string(&surface).unwrap().contains(event), "{event}");
+                converge_splice(vendor, &surface, &[], None).unwrap();
+                std::fs::read_to_string(&surface).unwrap()
+            };
+            let Some(canonical) = CanonicalEvent::ALL.into_iter().find_map(|e| vendor.hook_event_name(e)) else {
+                continue;
+            };
+            let baseline = roundtrip(canonical);
+            for name in vendor.known_native_events().iter().filter(|n| !spelled(n)) {
+                if vendor.hook_spliced_handler(&registration(name)).is_none() {
+                    continue;
+                }
+                let after = roundtrip(name);
+                assert_eq!(after, baseline, "{} {name}", vendor.name());
+                covered.push(vendor.name());
+            }
+        }
+        covered.dedup();
+        assert!(covered.contains(&"claude"), "{covered:?}");
+        eprintln!("native reap covers {covered:?}");
     }
 }

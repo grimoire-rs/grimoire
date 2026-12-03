@@ -158,7 +158,21 @@ const ANTIGRAVITY_SETTINGS_FIELDS: &[SettingsField] = &[
     SettingsField::new("/disableSlashCommands", Ty::Bool, Scalar, GlobalOnly),
 ];
 
+/// Native hook events antigravity documents.
+const KNOWN_NATIVE_EVENTS: &[&str] = &[
+    "SessionStart",
+    "PreToolUse",
+    "PostToolUse",
+    "PreInvocation",
+    "PostInvocation",
+    "Stop",
+];
+
 impl Vendor for AntigravityVendor {
+    fn known_native_events(&self) -> &'static [&'static str] {
+        KNOWN_NATIVE_EVENTS
+    }
+
     fn name(&self) -> &'static str {
         "antigravity"
     }

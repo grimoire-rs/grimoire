@@ -261,6 +261,60 @@ fn an_observers_context_reaches_claude_after_a_gatekeepers_context() {
     assert!(first.is_some() && second.is_some() && first < second, "{doc}");
 }
 
+/// A gatekeeper row at the client's own `UserPromptSubmit` event, answering `script`.
+fn native_row(f: &Fixture, tier: &str, script: &str) -> Value {
+    let mut row = f.row("g", tier, script);
+    row["event"] = json!("UserPromptSubmit");
+    row
+}
+
+const NATIVE_PAYLOAD: &str = r#"{"hook_event_name":"UserPromptSubmit","prompt":"hi","cwd":"/ws","session_id":"s-1"}"#;
+
+#[test]
+fn a_native_event_answers_with_the_vendor_object_only() {
+    let f = Fixture::new();
+    let script =
+        r#"cat >/dev/null; printf '%s' '{"decision":"deny","vendor":{"claude":{"decision":"block","reason":"no"}}}'"#;
+    f.write_table(&Fixture::table_of(vec![native_row(&f, "gatekeeper", script)]));
+    let out = f.run(
+        &["claude", "UserPromptSubmit", ROOT],
+        f.stdin(NATIVE_PAYLOAD.as_bytes()),
+    );
+    assert_exit(&out, 0);
+    assert_eq!(out.stdout, "{\"decision\":\"block\",\"reason\":\"no\"}\n");
+}
+
+#[test]
+fn a_native_event_with_context_only_prints_it_plain() {
+    let f = Fixture::new();
+    let script = r#"cat >/dev/null; printf '%s' '{"context":"/tmp/x"}'"#;
+    let mut row = native_row(&f, "observer", script);
+    row["event"] = json!("WorktreeCreate");
+    f.write_table(&Fixture::table_of(vec![row]));
+    let payload = NATIVE_PAYLOAD.replace("UserPromptSubmit", "WorktreeCreate");
+    let out = f.run(&["claude", "WorktreeCreate", ROOT], f.stdin(payload.as_bytes()));
+    assert_exit(&out, 0);
+    assert_eq!(out.stdout, "/tmp/x");
+}
+
+#[test]
+fn a_native_event_with_no_vendor_object_says_nothing() {
+    let f = Fixture::new();
+    f.write_table(&Fixture::table_of(vec![native_row(&f, "gatekeeper", DENY)]));
+    assert_nothing(&f.run(
+        &["claude", "UserPromptSubmit", ROOT],
+        f.stdin(NATIVE_PAYLOAD.as_bytes()),
+    ));
+}
+
+#[test]
+fn a_native_event_hook_does_not_fire_at_another_event() {
+    let f = Fixture::new();
+    let script = r#"cat >/dev/null; printf '%s' '{"vendor":{"claude":{"decision":"block"}}}'"#;
+    f.write_table(&Fixture::table_of(vec![native_row(&f, "gatekeeper", script)]));
+    assert_nothing(&f.fire());
+}
+
 #[test]
 fn a_raw_vendor_allow_never_overrides_a_composed_deny() {
     let f = Fixture::new();

@@ -131,7 +131,32 @@ const KIRO_SETTINGS_FIELDS: &[SettingsField] = &[
     SettingsField::new("/knowledge.defaultExcludePatterns", Ty::StringList, Set, GlobalOnly),
 ];
 
+/// Native hook events kiro documents.
+const KNOWN_NATIVE_EVENTS: &[&str] = &[
+    "SessionStart",
+    "agentSpawn",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop",
+    "SubagentStop",
+    "SessionEnd",
+    "PreCompact",
+    "PostCompact",
+    "PermissionRequest",
+    "FileCreate",
+    "FileSave",
+    "FileDelete",
+    "PreTaskExecution",
+    "PostTaskExecution",
+    "Manual",
+];
+
 impl Vendor for KiroVendor {
+    fn known_native_events(&self) -> &'static [&'static str] {
+        KNOWN_NATIVE_EVENTS
+    }
+
     fn name(&self) -> &'static str {
         "kiro"
     }

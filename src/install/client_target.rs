@@ -795,7 +795,7 @@ fn hook_cell_probe_arms(
         vendor
             .hook_registration(
                 &hook_cell_probe_entry(tier, matcher),
-                event,
+                grimoire_hook_core::table::DispatchEvent::Canonical(event),
                 Path::new(HOOK_CELL_PROBE_LAUNCHER),
                 root,
                 HostOs::Unix,

@@ -85,7 +85,24 @@ pub const JUNIE_AGENT_FIELDS: &[KnownField] = &[
     },
 ];
 
+/// Native hook events junie documents.
+const KNOWN_NATIVE_EVENTS: &[&str] = &[
+    "SessionStart",
+    "ModelResolve",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop",
+    "StopFailure",
+    "SessionEnd",
+    "PermissionRequest",
+];
+
 impl Vendor for JunieVendor {
+    fn known_native_events(&self) -> &'static [&'static str] {
+        KNOWN_NATIVE_EVENTS
+    }
+
     fn name(&self) -> &'static str {
         "junie"
     }

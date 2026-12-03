@@ -127,6 +127,20 @@ There is no fifth canonical event, and there never will be one by
 addition: every other vendor moment is reached natively through a
 `<vendor>.event` key inside the entry.
 
+A native event name is a letter followed by up to 63 letters, digits or
+underscores, or `grim build` refuses it with exit 65. Grim keeps no table of a
+client's events, so an unknown name warns once and registers as written. A hook
+with no canonical `event` runs only on the clients that name one, and the others
+decline it. At a native event grim composes no verdict. It writes the invoking
+client's merged `vendor` object, and the last hook in run order wins per field.
+Canonical members are dropped with a warning, and a `mutator` is declined. A
+hook that sets both a canonical `event` and `<vendor>.event` fires at the native
+event for that client.
+
+The one canonical member a native event keeps is `context`. With no `vendor`
+object it prints as plain stdout text. That is how a `WorktreeCreate` hook hands
+Claude Code a directory.
+
 **Never substitute a moment.** Relocating a `PreToolUse` gatekeeper onto
 `PostToolUse` because the target client's `PreToolUse` declines it runs the
 handler *after* the damage. Accept the decline instead.

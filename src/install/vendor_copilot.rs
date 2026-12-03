@@ -229,7 +229,36 @@ const COPILOT_SETTINGS_FIELDS: &[SettingsField] = &[
     SettingsField::new("/sandbox/allowBypass", Ty::Bool, Scalar, GlobalOnly),
 ];
 
+/// Native hook events copilot documents.
+const KNOWN_NATIVE_EVENTS: &[&str] = &[
+    "sessionStart",
+    "SessionEnd",
+    "sessionEnd",
+    "userPromptSubmitted",
+    "UserPromptSubmit",
+    "userPromptTransformed",
+    "preToolUse",
+    "permissionRequest",
+    "PermissionRequest",
+    "postToolUse",
+    "postToolUseFailure",
+    "PostToolUseFailure",
+    "agentStop",
+    "subagentStart",
+    "subagentStop",
+    "SubagentStop",
+    "preCompact",
+    "PreCompact",
+    "notification",
+    "errorOccurred",
+    "ErrorOccurred",
+];
+
 impl Vendor for CopilotVendor {
+    fn known_native_events(&self) -> &'static [&'static str] {
+        KNOWN_NATIVE_EVENTS
+    }
+
     fn name(&self) -> &'static str {
         "copilot"
     }
