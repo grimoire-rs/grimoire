@@ -1675,6 +1675,10 @@ on Gemini. The common layer gets no merge-rewrite member, because the common
 `updated_input` is full-replace on every client and a merge member would serve
 one client (issue #445). Revisit when a second client documents merge
 semantics.
+The `vendor` object is also the documented path for Gemini's `tailToolCallRequest`
+at `AfterTool` (`hookSpecificOutput.tailToolCallRequest`). The common layer gets
+no member for it, because no other client has an equivalent (issue #446).
+Revisit when a second client documents a follow-up tool call.
 Kiro declines a
 `PreToolUse` gatekeeper and a `PostToolUse` one (its `permissionDecision`
 values are undocumented), keeps a `mutator` at `PreToolUse` and a `Stop`
@@ -2283,6 +2287,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Michael Herwig + Claude | **Gemini `tailToolCallRequest` decided (issue #446).** The `vendor` object (`hookSpecificOutput.tailToolCallRequest`, at `AfterTool`) is the documented path; no common member is added. Reasons: no other client has an equivalent, so a member would serve one client, and the additive-only freeze makes a speculative member costly. Documented by Gemini, not verified by a live run. Revisit when a second client documents a follow-up tool call. |
 | 2026-12-03 | Michael Herwig + Claude | **Gemini merge rewrite decided (issue #445).** The `vendor` object (`hookSpecificOutput.tool_input`) is the documented path for a merge rewrite at `BeforeTool`; no common merge-rewrite member is added. Reasons: the common `updated_input` is full-replace on every client, a merge member would serve one client, Gemini's field cannot remove a key so a full-replace cannot be expressed losslessly, and the additive-only freeze makes a speculative member costly. Revisit when a second client documents merge semantics. |
 | 2026-12-03 | Hook parity loop (#434) | **A15: hook renderers for Droid, Cursor, Junie, Antigravity, Gemini CLI and Kiro; D7 roster and out-of-scope list updated.** Ten of nineteen clients arm. Global scope only, shell form, no Windows. Cursor `failClosed` on a gatekeeper, Antigravity `Stop` `continue` inversion, Kiro `SessionStart` as plain context (raw, no trailing newline), Gemini `AfterAgent` retry and Kiro non-2 exit notes. Every fact is documented, not verified: none of the six is installed on the test host. |
 | 2026-12-03 | Hook parity loop (#433) | **C-004 Copilot rows re-read against the 1.0.119 reference; no cell moved.** PascalCase aliases, `updatedInput`, the `Stop` verdict and `PreToolUse` `additionalContext` stay (documented, not verified: Copilot is not installed on the test host); a Copilot hook timeout fails open even at `PreToolUse`. |

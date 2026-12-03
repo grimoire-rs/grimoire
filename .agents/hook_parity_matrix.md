@@ -444,7 +444,7 @@ Rows reachable only by the `vendor` object (grim owns no canonical member for th
 | BeforeTool `tool_input` | merge into the model's arguments | workaround: `vendor.gemini.hookSpecificOutput.tool_input` (merge, cannot remove a key); the canonical full-replace is declined | - | doc; P:658 (no mutation) |
 | canonical full-replace `updated_input` | replace all arguments | - | Gemini's field merges and cannot remove a key | doc |
 | AfterTool `decision:"deny"` + `reason`, `additionalContext` | hide output; context | verdict `deny` + `reason`; `context` (nested) | - | P:667 |
-| AfterTool `tailToolCallRequest` | chain a tool call | `vendor.gemini.hookSpecificOutput.tailToolCallRequest` | - | doc |
+| AfterTool `tailToolCallRequest` | chain a tool call | `vendor.gemini.hookSpecificOutput.tailToolCallRequest` (the decided path, 2026-12-03; no common member) | - | doc |
 | SessionStart `additionalContext` | context | `context` (nested) | - | P:677 |
 | AfterAgent `decision:"deny"` + `reason` | retry the response | verdict `deny` + `reason` (Stop) | - | P:684 |
 | BeforeAgent, BeforeModel, BeforeToolSelection, AfterModel, SessionEnd, Notification, PreCompress | more moments | `gemini.event = "<name>"` | - | doc; vendor_gemini.rs:185 |
@@ -560,4 +560,5 @@ Issue: [#446](https://github.com/grimoire-rs/grimoire/issues/446)
 
 Only the vendor object reaches the field.
 Grim would need a decision on a canonical member, or the vendor object as the path.
+Decided 2026-12-03: the `vendor` object is the path (`vendor.gemini.hookSpecificOutput.tailToolCallRequest`) and no common member is added, recorded in `adr_hooks_support.md` and `hooks.md`; documented, not verified by a live run.
 
