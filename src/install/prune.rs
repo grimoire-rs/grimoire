@@ -151,6 +151,31 @@ pub struct PrunedArtifact {
     pub clients: Vec<String>,
 }
 
+/// Run `work` on a clone of `state` on the blocking pool. `state` takes the
+/// clone back when the task returns, also when `work` errored.
+async fn on_blocking_pool<T, F>(state: &mut InstallState, roots: &AnchorRoots, work: F) -> Result<T, PruneError>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut InstallState) -> Result<T, PruneError> + Send + 'static,
+{
+    let mut owned = state.clone();
+    let task = move || {
+        let result = work(&mut owned);
+        (owned, result)
+    };
+    match tokio::task::spawn_blocking(task).await {
+        Ok((done, result)) => {
+            *state = done;
+            result
+        }
+        Err(join) if join.is_panic() => std::panic::resume_unwind(join.into_panic()),
+        Err(join) => Err(PruneError::Io {
+            path: roots.workspace.clone(),
+            source: io::Error::other(join),
+        }),
+    }
+}
+
 /// [`prune_orphans`] on the blocking pool, since deleting an orphan is file
 /// I/O. `state` takes what the pass left, also when it stopped on an error.
 ///
@@ -165,22 +190,31 @@ pub(crate) async fn prune_orphans_off_runtime(
     only: Option<BTreeSet<NodeKey>>,
     force: bool,
 ) -> Result<Vec<PrunedArtifact>, PruneError> {
-    let (mut owned, lock, roots_owned) = (state.clone(), lock.clone(), roots.clone());
-    let work = move || {
-        let result = prune_orphans(&mut owned, &lock, &roots_owned, only.as_ref(), force);
-        (owned, result)
-    };
-    match tokio::task::spawn_blocking(work).await {
-        Ok((pruned, result)) => {
-            *state = pruned;
-            result
-        }
-        Err(join) if join.is_panic() => std::panic::resume_unwind(join.into_panic()),
-        Err(join) => Err(PruneError::Io {
-            path: roots.workspace.clone(),
-            source: io::Error::other(join),
-        }),
-    }
+    let (lock, roots_owned) = (lock.clone(), roots.clone());
+    on_blocking_pool(state, roots, move |owned| {
+        prune_orphans(owned, &lock, &roots_owned, only.as_ref(), force)
+    })
+    .await
+}
+
+/// [`reap_dropped_clients`] on the blocking pool, since reaping deletes files.
+/// `state` takes what the pass left, also when it stopped on an error.
+///
+/// # Errors
+///
+/// As [`reap_dropped_clients`], or [`PruneError::Io`] at the workspace when
+/// the blocking task was cancelled; `state` is then unchanged.
+pub(crate) async fn reap_dropped_clients_off_runtime(
+    state: &mut InstallState,
+    desired: &[ClientTarget],
+    roots: &AnchorRoots,
+    force: bool,
+) -> Result<Vec<ReapedClients>, PruneError> {
+    let (desired, roots_owned) = (desired.to_vec(), roots.clone());
+    on_blocking_pool(state, roots, move |owned| {
+        reap_dropped_clients(owned, &desired, &roots_owned, force)
+    })
+    .await
 }
 
 /// Remove every materialized artifact absent from `lock`: an orphan whose files
@@ -1219,6 +1253,26 @@ mod tests {
         assert_eq!(acted.len(), 1, "{acted:?}");
         assert!(!payload.exists());
         assert!(state.get(ArtifactKind::Hook, "shell-guard").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_reap_on_the_blocking_pool_hands_its_state_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let mut state = InstallState::empty(&ws.join("state.json"));
+        let payload = install_hook_for(&mut state, ws, "shell-guard", &["claude", "codex"]);
+
+        let acted = reap_dropped_clients_off_runtime(&mut state, &[ClientTarget::Claude], &roots(ws), false)
+            .await
+            .unwrap();
+        assert_eq!(acted.len(), 1, "{acted:?}");
+        assert_eq!(acted[0].reaped, vec!["codex".to_string()]);
+        assert!(payload.is_dir(), "claude's record still names the payload");
+        let rec = state.get(ArtifactKind::Hook, "shell-guard").expect("still recorded");
+        assert_eq!(
+            rec.outputs.iter().map(|o| o.client.as_str()).collect::<Vec<_>>(),
+            vec!["claude"],
+        );
     }
 
     /// A real orphan survives an empty `only`, the scope of a named update

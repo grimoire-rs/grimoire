@@ -55,7 +55,7 @@ use crate::install::installer::{
 use crate::install::materializer::DefaultMaterializer;
 use crate::install::mod_phase::ModReach;
 use crate::install::prune::{
-    PruneOutcome, PrunedArtifact, ReapedClients, prune_orphans_off_runtime, reap_dropped_clients,
+    PruneOutcome, PrunedArtifact, ReapedClients, prune_orphans_off_runtime, reap_dropped_clients_off_runtime,
 };
 use crate::install::settings_phase::{self, Abandoned, SettingsInput};
 use crate::install::target::InstallTarget;
@@ -394,7 +394,8 @@ pub async fn run(ctx: &Context, args: &UpdateArgs) -> anyhow::Result<(UpdateRepo
         let desired = desired
             .map_err(crate::error::Error::from)
             .map_err(keep_settings(&settings))?;
-        let mut reaped = reap_dropped_clients(&mut state, desired.clients(), &scope.roots, args.force)
+        let mut reaped = reap_dropped_clients_off_runtime(&mut state, desired.clients(), &scope.roots, args.force)
+            .await
             .map_err(map_prune_err)
             .map_err(keep_settings(&settings))?;
         // A settings step that refused or failed left its records unjudged, so
