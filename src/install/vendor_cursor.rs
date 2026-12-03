@@ -34,7 +34,12 @@ use super::render::{self, RenderError, RenderedDoc};
 use super::vendor::MergeClass::{Scalar, Set};
 use super::vendor::SettingsScopes::GlobalOnly;
 use super::vendor::SettingsValueType as Ty;
-use super::vendor::{FieldType, KnownField, SettingsField, Vendor, env_dir, home_dir, provenance, xdg_config_dir};
+use super::vendor::{
+    FieldType, HOOK_MARKER_KEY, HOOK_MARKER_VALUE, HookSpliceShape, KnownField, SettingsField, SplicedHandler, Vendor,
+    env_dir, home_dir, provenance, xdg_config_dir,
+};
+use crate::oci::ArtifactKind;
+use crate::oci::hook::{CanonicalEvent, HookCommand, HookRegistration, HookSurface, HookTier};
 
 /// Cursor.
 pub struct CursorVendor;
@@ -135,6 +140,84 @@ const KNOWN_NATIVE_EVENTS: &[&str] = &[
 ];
 
 impl Vendor for CursorVendor {
+    fn hook_surface(&self) -> Option<HookSurface> {
+        Some(HookSurface::SpliceConfig)
+    }
+
+    /// Cursor's own camelCase spelling; the launcher operand stays canonical.
+    fn hook_event_name(&self, event: CanonicalEvent) -> Option<&'static str> {
+        Some(match event {
+            CanonicalEvent::PreToolUse => "preToolUse",
+            CanonicalEvent::PostToolUse => "postToolUse",
+            CanonicalEvent::SessionStart => "sessionStart",
+            CanonicalEvent::Stop => "stop",
+        })
+    }
+
+    fn hook_config_path(&self, _workspace: &Path, scope: ConfigScope) -> Option<PathBuf> {
+        match scope {
+            ConfigScope::Global => cursor_root(home_dir()).map(|root| root.join("hooks.json")),
+            ConfigScope::Project => None,
+        }
+    }
+
+    fn kind_surface(&self, kind: ArtifactKind, scope: ConfigScope) -> bool {
+        // The project hooks file is a tracked repository file, so a project
+        // registration would put something armable in a repository.
+        !(kind == ArtifactKind::Hook && scope == ConfigScope::Project)
+    }
+
+    /// `hooks.<event>[]` holds the elements directly: no group layer.
+    fn hook_splice_shape(&self) -> Option<HookSpliceShape> {
+        Some(HookSpliceShape {
+            container: "hooks",
+            group_key: "",
+            elements_key: "",
+        })
+    }
+
+    /// A new `hooks.json` needs `version: 1` before any hook is read.
+    fn hook_file_seed(&self) -> Option<&'static str> {
+        Some("{\"version\": 1}")
+    }
+
+    /// A gatekeeper must block when its hook fails, which Cursor only does
+    /// with `failClosed`.
+    fn hook_tier_fields(&self, tier: HookTier) -> std::collections::BTreeMap<String, serde_json::Value> {
+        let mut fields = std::collections::BTreeMap::new();
+        if tier == HookTier::Gatekeeper {
+            fields.insert("failClosed".to_owned(), serde_json::Value::Bool(true));
+        }
+        fields
+    }
+
+    /// The element is `{command, timeout?, matcher?, ...fields, marker}` with no
+    /// `type`; the matcher sits inside it.
+    fn hook_spliced_handler(&self, registration: &HookRegistration) -> Option<SplicedHandler> {
+        let HookCommand::Shell(command) = &registration.command else {
+            return None;
+        };
+        let mut element = serde_json::Map::new();
+        element.insert("command".to_owned(), serde_json::Value::String(command.clone()));
+        if let Some(timeout) = registration.timeout {
+            element.insert("timeout".to_owned(), serde_json::Value::from(timeout));
+        }
+        if let Some(matcher) = &registration.matcher {
+            element.insert("matcher".to_owned(), serde_json::Value::String(matcher.clone()));
+        }
+        element.extend(registration.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        element.insert(
+            HOOK_MARKER_KEY.to_owned(),
+            serde_json::Value::String(HOOK_MARKER_VALUE.to_owned()),
+        );
+        Some(SplicedHandler {
+            shape: self.hook_splice_shape()?,
+            member: registration.event.clone(),
+            group_value: String::new(),
+            element: serde_json::Value::Object(element),
+        })
+    }
+
     fn known_native_events(&self) -> &'static [&'static str] {
         KNOWN_NATIVE_EVENTS
     }
@@ -962,6 +1045,137 @@ mod tests {
         assert_eq!(
             CursorVendor.settings_config_format(),
             crate::install::vendor::McpConfigFormat::Json
+        );
+    }
+}
+
+#[cfg(test)]
+mod hook_tests {
+    use super::*;
+    use crate::install::hook_command::HostOs;
+    use crate::install::vendor::HookDecline;
+    use crate::oci::ArtifactKind;
+    use crate::oci::hook::{CanonicalEvent, HookCommand, HookEntry, HookRegistration, HookTier};
+    use grimoire_hook_core::table::DispatchEvent;
+
+    const ROOT: &str = "0123456789abcdef0123456789abcdef";
+
+    fn entry(tier: HookTier, event: CanonicalEvent, matcher: Option<&str>, timeout: Option<u64>) -> HookEntry {
+        HookEntry {
+            id: "h".to_owned(),
+            event: Some(event),
+            tier,
+            matcher: matcher.map(str::to_owned),
+            handler: Some(crate::oci::hook::HookHandler::Command("./g.sh".to_owned())),
+            timeout,
+            payload: None,
+            policy: None,
+            vendor: std::collections::BTreeMap::new(),
+        }
+    }
+
+    fn register(tier: HookTier, event: CanonicalEvent, matcher: Option<&str>) -> Result<HookRegistration, HookDecline> {
+        let root = crate::install::hook_dispatch::RootToken::for_test(ROOT);
+        CursorVendor.hook_registration(
+            &entry(tier, event, matcher, Some(5)),
+            DispatchEvent::Canonical(event),
+            Path::new("/h/grim-hook"),
+            &root,
+            HostOs::Unix,
+            ConfigScope::Global,
+        )
+    }
+
+    #[test]
+    fn the_native_member_is_cursor_s_camel_case_and_the_operand_stays_canonical() {
+        let names: Vec<_> = CanonicalEvent::ALL
+            .iter()
+            .map(|e| CursorVendor.hook_event_name(*e))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                Some("preToolUse"),
+                Some("postToolUse"),
+                Some("sessionStart"),
+                Some("stop")
+            ]
+        );
+        let got = register(HookTier::Observer, CanonicalEvent::PreToolUse, None).unwrap();
+        assert_eq!(got.event, "preToolUse");
+        assert_eq!(
+            got.command,
+            HookCommand::Shell(format!("/h/grim-hook cursor PreToolUse {ROOT}"))
+        );
+    }
+
+    #[test]
+    fn the_flat_element_carries_the_matcher_and_fail_closed_on_a_gatekeeper() {
+        let got = register(HookTier::Gatekeeper, CanonicalEvent::PreToolUse, Some("Shell")).unwrap();
+        let handler = CursorVendor.hook_spliced_handler(&got).unwrap();
+        let shape = handler.shape;
+        assert_eq!(
+            (shape.container, shape.group_key, shape.elements_key),
+            ("hooks", "", "")
+        );
+        assert_eq!(handler.member, "preToolUse");
+        assert_eq!(handler.group_value, "");
+        assert_eq!(
+            handler.element,
+            serde_json::json!({
+                "command": format!("/h/grim-hook cursor PreToolUse {ROOT}"),
+                "timeout": 5,
+                "matcher": "Shell",
+                "failClosed": true,
+                "com.grimoire.managed": "hook-dispatcher",
+            })
+        );
+    }
+
+    #[test]
+    fn an_observer_element_is_fail_open_and_matcher_free_when_match_all() {
+        let got = register(HookTier::Observer, CanonicalEvent::SessionStart, None).unwrap();
+        let handler = CursorVendor.hook_spliced_handler(&got).unwrap();
+        assert_eq!(handler.member, "sessionStart");
+        assert!(handler.element.get("failClosed").is_none(), "{}", handler.element);
+        assert!(handler.element.get("matcher").is_none(), "{}", handler.element);
+    }
+
+    #[test]
+    fn tiers_follow_the_row() {
+        use CanonicalEvent::{PostToolUse, PreToolUse, SessionStart, Stop};
+        assert!(register(HookTier::Gatekeeper, PreToolUse, None).is_ok());
+        assert_eq!(
+            register(HookTier::Gatekeeper, PostToolUse, None),
+            Err(HookDecline::TierUnsupported)
+        );
+        assert_eq!(
+            register(HookTier::Gatekeeper, Stop, None),
+            Err(HookDecline::TierUnsupported)
+        );
+        assert!(register(HookTier::Mutator, PreToolUse, None).is_ok());
+        assert!(register(HookTier::Observer, PostToolUse, None).is_ok());
+        assert!(register(HookTier::Observer, SessionStart, None).is_ok());
+        assert!(register(HookTier::Observer, Stop, None).is_ok());
+    }
+
+    #[test]
+    fn hooks_are_global_only_in_hooks_json_under_the_cursor_root() {
+        let w = Path::new("/w");
+        assert!(!CursorVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Project));
+        assert!(CursorVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Global));
+        assert_eq!(CursorVendor.hook_config_path(w, ConfigScope::Project), None);
+        let global = CursorVendor.hook_config_path(w, ConfigScope::Global);
+        assert!(global.is_some_and(|p| p.ends_with(".cursor/hooks.json")));
+    }
+
+    #[test]
+    fn a_new_hooks_file_is_seeded_with_version_one() {
+        assert_eq!(
+            CursorVendor
+                .hook_file_seed()
+                .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap()),
+            Some(serde_json::json!({"version": 1}))
         );
     }
 }

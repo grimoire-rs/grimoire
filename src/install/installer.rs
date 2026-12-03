@@ -9288,7 +9288,16 @@ mod tests {
             ws,
             ConfigScope::Global
         ));
-        for client in [ClientTarget::Codex, ClientTarget::Copilot] {
+        for client in [
+            ClientTarget::Codex,
+            ClientTarget::Copilot,
+            ClientTarget::Droid,
+            ClientTarget::Gemini,
+            ClientTarget::Cursor,
+            ClientTarget::Junie,
+            ClientTarget::Antigravity,
+            ClientTarget::Kiro,
+        ] {
             assert!(
                 client_supports_kind(client, ArtifactKind::Hook, ws, ConfigScope::Global),
                 "{client}"
@@ -9315,9 +9324,15 @@ mod tests {
             ClientTarget::Codex,
             ClientTarget::Copilot,
             ClientTarget::Qoder,
+            ClientTarget::Droid,
+            ClientTarget::Gemini,
+            ClientTarget::Cursor,
+            ClientTarget::Junie,
+            ClientTarget::Antigravity,
+            ClientTarget::Kiro,
         ];
         let surfaceless: Vec<ClientTarget> = ClientTarget::ALL.into_iter().filter(|c| !armable.contains(c)).collect();
-        assert_eq!(surfaceless.len(), 15, "{surfaceless:?}");
+        assert_eq!(surfaceless.len(), 9, "{surfaceless:?}");
         assert!(!kind_is_permanently_declined(ClientTarget::Qoder, ArtifactKind::Hook));
         for client in surfaceless {
             for scope in [ConfigScope::Project, ConfigScope::Global] {

@@ -977,10 +977,11 @@ only** — a path value is refused, and there is no dev-install for the kind,
 because a working-tree source would put something armable inside a
 repository.
 
-Only **Claude**, **Codex**, **Copilot**, and **Qoder** name a hook surface
-at all, and only Claude at *project* scope — Codex's and Copilot's
-registration files are tracked repository files, and Qoder is global-only
-by policy, so grim writes all three at global scope only. Qoder also
+Ten of nineteen clients name a hook surface: **Claude**, **Codex**,
+**Copilot**, **Qoder**, **Droid**, **Cursor**, **Junie**, **Antigravity**,
+**Gemini CLI**, and **Kiro**. Only Claude and Qoder arm at *project* scope,
+and grim writes the other eight at global scope only. The last six are
+documented, not verified: none is installed on the test host. Qoder also
 declines the `mutator` tier outright, at every scope: its hook schema has
 no rewrite field. Copilot's own dialect is probe-selected at build time —
 `updatedInput` is the field grim currently emits for a Copilot mutator; a

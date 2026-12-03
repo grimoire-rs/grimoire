@@ -43,6 +43,21 @@ impl CanonicalEvent {
         }
     }
 
+    /// The client's own name for this event; the canonical name when the client spells it the same.
+    ///
+    /// Registrations carry the canonical operand, so this is the only place the launcher learns
+    /// the client's spelling.
+    pub fn spelling_for(self, client: &str) -> &'static str {
+        const OWN: [(&str, [&str; 4]); 2] = [
+            ("cursor", ["preToolUse", "postToolUse", "sessionStart", "stop"]),
+            ("gemini", ["BeforeTool", "AfterTool", "SessionStart", "AfterAgent"]),
+        ];
+        let Some((_, names)) = OWN.iter().find(|(name, _)| *name == client) else {
+            return self.as_str();
+        };
+        names[Self::ALL.iter().position(|e| *e == self).unwrap_or_default()]
+    }
+
     /// Whether **any** v1 vendor can express a blocking verdict at this event.
     ///
     /// A query over [`RESPONSE_PROJECTION`] (C-021), not a second table: true

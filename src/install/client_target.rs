@@ -2085,8 +2085,8 @@ mod tests {
             .collect();
         assert_eq!(
             surfaceless.len(),
-            15,
-            "15 of 19 clients decline hooks outright; the roster moved: {surfaceless:?}"
+            9,
+            "9 of 19 clients decline hooks outright; the roster moved: {surfaceless:?}"
         );
         for client in surfaceless {
             assert_eq!(
@@ -2116,6 +2116,15 @@ mod tests {
                 ClientTarget::Copilot => KindSupport::Degraded,
                 // C-122: gatekeeper only at `PreToolUse`, mutator declined.
                 ClientTarget::Qoder => KindSupport::Degraded,
+                // Mutator declined at Pre (a merge cannot remove a key).
+                ClientTarget::Gemini => KindSupport::Degraded,
+                ClientTarget::Droid => KindSupport::Degraded,
+                // Cursor declines gatekeeper Post and Stop; Junie hosts all four events.
+                ClientTarget::Cursor => KindSupport::Degraded,
+                ClientTarget::Junie => KindSupport::Native,
+                // Antigravity: no SessionStart, no mutator, no Post gatekeeper.
+                // Kiro: gatekeeper at Stop only, mutator at Pre only.
+                ClientTarget::Antigravity | ClientTarget::Kiro => KindSupport::Degraded,
                 _ => KindSupport::Declined,
             };
             assert_eq!(hook_matrix_cell(client, &root), expected, "client: {client:?}");

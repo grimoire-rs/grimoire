@@ -527,9 +527,15 @@ mod tests {
             (
                 ConfigScope::Global,
                 vec![
+                    ClientTarget::Antigravity,
                     ClientTarget::Claude,
                     ClientTarget::Codex,
                     ClientTarget::Copilot,
+                    ClientTarget::Cursor,
+                    ClientTarget::Droid,
+                    ClientTarget::Gemini,
+                    ClientTarget::Junie,
+                    ClientTarget::Kiro,
                     ClientTarget::Qoder,
                 ],
             ),

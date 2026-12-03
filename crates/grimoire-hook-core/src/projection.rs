@@ -146,6 +146,17 @@ pub struct ProjectionRow {
     /// Where a rewritten tool result goes; `None` ⇒ no mutator may rewrite a
     /// result for the pair.
     pub result_rewrite: Option<ResultTarget>,
+    /// How the client reads this pair's answer: a JSON document, or plain text.
+    pub body: ResponseBody,
+}
+
+/// The shape of an answer a client reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResponseBody {
+    /// A JSON document on stdout.
+    Json,
+    /// Plain text on stdout, taken as context.
+    PlainContext,
 }
 
 impl ProjectionRow {
@@ -166,6 +177,7 @@ impl ProjectionRow {
         stop: None,
         stop_reason: None,
         result_rewrite: None,
+        body: ResponseBody::Json,
     };
 }
 
@@ -190,6 +202,30 @@ pub struct ResultTarget {
     /// The shape written at `path`.
     pub wrap: ResultWrap,
 }
+
+const DECISION: &[&str] = &["decision"];
+const REASON: &[&str] = &["reason"];
+const NESTED_CONTEXT: Option<&str> = Some("hookSpecificOutput.additionalContext");
+const ALLOW_DENY_ASK: &[VerdictTokens] = &[VerdictTokens {
+    allow: Some("allow"),
+    deny: Some("deny"),
+    ask: Some("ask"),
+}];
+const ALLOW_DENY: &[VerdictTokens] = &[VerdictTokens {
+    allow: Some("allow"),
+    deny: Some("deny"),
+    ask: None,
+}];
+const DENY: &[VerdictTokens] = &[VerdictTokens {
+    allow: None,
+    deny: Some("deny"),
+    ask: None,
+}];
+const BLOCK: &[VerdictTokens] = &[VerdictTokens {
+    allow: None,
+    deny: Some("block"),
+    ask: None,
+}];
 
 /// The one instance of the `(vendor, event)` projection table (C-004, C-021).
 ///
@@ -479,6 +515,205 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         stop_reason: Some("stopReason"),
         ..BASE
     },
+    ProjectionRow {
+        client: "droid",
+        event: CanonicalEvent::PreToolUse,
+        verdict: &["hookSpecificOutput.permissionDecision"],
+        reason: &["hookSpecificOutput.permissionDecisionReason"],
+        mutation: Some("hookSpecificOutput.updatedInput"),
+        verdict_tokens: ALLOW_DENY_ASK,
+        event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "droid",
+        event: CanonicalEvent::PostToolUse,
+        verdict: DECISION,
+        reason: REASON,
+        forbidden: &["updatedInput"],
+        verdict_tokens: BLOCK,
+        event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "droid",
+        event: CanonicalEvent::SessionStart,
+        context: NESTED_CONTEXT,
+        forbidden: &["decision", "updatedInput"],
+        event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "droid",
+        event: CanonicalEvent::Stop,
+        verdict: DECISION,
+        reason: REASON,
+        forbidden: &["updatedInput"],
+        verdict_tokens: BLOCK,
+        event_echo: Some(EVENT_ECHO_FIELD),
+        user_message: Some("systemMessage"),
+        stop: Some("continue"),
+        stop_reason: Some("stopReason"),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "cursor",
+        event: CanonicalEvent::PreToolUse,
+        verdict: &["permission"],
+        reason: &["agent_message", "user_message"],
+        mutation: Some("updated_input"),
+        verdict_tokens: ALLOW_DENY,
+        ..BASE
+    },
+    ProjectionRow {
+        client: "cursor",
+        event: CanonicalEvent::PostToolUse,
+        context: Some("additional_context"),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "cursor",
+        event: CanonicalEvent::SessionStart,
+        context: Some("additional_context"),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "cursor",
+        event: CanonicalEvent::Stop,
+        ..BASE
+    },
+    ProjectionRow {
+        client: "junie",
+        event: CanonicalEvent::PreToolUse,
+        verdict: DECISION,
+        reason: REASON,
+        context: Some("additionalContext"),
+        mutation: Some("updatedInput"),
+        verdict_tokens: ALLOW_DENY_ASK,
+        ..BASE
+    },
+    ProjectionRow {
+        client: "junie",
+        event: CanonicalEvent::PostToolUse,
+        verdict: DECISION,
+        reason: REASON,
+        context: NESTED_CONTEXT,
+        verdict_tokens: BLOCK,
+        result_rewrite: Some(ResultTarget {
+            path: "hookSpecificOutput.updatedToolOutput",
+            wrap: ResultWrap::Verbatim,
+        }),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "junie",
+        event: CanonicalEvent::SessionStart,
+        ..BASE
+    },
+    ProjectionRow {
+        client: "junie",
+        event: CanonicalEvent::Stop,
+        verdict: DECISION,
+        reason: REASON,
+        verdict_tokens: BLOCK,
+        ..BASE
+    },
+    ProjectionRow {
+        client: "antigravity",
+        event: CanonicalEvent::PreToolUse,
+        verdict: DECISION,
+        reason: REASON,
+        verdict_tokens: ALLOW_DENY_ASK,
+        ..BASE
+    },
+    ProjectionRow {
+        client: "antigravity",
+        event: CanonicalEvent::PostToolUse,
+        ..BASE
+    },
+    ProjectionRow {
+        client: "antigravity",
+        event: CanonicalEvent::Stop,
+        verdict: DECISION,
+        reason: REASON,
+        // Stop's `decision: "continue"` keeps the agent running, which is how
+        // Antigravity spells a block here; it has no `allow` or `ask` token.
+        verdict_tokens: &[VerdictTokens {
+            allow: None,
+            deny: Some("continue"),
+            ask: None,
+        }],
+        ..BASE
+    },
+    ProjectionRow {
+        client: "gemini",
+        event: CanonicalEvent::PreToolUse,
+        verdict: DECISION,
+        reason: REASON,
+        verdict_tokens: ALLOW_DENY,
+        event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "gemini",
+        event: CanonicalEvent::PostToolUse,
+        verdict: DECISION,
+        reason: REASON,
+        context: NESTED_CONTEXT,
+        verdict_tokens: DENY,
+        event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "gemini",
+        event: CanonicalEvent::SessionStart,
+        context: NESTED_CONTEXT,
+        event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "gemini",
+        event: CanonicalEvent::Stop,
+        verdict: DECISION,
+        reason: REASON,
+        verdict_tokens: DENY,
+        event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "kiro",
+        event: CanonicalEvent::PreToolUse,
+        mutation: Some("hookSpecificOutput.updatedInput"),
+        ..BASE
+    },
+    ProjectionRow {
+        client: "kiro",
+        event: CanonicalEvent::PostToolUse,
+        ..BASE
+    },
+    ProjectionRow {
+        client: "kiro",
+        event: CanonicalEvent::SessionStart,
+        body: ResponseBody::PlainContext,
+        ..BASE
+    },
+    ProjectionRow {
+        client: "kiro",
+        event: CanonicalEvent::Stop,
+        verdict: DECISION,
+        reason: REASON,
+        verdict_tokens: BLOCK,
+        ..BASE
+    },
 ];
 
 /// The projection row for a `(client, event)` pair, or `None` when that client
@@ -591,6 +826,234 @@ mod tests {
             CanonicalEvent::Stop,
         ] {
             assert_eq!(row(event).event_echo, None, "{event}");
+        }
+    }
+
+    fn cell(client: &str, event: CanonicalEvent) -> &'static ProjectionRow {
+        projection_for(client, event).unwrap_or_else(|| panic!("no row for {client}/{event}"))
+    }
+
+    fn tok(allow: Option<&'static str>, deny: Option<&'static str>, ask: Option<&'static str>) -> VerdictTokens {
+        VerdictTokens { allow, deny, ask }
+    }
+
+    /// One cell: verdict path, its tokens, reason paths, context, mutation, result rewrite path.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a cell is eight facts; a struct would restate the row"
+    )]
+    fn pin(
+        client: &str,
+        event: CanonicalEvent,
+        verdict: &[&str],
+        tokens: &[VerdictTokens],
+        reason: &[&str],
+        context: Option<&str>,
+        mutation: Option<&str>,
+        rewrite: Option<&str>,
+    ) {
+        let row = cell(client, event);
+        let at = format!("{client}/{event}");
+        assert_eq!(row.verdict, verdict, "{at} verdict");
+        assert_eq!(row.verdict_tokens, tokens, "{at} tokens");
+        assert_eq!(row.reason, reason, "{at} reason");
+        assert_eq!(row.context, context, "{at} context");
+        assert_eq!(row.mutation, mutation, "{at} mutation");
+        assert_eq!(row.result_rewrite.map(|t| t.path), rewrite, "{at} result_rewrite");
+        assert_eq!(row.body, ResponseBody::Json, "{at} body");
+    }
+
+    const NESTED_CTX: Option<&str> = Some("hookSpecificOutput.additionalContext");
+    const NESTED_VERDICT: &[&str] = &["hookSpecificOutput.permissionDecision"];
+    const NESTED_REASON: &[&str] = &["hookSpecificOutput.permissionDecisionReason"];
+    const NESTED_INPUT: Option<&str> = Some("hookSpecificOutput.updatedInput");
+
+    #[test]
+    fn droid_rows_are_claude_shaped_with_context_at_session_start_only() {
+        use CanonicalEvent::*;
+        let block = [tok(None, Some("block"), None)];
+        let all = [tok(Some("allow"), Some("deny"), Some("ask"))];
+        pin(
+            "droid",
+            PreToolUse,
+            NESTED_VERDICT,
+            &all,
+            NESTED_REASON,
+            None,
+            NESTED_INPUT,
+            None,
+        );
+        pin(
+            "droid",
+            PostToolUse,
+            &["decision"],
+            &block,
+            &["reason"],
+            None,
+            None,
+            None,
+        );
+        pin("droid", SessionStart, &[], &[], &[], NESTED_CTX, None, None);
+        pin("droid", Stop, &["decision"], &block, &["reason"], None, None, None);
+        for event in CanonicalEvent::ALL {
+            assert_eq!(cell("droid", event).event_echo, Some(EVENT_ECHO_FIELD), "{event}");
+        }
+    }
+
+    #[test]
+    fn cursor_rows_have_a_pre_verdict_without_ask_and_flat_snake_case_fields() {
+        use CanonicalEvent::*;
+        let t = [tok(Some("allow"), Some("deny"), None)];
+        pin(
+            "cursor",
+            PreToolUse,
+            &["permission"],
+            &t,
+            &["agent_message", "user_message"],
+            None,
+            Some("updated_input"),
+            None,
+        );
+        pin(
+            "cursor",
+            PostToolUse,
+            &[],
+            &[],
+            &[],
+            Some("additional_context"),
+            None,
+            None,
+        );
+        pin(
+            "cursor",
+            SessionStart,
+            &[],
+            &[],
+            &[],
+            Some("additional_context"),
+            None,
+            None,
+        );
+        pin("cursor", Stop, &[], &[], &[], None, None, None);
+    }
+
+    #[test]
+    fn junie_rows_carry_a_post_block_and_a_result_rewrite_but_no_session_start_context() {
+        use CanonicalEvent::*;
+        let block = [tok(None, Some("block"), None)];
+        let all = [tok(Some("allow"), Some("deny"), Some("ask"))];
+        pin(
+            "junie",
+            PreToolUse,
+            &["decision"],
+            &all,
+            &["reason"],
+            Some("additionalContext"),
+            Some("updatedInput"),
+            None,
+        );
+        pin(
+            "junie",
+            PostToolUse,
+            &["decision"],
+            &block,
+            &["reason"],
+            NESTED_CTX,
+            None,
+            Some("hookSpecificOutput.updatedToolOutput"),
+        );
+        pin("junie", SessionStart, &[], &[], &[], None, None, None);
+        pin("junie", Stop, &["decision"], &block, &["reason"], None, None, None);
+        let target = cell("junie", PostToolUse).result_rewrite.expect("rewrite");
+        assert_eq!(target.wrap, ResultWrap::Verbatim);
+    }
+
+    /// Antigravity has no SessionStart row; its Stop verdict spells `deny` as
+    /// `continue` and has no `allow` or `ask` token.
+    #[test]
+    fn antigravity_stop_inverts_deny_and_session_start_has_no_row() {
+        use CanonicalEvent::*;
+        let all = [tok(Some("allow"), Some("deny"), Some("ask"))];
+        pin(
+            "antigravity",
+            PreToolUse,
+            &["decision"],
+            &all,
+            &["reason"],
+            None,
+            None,
+            None,
+        );
+        pin("antigravity", PostToolUse, &[], &[], &[], None, None, None);
+        pin(
+            "antigravity",
+            Stop,
+            &["decision"],
+            &[tok(None, Some("continue"), None)],
+            &["reason"],
+            None,
+            None,
+            None,
+        );
+        assert!(projection_for("antigravity", SessionStart).is_none());
+    }
+
+    #[test]
+    fn gemini_rows_echo_the_event_and_decline_the_mutator() {
+        use CanonicalEvent::*;
+        let deny = [tok(None, Some("deny"), None)];
+        let pre = [tok(Some("allow"), Some("deny"), None)];
+        pin("gemini", PreToolUse, &["decision"], &pre, &["reason"], None, None, None);
+        pin(
+            "gemini",
+            PostToolUse,
+            &["decision"],
+            &deny,
+            &["reason"],
+            NESTED_CTX,
+            None,
+            None,
+        );
+        pin("gemini", SessionStart, &[], &[], &[], NESTED_CTX, None, None);
+        pin("gemini", Stop, &["decision"], &deny, &["reason"], None, None, None);
+        for event in CanonicalEvent::ALL {
+            assert_eq!(cell("gemini", event).event_echo, Some(EVENT_ECHO_FIELD), "{event}");
+        }
+    }
+
+    #[test]
+    fn kiro_rows_are_plain_context_at_session_start_and_a_stop_block_elsewhere_json() {
+        use CanonicalEvent::*;
+        pin("kiro", PreToolUse, &[], &[], &[], None, NESTED_INPUT, None);
+        pin("kiro", PostToolUse, &[], &[], &[], None, None, None);
+        pin(
+            "kiro",
+            Stop,
+            &["decision"],
+            &[tok(None, Some("block"), None)],
+            &["reason"],
+            None,
+            None,
+            None,
+        );
+        let start = cell("kiro", SessionStart);
+        assert_eq!(start.body, ResponseBody::PlainContext);
+        assert!(start.verdict.is_empty() && start.mutation.is_none());
+    }
+
+    /// Plain-text answers are the exception: a row without a JSON answer
+    /// (no verdict, no reason) is the only kind that may use them.
+    #[test]
+    fn only_rows_without_json_answers_use_plain_context() {
+        for row in RESPONSE_PROJECTION {
+            if row.body == ResponseBody::PlainContext {
+                assert!(
+                    row.verdict.is_empty() && row.reason.is_empty(),
+                    "{}/{} has JSON targets and a plain body",
+                    row.client,
+                    row.event
+                );
+            }
         }
     }
 }

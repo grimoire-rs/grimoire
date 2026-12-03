@@ -322,7 +322,8 @@ four events, everything else native via `<vendor>.event` (D3) · tiers
 `observer` + `gatekeeper` + `mutator`, with mutator in v1 by owner decision and
 all nine controls mandatory (D4) · ~~per-hook digest-pinned approval with
 re-prompt on change and a CI escape (D5)~~ — **D5 is reversed at acceptance; see
-§ "Amendments accepted 2026-08-16" A2** · v1 clients claude + codex + copilot,
+§ "Amendments accepted 2026-08-16" A2** · v1 clients claude + codex + copilot
+(Qoder by A8; Droid, Cursor, Junie, Antigravity, Gemini CLI and Kiro by A15),
 Copilot cloud-agent out, no codegen client (D7) · Codex: grim owns
 `hooks.json`, plugin route is the fallback, and grim **never** writes a vendor's
 trust record (D7a) · `grim hook run` is a subcommand of the one binary (D9) ·
@@ -1428,7 +1429,7 @@ stdout cap per handler. Live: Claude 2.1.335 applied a `SessionStart` observer's
 as `custom-title` and `agent-name` entries), 2026-12-03. Other clients were not
 run with a vendor field.
 
-*Verdict order (#430).* The client's own verdict path is the one
+*Verdict order (#430, fix pass 2).* The client's own verdict path is the one
 reserved path a gatekeeper may write. `settle_vendor_verdicts` runs before
 `assemble`: it lifts each gatekeeper's vendor deny or ask token into its
 canonical decision and reason and consumes the vendor verdict and reason, so
@@ -1460,7 +1461,7 @@ the verdict and the rewrite, because the tool already ran and dropping a
 redaction would leak; a `deny` at `PreToolUse` still discards `updated_input`.
 Rows (C-004): Claude `hookSpecificOutput.updatedToolOutput` and Qoder the same
 path (verbatim), Copilot `modifiedResult` as `{resultType: "success",
-textResultForLlm}`.
+textResultForLlm}`, and Junie `hookSpecificOutput.updatedToolOutput` (#434).
 Codex has no target, so a `PostToolUse` mutator is `Declined` there and the
 `clients.md` Codex Hook cell moves from `✓` to `◐`. Claude shape rule: Claude
 applies `updatedToolOutput` only in the tool's own shape, so for a `PostToolUse`
@@ -1641,6 +1642,60 @@ warning and leaves the hook `not-armed`, its `build` refuses it with 65, and its
 `schema = 2` prompt element, and a prompt handler at `Stop` ran and its block
 reason reached the model (2026-12-03). Codex `mcp_tool`, Copilot and Qoder are
 documented, not verified.
+
+**A15 — six more clients: Droid, Cursor, Junie, Antigravity, Gemini CLI, Kiro
+(2026-12-03, #434).** Ten of nineteen clients arm hooks; these six are listed
+by owner decision 2026-12-02 without a live run (none is installed on the test
+host), so every fact below is documented, not verified. All six are global
+scope only (`SCOPE_GAPS` and `kind_surface`), shell form, and decline on
+Windows (`platform-unsupported`); I1 is unchanged. The launcher operand is the
+canonical event, and the envelope `native_event` and the answer's event echo
+carry the client's own spelling where it differs (Gemini `BeforeTool`,
+`AfterTool`, `SessionStart`, `AfterAgent`; Cursor camelCase), through
+`CanonicalEvent::spelling_for`. *Surfaces:* Droid `~/.factory/settings.json`
+`hooks` (Claude shape); Gemini `<gemini root>/settings.json` `hooks` (element
+`name: "grimoire"`, `timeout` in milliseconds); Junie `<junie root>/config.json`
+`hooks` (Claude group shape); Cursor `~/.cursor/hooks.json`
+`{version: 1, hooks: {<event>: [element]}}`, a flat element with no group and
+`failClosed: true` on a gatekeeper, because Cursor's default is fail-open;
+Antigravity one named entry `grimoire` in `~/.gemini/config/hooks.json`, with
+`timeout` in integer seconds and a flat handler list at `Stop`; Kiro its own
+file `<kiro root>/hooks/grimoire.json`, owned outright like Codex's and
+Copilot's, matcher-less (the launcher filters) and never given `timeout: 0`,
+which disables the hook. *Rows:* the projection table gains 23 rows. Droid
+carries the Claude shapes, with context only at `SessionStart` (its docs say
+`PreToolUse` context does not reach the model). Cursor takes a `permission`
+verdict at `PreToolUse` and `additional_context` at `PostToolUse` and
+`SessionStart`; its `PostToolUse` and `Stop` have no verdict. Junie takes
+`PostToolUse` natively, with a verdict, context and a result rewrite, and no
+context at `SessionStart`. Gemini declines `mutator` (`tool_input` merges over
+the arguments and cannot remove a key: lossless-or-decline). Kiro declines a
+`PreToolUse` gatekeeper and a `PostToolUse` one (its `permissionDecision`
+values are undocumented), keeps a `mutator` at `PreToolUse` and a `Stop`
+verdict, and answers `SessionStart` through `ResponseBody::PlainContext`.
+*Antigravity inversion:* its `Stop` takes `decision: "continue"` to keep the
+agent running, which is how it spells a block, and has no `allow` or `ask`
+token.
+Antigravity `SessionStart` is `EventUnsupported` (its only channel,
+`injectSteps`, has no documented shape), and its `PostToolUse` answer is an
+empty object. *Plain context:* a `PlainContext` row prints the composed context
+raw, with no trailing newline and no JSON, and prints nothing when there is
+none; any other member is dropped with a warning. *Failure effects:* Gemini
+`AfterAgent` exit 2 makes the client retry, so a launcher failure there can
+loop; Kiro's pages disagree on whether a non-2 exit blocks `PreToolUse`, so a
+launcher failure may block a tool; Antigravity documents no exit codes, so the
+effect of a launcher exit 1 is unknown. *Reserved registration keys:* Gemini
+`name`, Antigravity `grimoire`, Kiro `name`, `trigger`, `action` and `enabled`,
+Cursor `failClosed` on a gatekeeper; Droid and Junie keep nothing beyond the
+shared list. *Unverified:* the Droid Claude element shape and `SessionStart`
+context; Gemini `name` and the millisecond `timeout`; Cursor `failClosed`,
+`version: 1` and matcher semantics (its docs redirect to another host, noted in
+the watchlist); Junie `config.json` under `JUNIE_HOME`; Antigravity tolerance of
+a marker-less handler and the effect of a launcher exit; Kiro unique entry
+names, `KIRO_HOME` for hooks and a stdin `hook_event_name` equal to the trigger.
+*Reversibility:* additive. *Downgrade:* a 0.17.0 launcher exits 0 and prints
+nothing for these operands, so a gatekeeper on one of the six is not enforced
+while it is installed.
 
 **C-004 — per-`(vendor, event)` response projection.** The v1 table. `⊘` = the
 canonical field has no equivalent ⇒ dropped with a one-time warning
@@ -2122,6 +2177,10 @@ restatements):
 - Non-command handler kinds (Claude `http`/`prompt`/`agent`/`mcp_tool`, Cursor
   `prompt`, Kiro `agent`): the LLM call *is* the handler, so there is no process
   for a dispatcher to stand in for. Native-only.
+- Droid, Cursor, Junie, Antigravity, Gemini CLI and Kiro were deferred here and
+  are now in scope (A15, #434), at global scope only and without a live run.
+  Goose and Cline stay deferred, as do the project scope of all six and a
+  Windows arming path for any of them.
 - The codegen install shape (opencode, kilo, amp, openclaw) — the trait variant
   exists in v1; the templates do not.
 - **OpenCode is plugin-API-only** (added 2026-09-28, WP-07): OpenCode has no
@@ -2218,6 +2277,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#434) | **A15: hook renderers for Droid, Cursor, Junie, Antigravity, Gemini CLI and Kiro; D7 roster and out-of-scope list updated.** Ten of nineteen clients arm. Global scope only, shell form, no Windows. Cursor `failClosed` on a gatekeeper, Antigravity `Stop` `continue` inversion, Kiro `SessionStart` as plain context (raw, no trailing newline), Gemini `AfterAgent` retry and Kiro non-2 exit notes. Every fact is documented, not verified: none of the six is installed on the test host. |
 | 2026-12-03 | Hook parity loop (#433) | **C-004 Copilot rows re-read against the 1.0.119 reference; no cell moved.** PascalCase aliases, `updatedInput`, the `Stop` verdict and `PreToolUse` `additionalContext` stay (documented, not verified: Copilot is not installed on the test host); a Copilot hook timeout fails open even at `PreToolUse`. |
 | 2026-12-03 | Hook parity loop (#432) | **A8 residual: Qoder `Stop` verdict stays empty.** CLI docs say `deny`, SDK docs say `block` (DD-16), so a `gatekeeper` at Qoder `Stop` declines; `updatedToolOutput` and the user-message column land on documentation. `qodercli` 1.1.102, 2026-12-03: not run, no login. |
 | 2026-12-03 | Hook parity loop (#424) | **A1 / A8 amended: Qoder arms at project scope.** `.qoder/settings.local.json` is the project surface and `.git/info/exclude` carries the ignore rule (not `.gitignore`, which is tracked); I1 unchanged; Codex and Copilot stay global-only and `grim status` names their tracked-file reason. Not run: Qoder had no login (1.1.102). |
@@ -2225,9 +2285,9 @@ The original wording of each, with its evidence:
 | 2026-12-03 | Hook parity loop (#421) | **A13: native events are dispatchable; amends D3.** `<client>.event` name rule, addressing and the `EventNotDeclared` decline shown as `<client>: <decline>`, advisory warn-only known names, dispatch row `event` holds the native name, launcher selects native rows, answer is the merged `vendor` object with the last hook winning per field, no mutator. Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; Qoder and Copilot not run. |
 | 2026-12-03 | Hook parity loop (#429) | **A12: registration passthrough, partition roots, reserved keys.** `[hooks.<client>]` keys other than `event` and `handler` reach that client's element; non-empty maps get a partition root and element; reserved-key set and per-client list; `timeout` override in seconds; a `mutator` with a map declines. Claude 2.1.335 `statusMessage` element live 2026-12-03; display not run. |
 | 2026-12-03 | Hook parity loop (#427) | **A11: mutator on shell-command tools; Decision K superseded.** `mutator` registers on `Bash` and match-all; rewrite field per client (Claude, Codex, Copilot; Qoder declines); Copilot's transcript shows the original command, documented; a longer mutator timeout lengthens a shared element. Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; Copilot not run. |
-| 2026-12-03 | Hook parity loop (#423) | **C-018 / C-025 amendment: glob matchers.** A `*`/`?` glob registers as the anchored regex `^(?:…)$` on every client that writes a matcher; exact, alternation and match-all are unchanged; an empty `|` branch is refused at build (65). Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; other clients documented, not verified. |
+| 2026-12-03 | Hook parity loop (#423) | **C-018 amendment: glob matchers.** A `*`/`?` glob registers as the anchored regex `^(?:…)$` on every client that writes a matcher; exact, alternation and match-all are unchanged; an empty `|` branch is refused at build (65). Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; other clients documented, not verified. |
 | 2026-12-03 | Hook parity loop (#428) | **A10: mutator at `PostToolUse`, `updated_result`.** Serial composition with the envelope `tool_result` threaded, a `deny` keeps the rewrite, per-client targets (Claude, Qoder, Copilot, Junie), Codex declines and its matrix Hook cell reads `◐`, and the Claude shape rule for a string over an object with a string `stdout`. Claude 2.1.335 live 2026-12-03; Copilot and Qoder not run. C-004 `PostToolUse` rows updated. |
-| 2026-12-03 | Hook parity loop (#430) | **A9: vendor response passthrough.** Optional `vendor` member, per-client objects merged in run order, paths the row writes or forbids removed with a warning and written over by the composed answer, an audit line of key paths. Claude 2.1.335 `SessionStart` `sessionTitle` applied live 2026-12-03. |
+| 2026-12-03 | Hook parity loop (#430) | **A9: vendor response passthrough.** Optional `vendor` member, per-client objects merged in run order, paths the row writes or forbids removed with a warning and written over by the composed answer, an audit line of key paths. Claude 2.1.335 `SessionStart` `sessionTitle` applied live 2026-12-03.Verdict order: deny, ask, client-specific token, allow; two different client-specific tokens keep the first and warn. |
 | 2026-12-03 | Hook parity loop (#425) | **C-004 amendment: user-message and stop columns.** `systemMessage` carries a user message on Claude, Codex and Qoder at all four events; `continue` and `stopReason` carry a stop on Claude (all four), Codex (not `PreToolUse`) and Qoder (not `SessionStart`); Copilot carries none. Composition: the user message is the first non-empty from gatekeepers, mutators, observers. Claude 2.1.335 and Codex 0.173.0 live-run 2026-12-03; Qoder and Copilot not run. |
 | 2026-12-03 | Hook parity loop (#422) | **D4 amendment: an observer may add context and a user message**, never a verdict, rewrite or stop; contexts join with `\n` in run order. Risk row 12 and the Copilot `SessionStart` row follow (the flat `additionalContext` now has a delivery path). Claude 2.1.335 and Codex 0.173.0 live-verified 2026-12-03; Qoder (no login) and Copilot (not installed) not run. |
 | 2026-12-03 | Hook parity loop (#426) | **C-002 amendment: seven optional envelope members** (`tool_result`, `tool_call_id`, `transcript_path`, `permission_mode`, `last_assistant_message`, `stop_hook_active`, `session_source`) after `raw`, `null` when the client sent nothing, `schema` stays 1. Claude 2.1.335 `PostToolUse` fill live-verified 2026-12-03; other clients' cells documented, not verified. |

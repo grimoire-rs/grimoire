@@ -39,6 +39,7 @@ use crate::oci::hook::{
 };
 use crate::skill::agent_frontmatter::ParsedAgent;
 use crate::skill::rule_frontmatter::ParsedRule;
+use grimoire_hook_core::ResponseBody;
 
 use super::hook_command::{self, CommandForm, HostOs, WindowsShell};
 use super::hook_dispatch::RootToken;
@@ -119,7 +120,9 @@ pub const HOOK_MARKER_VALUE: &str = "hook-dispatcher";
 /// registration in hand: enumerate-and-reap runs precisely when the desired set
 /// is empty, and it still has to address every group under every event member.
 ///
-/// Claude's is `hooks.<Event>[].hooks[]` keyed on `matcher`.
+/// Claude's is `hooks.<Event>[].hooks[]` keyed on `matcher`. A flat client
+/// (cursor) has empty `group_key` and `elements_key`: the elements sit directly
+/// in `hooks.<event>[]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HookSpliceShape {
     /// The top-level container object (claude: `hooks`).
@@ -167,7 +170,7 @@ pub struct SplicedHandler {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookDecline {
     /// The client has no hook surface at all ([`Vendor::hook_surface`] is
-    /// `None`) — the default, and 15 of 18 clients today.
+    /// `None`) — the default, and 9 of 19 clients today.
     NoSurface,
     /// The client's surface shape has no v1 writer
     /// ([`HookSurface::CodegenModule`]). Declined + one warning, **never a
@@ -207,10 +210,6 @@ pub enum HookDecline {
     /// The hook declares a native event for other clients only and names none
     /// for this one.
     EventNotDeclared,
-    /// A `mutator` whose `[hooks.<client>]` passthrough map is not empty: its
-    /// element would sit beside the base element, and two client-merged input
-    /// rewrites have no defined order.
-    PartitionedMutator,
     /// The hook's native handler has a type this client does not run, or runs
     /// only at another event. Carries both names, so the text reads
     /// "<client> has no <type> hook handler" without allocating; the variant
@@ -224,6 +223,10 @@ pub enum HookDecline {
     /// The hook declares only a native handler, for other clients, and none for
     /// this one.
     NativeHandlerOnly,
+    /// A `mutator` whose `[hooks.<client>]` passthrough map is not empty: its
+    /// element would sit beside the base element, and two client-merged input
+    /// rewrites have no defined order.
+    PartitionedMutator,
 }
 
 impl HookDecline {
@@ -691,8 +694,9 @@ pub trait Vendor {
     /// # Scope-blind on purpose
     ///
     /// `Some(_)` does **not** mean "install here at any scope". ADR amendment
-    /// A1 reduces project scope to **claude only**: codex's `.codex/hooks.json`
-    /// and copilot's `.github/hooks/*.json` are *committed* repository files,
+    /// A1 reduces project scope to claude and qoder: the settings or hook files of
+    /// codex, copilot, droid and gemini (`.codex/hooks.json`,
+    /// `.github/hooks/*.json`, the project settings files) are *committed* repository files,
     /// and anything armable inside a repository violates invariant **I1**
     /// (attacker T3 — a repo you cloned but do not control). That gate is the
     /// shipped [`Self::kind_surface`] seam — the same mechanism as
@@ -711,7 +715,7 @@ pub trait Vendor {
     /// module's does — cannot catch the omission, so the pinned-set test must run
     /// through `client_supports_kind` at **both** scopes.
     ///
-    /// # The v1 roster, and why each of the other 15 declines
+    /// # The v1 roster, and why each of the other 9 declines
     ///
     /// | Client | Surface | Why |
     /// |---|---|---|
@@ -721,11 +725,15 @@ pub trait Vendor {
     /// | qoder | [`SpliceConfig`](HookSurface::SpliceConfig) | `$QODER_CONFIG_DIR`/`~/.qoder` `settings.json`, or the per-clone `.qoder/settings.local.json` at project scope |
     /// | warp, zed | `None` | **no hook mechanism exists** — the only two of 17 surveyed clients with none |
     /// | agents | `None` | the synthetic zero-detection fallback client; there is no product behind it to register into |
-    /// | cursor, gemini, droid, antigravity, junie | `None` | splice-shaped surfaces, deferred to ADR phase 3 |
-    /// | kiro, goose, cline | `None` | own-file surfaces, deferred to phase 3 |
+    /// | droid, gemini | [`SpliceConfig`](HookSurface::SpliceConfig) | `~/.factory/settings.json`, `~/.gemini/settings.json`, **global only** |
+    /// | cursor | [`SpliceConfig`](HookSurface::SpliceConfig) | `~/.cursor/hooks.json`, flat element list, **global only** |
+    /// | junie | [`SpliceConfig`](HookSurface::SpliceConfig) | `<junie root>/config.json`, claude-shaped groups, **global only** |
+    /// | antigravity | [`SpliceConfig`](HookSurface::SpliceConfig) | one `grimoire` entry in `~/.gemini/config/hooks.json`, **global only** |
+    /// | kiro | [`OwnFile`](HookSurface::OwnFile) | `<kiro root>/hooks/grimoire.json`, **global only** |
+    /// | goose, cline | `None` | own-file surfaces, deferred to phase 3 |
     /// | opencode, kilo, amp, openclaw | `None` | **JS/TS plugin** surfaces — [`CodegenModule`](HookSurface::CodegenModule) shaped, and v1 ships no template (§ Out of Scope) |
     ///
-    /// The 12 deferred clients decline through the default, with no per-vendor
+    /// The 6 deferred clients decline through the default, with no per-vendor
     /// edit: adding one later is additive under Principle 9, and a decline that
     /// costs zero lines is a decline that cannot rot. Their evidence is
     /// `research_hooks_vendor_survey.md`'s master matrix (2026-08-14, expires
@@ -821,7 +829,7 @@ pub trait Vendor {
     /// holds the entry, so a consumer that reports arming asks it.
     fn hook_tier_support(&self, tier: HookTier, event: CanonicalEvent) -> KindSupport {
         // Rule 1's first half, and it is deliberately ahead of the lookup: it is
-        // the fail-safe half, it is what makes the 15 declining clients answer
+        // the fail-safe half, it is what makes the declining clients answer
         // correctly, and it must not depend on a table row existing.
         if self.hook_surface().is_none() {
             return KindSupport::Declined;
@@ -847,7 +855,7 @@ pub trait Vendor {
         // Rule 3 — a MAY-use field absent. Every tier may emit context, so an
         // absent `context` degrades all three (installed, one warning, the
         // canonical field dropped).
-        if row.context.is_none() {
+        if row.context.is_none() && row.body != ResponseBody::PlainContext {
             return KindSupport::Degraded;
         }
         KindSupport::Native
@@ -893,12 +901,16 @@ pub trait Vendor {
         host_os: HostOs,
         scope: ConfigScope,
     ) -> Result<HookRegistration, HookDecline> {
-        let (event_name, matcher, fields, timeout) = self.registration_parts(entry, event)?;
+        let (event_name, matcher, fields, timeout) = self.registration_parts(entry, event.clone())?;
+        // The launcher operand is the dispatch row's own spelling: a client that
+        // names an event differently (`hook_event_name`) registers that name as
+        // the member but still calls the launcher with the canonical event, or
+        // the row would read as a native one and lose its verdict projection.
         let rendered = hook_command::render(
             self.hook_command_form(scope, host_os),
             launcher,
             self.name(),
-            &event_name,
+            event.as_str(),
             root.as_str(),
             host_os,
         )
@@ -1016,6 +1028,7 @@ pub trait Vendor {
         if entry.tier == HookTier::Mutator && !fields.is_empty() {
             return Err(HookDecline::PartitionedMutator);
         }
+        fields.extend(self.hook_tier_fields(entry.tier));
         // C-025. Identity is the only translation any v1 client shares, so a
         // translatable matcher passes through verbatim into the client's own
         // STRUCTURED matcher field — never into the command text.
@@ -1124,6 +1137,29 @@ pub trait Vendor {
     /// with no registration to derive it from.
     fn hook_splice_shape(&self) -> Option<HookSpliceShape> {
         None
+    }
+
+    /// The hook-block key names for `event`, for a client whose elements nest
+    /// differently per event (Antigravity: Stop is a flat handler list).
+    fn hook_splice_shape_at(&self, _event: CanonicalEvent) -> Option<HookSpliceShape> {
+        self.hook_splice_shape()
+    }
+
+    /// The hook-block key names for the event member `name`, canonical or native.
+    fn hook_splice_shape_for(&self, _name: &str) -> Option<HookSpliceShape> {
+        self.hook_splice_shape()
+    }
+
+    /// The text a brand-new hook config starts from, for a client whose file
+    /// carries a mandatory member beside the hook block.
+    fn hook_file_seed(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Registration fields a client needs on every element of `tier`, written
+    /// after the passthrough fields so a publisher cannot override them.
+    fn hook_tier_fields(&self, _tier: HookTier) -> std::collections::BTreeMap<String, serde_json::Value> {
+        std::collections::BTreeMap::new()
     }
 
     /// The addressed handler element grim splices into a
@@ -1886,6 +1922,15 @@ mod tests {
         // answer is deliberately scope-blind.
         ("codex", ArtifactKind::Hook, ConfigScope::Project),
         ("copilot", ArtifactKind::Hook, ConfigScope::Project),
+        // Droid's and Gemini's project files are tracked repository files too.
+        ("droid", ArtifactKind::Hook, ConfigScope::Project),
+        ("gemini", ArtifactKind::Hook, ConfigScope::Project),
+        // Cursor's and Junie's project files are tracked repository files too.
+        ("cursor", ArtifactKind::Hook, ConfigScope::Project),
+        ("junie", ArtifactKind::Hook, ConfigScope::Project),
+        // Antigravity's `.agents/hooks.json` and Kiro's `.kiro/hooks/` are tracked too.
+        ("antigravity", ArtifactKind::Hook, ConfigScope::Project),
+        ("kiro", ArtifactKind::Hook, ConfigScope::Project),
     ];
 
     #[test]
@@ -1903,7 +1948,7 @@ mod tests {
         // `true`, grim writes an armable registration into a tracked file; made
         // `false` at global too, hooks stop installing anywhere on that client.
         // A `true` answer here says nothing about hook *capability* — that is
-        // `hook_surface`'s question, and it is `None` for 15 of these clients.
+        // `hook_surface`'s question, and it is `None` for 9 of these clients.
         for client in ClientTarget::ALL {
             for kind in [
                 ArtifactKind::Skill,
@@ -2791,6 +2836,52 @@ mod tests {
         }
     }
 
+    /// A hook-capable stand-in named after the one client whose session-start answer is plain text.
+    struct PlainTextVendor;
+
+    impl Vendor for PlainTextVendor {
+        fn name(&self) -> &'static str {
+            "kiro"
+        }
+        fn root_dir(&self) -> &'static str {
+            ".stub"
+        }
+        fn hook_surface(&self) -> Option<HookSurface> {
+            Some(HookSurface::SpliceConfig)
+        }
+        fn skills_root(&self, _w: &Path, _s: ConfigScope) -> PathBuf {
+            PathBuf::new()
+        }
+        fn rule_path(&self, _w: &Path, _s: ConfigScope, _n: &str) -> PathBuf {
+            PathBuf::new()
+        }
+        fn agent_path(&self, _w: &Path, _s: ConfigScope, _n: &str) -> PathBuf {
+            PathBuf::new()
+        }
+        fn skill_index(&self, _doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+            Ok(None)
+        }
+        fn rule_index(
+            &self,
+            _parsed: &ParsedRule,
+            _scope: ConfigScope,
+            _pinned: &str,
+        ) -> Result<Option<RenderedDoc>, RenderError> {
+            Ok(None)
+        }
+        fn agent_index(&self, _p: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn a_plain_text_session_start_answer_counts_as_context() {
+        assert_eq!(
+            PlainTextVendor.hook_tier_support(HookTier::Observer, CanonicalEvent::SessionStart),
+            KindSupport::Native
+        );
+    }
+
     fn glob_entry(matcher: &str) -> HookEntry {
         HookEntry {
             id: "h".to_owned(),
@@ -2959,6 +3050,10 @@ mod tests {
         let cases: Vec<(&str, &str, HostOs, HookCommand, Option<HookShell>)> = vec![
             ("claude", bare, unix, shell(&format!("{bare} {}", ops("claude"))), None),
             ("qoder", bare, unix, shell(&format!("{bare} {}", ops("qoder"))), None),
+            ("droid", bare, unix, shell(&format!("{bare} {}", ops("droid"))), None),
+            ("gemini", bare, unix, shell(&format!("{bare} {}", ops("gemini"))), None),
+            ("cursor", bare, unix, shell(&format!("{bare} {}", ops("cursor"))), None),
+            ("junie", bare, unix, shell(&format!("{bare} {}", ops("junie"))), None),
             ("codex", bare, unix, shell(&format!("{bare} {}", ops("codex"))), None),
             (
                 "copilot",
@@ -3173,7 +3268,7 @@ mod tests {
     fn hook_registration_declines_every_client_without_a_hook_surface() {
         use crate::install::client_target::ClientTarget;
 
-        // 15 of 18 clients, through the fail-safe gate that must answer before
+        // 9 of 19 clients, through the fail-safe gate that must answer before
         // anything else is consulted — including `hook_tier_support`, whose table
         // lookup is a WP-A stub. A forgotten vendor fails SAFE, which is the whole
         // reason `hook_surface` is opt-in rather than a `kind_support` arm.
@@ -3227,9 +3322,20 @@ mod tests {
     fn an_empty_matcher_branch_declines_per_entry_on_every_hook_client() {
         use crate::install::client_target::ClientTarget;
 
+        let entry = |matcher: &str| HookEntry {
+            id: "h".to_owned(),
+            event: Some(CanonicalEvent::PreToolUse),
+            tier: HookTier::Observer,
+            matcher: Some(matcher.to_owned()),
+            handler: Some(crate::oci::hook::HookHandler::Command("./guard.sh".to_owned())),
+            timeout: Some(5),
+            payload: None,
+            policy: None,
+            vendor: std::collections::BTreeMap::new(),
+        };
         let register = |vendor: &dyn Vendor, matcher: &str, scope| {
             vendor.hook_registration(
-                &glob_entry(matcher),
+                &entry(matcher),
                 grimoire_hook_core::table::DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
                 Path::new("/home/u/.grimoire/hooks/grim-hook"),
                 &token("0123456789abcdef0123456789abcdef"),
@@ -3265,6 +3371,9 @@ mod tests {
 
         for client in ClientTarget::ALL {
             let vendor = client.vendor();
+            if vendor.hook_surface().is_none() {
+                continue;
+            }
             for event in CanonicalEvent::ALL {
                 let Some(row) = projection_for(vendor.name(), event) else {
                     continue;

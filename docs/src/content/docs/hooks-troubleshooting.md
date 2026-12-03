@@ -39,9 +39,9 @@ It answers for that one run. Its alias `--trust-hooks` works too.
 
 ## Warning: a client hosts hooks at global scope only {#global-only}
 
-A project install warns that Codex or Copilot hosts hooks at global scope only,
-and suggests `--global`. The hook arms for Claude and Qoder and skips that
-client.
+A project install warns that Codex, Copilot, Droid, Cursor, Junie, Antigravity,
+Gemini CLI or Kiro hosts hooks at global scope only, and suggests `--global`.
+The hook arms for Claude and Qoder and skips that client.
 
 This issue occurs when a project declares a hook and a client that keeps its
 project-scope hooks in a tracked repository file is selected. Codex loads hook

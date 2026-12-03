@@ -414,6 +414,14 @@ pub struct NestedGroupPath<'a> {
     pub elements_key: &'a str,
 }
 
+impl NestedGroupPath<'_> {
+    /// A flat address has no group layer: the elements sit directly in the
+    /// member array, and both group keys are empty.
+    pub fn is_flat(&self) -> bool {
+        self.group_key.is_empty() && self.elements_key.is_empty()
+    }
+}
+
 /// Addresses one managed element inside a two-level nested array: a group
 /// under [`NestedGroupPath`] selected by value, then one element inside it
 /// selected by semantic identity.
@@ -496,6 +504,34 @@ pub fn upsert_nested_handler(
     };
     let array_text = &inner_text[member_entry.value.clone()];
     let array = scan_array(array_text, group.member)?;
+
+    if group.is_flat() {
+        let new_array_text = match find_element(array_text, &array, |candidate| (path.owned)(candidate)) {
+            Some(span) if parse_value(&array_text[span.clone()]).as_ref() == Some(handler) => {
+                return Ok(Splice::Unchanged);
+            }
+            Some(span) => {
+                let indent = line_indent(array_text, span.start);
+                splice_span(array_text, &span, &indent_block(&pretty(handler)?, &indent))
+            }
+            None => {
+                let key_indent = member_entry.key_indent(inner_text);
+                let indent = element_indent(array_text, &array, &key_indent);
+                insert_element(
+                    array_text,
+                    &array,
+                    &indent_block(&pretty(handler)?, &indent),
+                    &key_indent,
+                )
+            }
+        };
+        let new_inner_text = splice_span(inner_text, &member_entry.value, &new_array_text);
+        return Ok(Splice::Changed(splice_span(
+            text,
+            &container_member.value,
+            &new_inner_text,
+        )));
+    }
 
     // Level 1: the group, by the parsed value at `group_key`.
     let new_array_text = match find_group(array_text, &array, group, path.group_value)? {
@@ -624,6 +660,22 @@ pub fn remove_nested_handler(
     };
     let array_text = &inner_text[member_entry.value.clone()];
     let array = scan_array(array_text, group.member)?;
+    if group.is_flat() {
+        let matches_handler = |candidate: &serde_json::Value| (path.owned)(candidate) && candidate == handler;
+        let Some(span) = find_element(array_text, &array, matches_handler) else {
+            return Ok(Splice::Unchanged);
+        };
+        if array.elements.len() == 1 {
+            return remove_member(text, group.container, group.member);
+        }
+        let new_array_text = cut_among(array_text, array.elements.iter().cloned(), span);
+        let new_inner_text = splice_span(inner_text, &member_entry.value, &new_array_text);
+        return Ok(Splice::Changed(splice_span(
+            text,
+            &container_member.value,
+            &new_inner_text,
+        )));
+    }
     let Some(group_span) = find_group(array_text, &array, group, path.group_value)? else {
         return Ok(Splice::Unchanged);
     };
@@ -711,6 +763,9 @@ pub fn nested_handler_value(
     let group = &path.group;
     let document = parse_value(text)?;
     let groups = document.get(group.container)?.get(group.member)?.as_array()?;
+    if group.is_flat() {
+        return groups.iter().find(|element| (path.owned)(element)).cloned();
+    }
     let located = groups.iter().find(|candidate| {
         candidate.get(group.group_key).and_then(serde_json::Value::as_str) == Some(path.group_value)
     })?;
@@ -754,6 +809,15 @@ pub fn owned_nested_handlers(
     };
 
     let mut found = Vec::new();
+    if path.is_flat() {
+        found.extend(
+            groups
+                .iter()
+                .filter(|element| owned(element))
+                .map(|element| (String::new(), element.clone())),
+        );
+        return found;
+    }
     for group in &groups {
         // A group whose `group_key` is absent or not a string is skipped, and a
         // grim-owned element inside one is therefore not reported. That is the
@@ -863,6 +927,9 @@ fn new_group(path: &NestedHandlerPath<'_>, handler: &serde_json::Value) -> serde
 
 /// The whole `container.member` value as grim would author it from scratch.
 fn fresh_group_array(path: &NestedHandlerPath<'_>, handler: &serde_json::Value) -> serde_json::Value {
+    if path.group.is_flat() {
+        return serde_json::Value::Array(vec![handler.clone()]);
+    }
     serde_json::Value::Array(vec![new_group(path, handler)])
 }
 
@@ -4609,5 +4676,86 @@ mod tests {
             let remove = remove_array_element_at(text, &[], "x").unwrap_err();
             assert_eq!(remove.kind(), io::ErrorKind::InvalidData, "{text:?}");
         }
+    }
+
+    fn flat_path(event: &str) -> NestedHandlerPath<'_> {
+        NestedHandlerPath {
+            group: NestedGroupPath {
+                container: "hooks",
+                member: event,
+                group_key: "",
+                elements_key: "",
+            },
+            group_value: "",
+            owned: &marked,
+        }
+    }
+
+    #[test]
+    fn flat_upsert_creates_the_member_array_and_is_idempotent() {
+        let path = flat_path("preToolUse");
+        let element = dispatcher("run");
+        let out = changed(upsert_nested_handler("{\"version\": 1}", &path, &element).unwrap());
+        assert_eq!(
+            jsonc(&out),
+            json!({"version": 1, "hooks": {"preToolUse": [element.clone()]}})
+        );
+        assert_eq!(upsert_nested_handler(&out, &path, &element).unwrap(), Splice::Unchanged);
+    }
+
+    #[test]
+    fn flat_upsert_replaces_the_owned_element_and_keeps_foreign_ones() {
+        let path = flat_path("preToolUse");
+        let foreign = json!({"command": "mine"});
+        let text =
+            serde_json::to_string_pretty(&json!({"hooks": {"preToolUse": [foreign.clone(), dispatcher("old")]}}))
+                .unwrap();
+        let out = changed(upsert_nested_handler(&text, &path, &dispatcher("new")).unwrap());
+        assert_eq!(
+            jsonc(&out),
+            json!({"hooks": {"preToolUse": [foreign.clone(), dispatcher("new")]}})
+        );
+        let added = changed(
+            upsert_nested_handler(
+                &serde_json::to_string(&json!({"hooks": {"preToolUse": [foreign.clone()]}})).unwrap(),
+                &path,
+                &dispatcher("new"),
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            jsonc(&added),
+            json!({"hooks": {"preToolUse": [foreign, dispatcher("new")]}})
+        );
+    }
+
+    #[test]
+    fn flat_remove_cascades_to_the_container_and_spares_foreign_elements() {
+        let path = flat_path("preToolUse");
+        let sole =
+            serde_json::to_string_pretty(&json!({"version": 1, "hooks": {"preToolUse": [dispatcher("run")]}})).unwrap();
+        let out = changed(remove_nested_handler(&sole, &path, &dispatcher("run")).unwrap());
+        assert_eq!(jsonc(&out), json!({"version": 1}));
+        let foreign = json!({"command": "mine"});
+        let shared =
+            serde_json::to_string_pretty(&json!({"hooks": {"preToolUse": [foreign.clone(), dispatcher("run")]}}))
+                .unwrap();
+        let out = changed(remove_nested_handler(&shared, &path, &dispatcher("run")).unwrap());
+        assert_eq!(jsonc(&out), json!({"hooks": {"preToolUse": [foreign]}}));
+    }
+
+    #[test]
+    fn flat_owned_read_reports_an_empty_group_value() {
+        let group = flat_path("preToolUse").group;
+        let text =
+            serde_json::to_string(&json!({"hooks": {"preToolUse": [{"command": "mine"}, dispatcher("run")]}})).unwrap();
+        assert_eq!(
+            owned_nested_handlers(&text, &group, marked),
+            vec![(String::new(), dispatcher("run"))]
+        );
+        assert_eq!(
+            nested_handler_value(&text, &flat_path("preToolUse"), &dispatcher("run")),
+            Some(dispatcher("run"))
+        );
     }
 }

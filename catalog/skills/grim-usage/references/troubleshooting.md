@@ -445,10 +445,12 @@ Work through it in this order:
    invocation. And global scope
    is always consented: `grim hook allow --global` exits **64** because
    there is no record to write, not because the write failed.
-3. **The client.** Only Claude, Codex, Copilot, and Qoder name a hook
-   surface at all, and only **Claude** at project scope — Codex and Copilot
-   host hooks at global scope only because their registration files are
-   tracked repository files, and Qoder is global-only by policy. Qoder also
+3. **The client.** Ten of nineteen clients name a hook surface:
+   Claude, Codex, Copilot, Qoder, Droid, Cursor, Junie, Antigravity, Gemini CLI,
+   and Kiro. Only **Claude** and **Qoder** arm at project scope. The other eight
+   host hooks at global scope only, Codex and Copilot because their registration
+   files are tracked repository files. The last six are documented, not
+   verified: none is installed on the test host. Qoder also
    declines the `mutator` tier outright at every scope. Codex's and
    Copilot's own, pre-existing hook files are never touched: a `hooks.json`
    or `hooks/grim.json` whose bytes are not the ones grim last wrote reports

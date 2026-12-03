@@ -49,8 +49,11 @@ use super::vendor::MergeClass::{Scalar, Set};
 use super::vendor::SettingsScopes::GlobalOnly;
 use super::vendor::SettingsValueType as Ty;
 use super::vendor::{
-    FieldType, KindSupport, KnownField, SettingsField, Vendor, env_dir, global_skills_root, home_dir, provenance,
+    FieldType, HookSpliceShape, KindSupport, KnownField, SettingsField, SplicedHandler, Vendor, env_dir,
+    global_skills_root, home_dir, provenance,
 };
+use super::vendor_claude::ClaudeVendor;
+use crate::oci::hook::{CanonicalEvent, HookRegistration, HookSurface};
 
 /// Gemini CLI.
 pub struct GeminiVendor;
@@ -194,6 +197,49 @@ const KNOWN_NATIVE_EVENTS: &[&str] = &[
 ];
 
 impl Vendor for GeminiVendor {
+    fn hook_surface(&self) -> Option<HookSurface> {
+        Some(HookSurface::SpliceConfig)
+    }
+
+    /// Gemini's own spelling; the launcher operand stays canonical.
+    fn hook_event_name(&self, event: CanonicalEvent) -> Option<&'static str> {
+        Some(match event {
+            CanonicalEvent::PreToolUse => "BeforeTool",
+            CanonicalEvent::PostToolUse => "AfterTool",
+            CanonicalEvent::SessionStart => "SessionStart",
+            CanonicalEvent::Stop => "AfterAgent",
+        })
+    }
+
+    fn hook_config_path(&self, workspace: &Path, scope: ConfigScope) -> Option<PathBuf> {
+        self.settings_config_path(workspace, scope)
+    }
+
+    fn hook_splice_shape(&self) -> Option<HookSpliceShape> {
+        ClaudeVendor.hook_splice_shape()
+    }
+
+    fn kind_surface(&self, kind: ArtifactKind, scope: ConfigScope) -> bool {
+        // The project settings file is a tracked repository file, so a project
+        // registration would put something armable in a repository (I1, T3).
+        !matches!((kind, scope), (ArtifactKind::Hook, ConfigScope::Project))
+    }
+
+    /// Gemini reads Claude's group shape with a `name` on the element and a
+    /// `timeout` in milliseconds, so seconds convert here, override included.
+    fn hook_spliced_handler(&self, registration: &HookRegistration) -> Option<SplicedHandler> {
+        let mut handler = ClaudeVendor.hook_spliced_handler(registration)?;
+        let element = handler.element.as_object_mut()?;
+        element.insert("name".to_owned(), serde_json::Value::String("grimoire".to_owned()));
+        if let Some(seconds) = element.get("timeout").and_then(serde_json::Value::as_u64) {
+            element.insert(
+                "timeout".to_owned(),
+                serde_json::Value::from(seconds.saturating_mul(1000)),
+            );
+        }
+        Some(handler)
+    }
+
     fn known_native_events(&self) -> &'static [&'static str] {
         KNOWN_NATIVE_EVENTS
     }
@@ -991,5 +1037,129 @@ mod tests {
             GeminiVendor.settings_config_format(),
             crate::install::vendor::McpConfigFormat::Json
         );
+    }
+}
+
+#[cfg(test)]
+mod hook_tests {
+    use super::*;
+    use crate::install::hook_command::HostOs;
+    use crate::oci::hook::{CanonicalEvent, HookCommand, HookEntry, HookRegistration, HookTier};
+    use grimoire_hook_core::table::DispatchEvent;
+
+    const ROOT: &str = "0123456789abcdef0123456789abcdef";
+
+    fn entry(tier: HookTier, timeout: Option<u64>) -> HookEntry {
+        HookEntry {
+            id: "h".to_owned(),
+            event: Some(CanonicalEvent::PreToolUse),
+            tier,
+            matcher: None,
+            handler: Some(crate::oci::hook::HookHandler::Command("./g.sh".to_owned())),
+            timeout,
+            payload: None,
+            policy: None,
+            vendor: std::collections::BTreeMap::new(),
+        }
+    }
+
+    fn register(tier: HookTier, timeout: Option<u64>) -> Result<HookRegistration, crate::install::vendor::HookDecline> {
+        let root = crate::install::hook_dispatch::RootToken::for_test(ROOT);
+        GeminiVendor.hook_registration(
+            &entry(tier, timeout),
+            DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
+            Path::new("/h/grim-hook"),
+            &root,
+            HostOs::Unix,
+            ConfigScope::Global,
+        )
+    }
+
+    #[test]
+    fn the_native_member_is_gemini_s_event_and_the_operand_stays_canonical() {
+        let names: Vec<_> = CanonicalEvent::ALL
+            .iter()
+            .map(|e| GeminiVendor.hook_event_name(*e))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                Some("BeforeTool"),
+                Some("AfterTool"),
+                Some("SessionStart"),
+                Some("AfterAgent")
+            ]
+        );
+        let got = register(HookTier::Observer, Some(5)).unwrap();
+        assert_eq!(got.event, "BeforeTool");
+        assert_eq!(
+            got.command,
+            HookCommand::Shell(format!("/h/grim-hook gemini PreToolUse {ROOT}"))
+        );
+    }
+
+    #[test]
+    fn the_element_carries_the_name_and_a_millisecond_timeout() {
+        let got = register(HookTier::Observer, Some(5)).unwrap();
+        let handler = GeminiVendor.hook_spliced_handler(&got).unwrap();
+        assert_eq!(handler.member, "BeforeTool");
+        assert_eq!(handler.group_value, "*");
+        assert_eq!(
+            handler.element,
+            serde_json::json!({
+                "type": "command",
+                "name": "grimoire",
+                "command": format!("/h/grim-hook gemini PreToolUse {ROOT}"),
+                "timeout": 5000,
+                "com.grimoire.managed": "hook-dispatcher",
+            })
+        );
+    }
+
+    #[test]
+    fn a_timeout_override_is_converted_to_milliseconds_too() {
+        let mut e = entry(HookTier::Observer, Some(5));
+        e.vendor.insert(
+            "gemini".to_owned(),
+            serde_json::json!({"timeout": 12})
+                .as_object()
+                .unwrap()
+                .clone()
+                .into_iter()
+                .collect(),
+        );
+        let root = crate::install::hook_dispatch::RootToken::for_test(ROOT);
+        let got = GeminiVendor
+            .hook_registration(
+                &e,
+                DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
+                Path::new("/h/grim-hook"),
+                &root,
+                HostOs::Unix,
+                ConfigScope::Global,
+            )
+            .unwrap();
+        let handler = GeminiVendor.hook_spliced_handler(&got).unwrap();
+        assert_eq!(handler.element["timeout"], serde_json::json!(12000));
+    }
+
+    #[test]
+    fn a_mutator_is_declined_and_a_gatekeeper_arms() {
+        assert_eq!(
+            register(HookTier::Mutator, None),
+            Err(crate::install::vendor::HookDecline::TierUnsupported)
+        );
+        assert!(register(HookTier::Gatekeeper, None).is_ok());
+    }
+
+    #[test]
+    fn hooks_are_global_only_in_the_gemini_root_settings_file() {
+        let w = Path::new("/w");
+        assert!(!GeminiVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Project));
+        assert!(GeminiVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Global));
+        assert_eq!(GeminiVendor.hook_config_path(w, ConfigScope::Project), None);
+        let global = GeminiVendor.hook_config_path(w, ConfigScope::Global);
+        assert_eq!(global, GeminiVendor.settings_config_path(w, ConfigScope::Global));
+        assert!(global.is_some_and(|p| p.ends_with(".gemini/settings.json")));
     }
 }
