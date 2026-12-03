@@ -11,7 +11,7 @@ Source: .agents/discussions/hook-parity-loop.md · Written: 2026-12-02 by /hex-l
 - [x] "All 17 issues are addressed" — evidence: the commit, PR comment or
   artifact that satisfies it; one commit per issue #418 to #434 on the PR
   branch, in a linear history.
-- [ ] "No existing interface breaks, except through the bug fixes" — evidence:
+- [x] "No existing interface breaks, except through the bug fixes" — evidence:
   the commit, PR comment or artifact that satisfies it; the upgrade fixture
   built from the last release.
 - [ ] PR merge-ready (DONE block only) — evidence: the PR URL, and the
