@@ -882,6 +882,53 @@ class TestTaskfileLint:
         )
 
 
+    def test_rust_unit_test_sources_cover_the_docs_pages_rust_reads(self) -> None:
+        """Bug captured (#290): `task rust:test:unit` caches on `sources`, and a
+        docs-only edit skipped the Rust tests that read those pages. Stdlib
+        only (no YAML dependency here): the anchor list is read as text."""
+        taskfile = ROOT / "taskfiles" / "rust.taskfile.yml"
+        text = taskfile.read_text()
+        anchor = re.search(
+            r"rust-sources: &rust-sources\n((?:    .*\n)+)", text
+        )
+        assert anchor, "rust-sources anchor not found in rust.taskfile.yml"
+        assert re.search(
+            r"  test:unit:\n(?:    .*\n|\n)*?    sources: \*rust-sources\n", text
+        ), "test:unit no longer uses the rust-sources anchor"
+        globs = [
+            m.group(1).replace("{{.ROOT_DIR}}/", "")
+            for m in re.finditer(r"^    - '([^']+)'$", anchor.group(1), re.M)
+        ]
+
+        def to_re(glob: str) -> re.Pattern[str]:
+            out, i = "", 0
+            while i < len(glob):
+                if glob.startswith("**/", i):
+                    out, i = out + "(?:.*/)?", i + 3
+                elif glob.startswith("**", i):
+                    out, i = out + ".*", i + 2
+                elif glob[i] == "*":
+                    out, i = out + "[^/]*", i + 1
+                else:
+                    out, i = out + re.escape(glob[i]), i + 1
+            return re.compile(out + r"\Z")
+
+        patterns = [to_re(g) for g in globs]
+        page_re = re.compile(r"docs/src/content/docs/[A-Za-z0-9_./-]*\.mdx?")
+        pages = {
+            m.group(0)
+            for pattern in ("src/**/*.rs", "crates/**/*.rs")
+            for f in ROOT.glob(pattern)
+            for m in page_re.finditer(f.read_text(errors="replace"))
+        }
+        assert pages, "no docs page path found in Rust sources: the regex is broken"
+        uncovered = sorted(p for p in pages if not any(r.match(p) for r in patterns))
+        assert not uncovered, (
+            f"{uncovered} read by Rust unit tests but matched by no rust-sources "
+            "glob in taskfiles/rust.taskfile.yml: a docs-only edit would skip them."
+        )
+
+
 # ---------------------------------------------------------------------------
 # AI config overhaul — Phase 1 invariants
 # ---------------------------------------------------------------------------
