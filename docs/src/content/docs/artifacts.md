@@ -133,7 +133,8 @@ refusal error and the fields each harness takes.
 **Experimental pre-1.0**, behind the `[options.experimental] mods` flag. A
 **mod** is a directory named after the mod. It holds `mod.toml` and one
 directory per harness, `claude/` and `opencode/`. Each harness directory holds
-code files only, which the client loads into its own process.
+code files, which the client loads into its own process. The one other file is
+the Claude plugin manifest sidecar that `mod.toml` can name.
 
 `grim build` infers the kind from a `mod.toml`, after it finds no `SKILL.md`
 and no `hook.toml`. `--kind mod` is also accepted. A mod needs workspace

@@ -7,7 +7,7 @@ process, for `grim build` or `grim release`.
 
 Contents: [Ships Gated](#ships-gated) · [File Shape](#file-shape) ·
 [mod.toml](#mod-toml) · [The Tree Rules](#the-tree-rules) ·
-[Entries](#entries) · [Which Clients](#which-clients) ·
+[Entries](#entries) · [Claude Plugin Manifest](#claude-plugin-manifest) · [Which Clients](#which-clients) ·
 [What Install Writes](#what-install-writes) · [Publishing](#publishing) ·
 [Testing Against a Local Registry](#testing-locally) ·
 [Skills Cannot Carry Client Code](#skills-cannot-carry-client-code) ·
@@ -61,8 +61,8 @@ A strict document: an unknown key or table fails with exit 65.
 | `description` | yes | Becomes the catalog description; must not be blank |
 | `summary` | no | Short listing blurb, published as `com.grimoire.summary` |
 | `keywords` | no | One comma-separated string, never an array; published as `com.grimoire.keywords` |
-| `[claude]` | no | Optional `entry`, the entry file relative to `claude/` |
-| `[opencode]` | no | Optional `entry`, relative to `opencode/` |
+| `[claude]` | no | Optional `entry`, the entry file relative to `claude/`; optional `manifest`, see [Claude Plugin Manifest](#claude-plugin-manifest) |
+| `[opencode]` | no | Optional `entry`, relative to `opencode/`; no `manifest` key |
 | `[requires.*]` | no | Dependencies, declared as in `hook.toml` |
 
 The file is at most 64 KiB. `grim build` writes the resolved entry of every
@@ -77,7 +77,8 @@ There is no `api` or version key for the client.
   path fails the build.
 - Every file in a harness directory is a code file ending in `.js`, `.mjs`,
   `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx`. Data files, JSON and
-  images are refused.
+  images are refused, except the one `claude/` file that `[claude] manifest`
+  names.
 - Every path segment matches `[A-Za-z0-9._-]+`, neither starts nor ends with
   a dot, and is not a Windows device name. No dotfiles, so no hidden
   directories.
@@ -95,6 +96,31 @@ build with a message naming the fix.
 An OpenCode entry must end in `.ts` or `.js`, and no other file in its
 directory may share its stem. A `[claude]` or `[opencode]` table without the
 matching directory fails the build.
+
+## Claude Plugin Manifest
+
+Grim writes `.claude-plugin/plugin.json` with `name` and, when
+`types/index.d.ts` exists, `types`. To add other Claude manifest fields
+(`userConfig`, say), set `[claude] manifest = "plugin.json"`: one `.json` file
+name at the top of `claude/`, no path separator. Write Claude's own JSON in it.
+
+- It must be one JSON object. Grim copies every top-level key into the
+  generated `plugin.json`, with no deep merge, and does not copy the file into
+  the installed `src/`.
+- Reserved keys: `hooks` is refused (exit 65; grim writes `hooks/hooks.json`),
+  `name` is replaced by the binding, `types` by grim's own.
+- Build and install apply the same rules. A named file that is missing, is not
+  an object, or sets `hooks` fails with exit 65 (install: rule `manifest`).
+- A mod using the key carries the feature token `mod-claude-manifest`, so a
+  grim at 0.17.0 or older answers "update grim" (65).
+- Tell consumers what it implies: a manifest can add MCP servers, commands,
+  agents and settings that `grim status` and the consent prompt do not list;
+  a path field reaches only shipped code files, at `./src/<path>`; a manifest
+  Claude rejects leaves the plugin unloaded while grim reports `installed`
+  (`claude plugin validate` on the installed plugin shows why).
+- Give every `userConfig` option a default. Observed on Claude Code 2.1.335
+  (not a documented guarantee): defaults reach `register(on, options)`, and a
+  `required` option without one kept the module from loading.
 
 ## Which Clients
 
@@ -169,8 +195,8 @@ into a `claude/` directory of a mod and publish that.
 
 ## Validation Pitfalls
 
-- `claude/readme.md` or any non-code file: refused. Keep docs outside the
-  mod directory.
+- `claude/readme.md` or any non-code file: refused, and so is a `.json` file
+  `mod.toml` does not name. Keep docs outside the mod directory.
 - A hidden directory such as `claude/.cache/`: refused (segment starts with a
   dot). List it in `.grimignore` only if it is a runtime byproduct; it is
   never a valid shipped path.
