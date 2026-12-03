@@ -157,7 +157,7 @@ into a logger would report it as installed while it can only watch.
 
 | Tier | May do | Valid at |
 |---|---|---|
-| `observer` | Read the event; its response changes nothing | every event |
+| `observer` | Read the event; add `context` and a `user_message`, never a verdict, rewrite or stop | every event |
 | `gatekeeper` | Return a verdict that blocks the operation | only events where some client can express a verdict |
 | `mutator` | Rewrite the tool input | only `PreToolUse` — nothing later has an input left to rewrite |
 
@@ -269,9 +269,10 @@ I/O shapes, and confirm arming with `grim hook list` after installing.
 - **Tiers at runtime.** Mutators run first, in declaration order, each
   seeing the previous rewrite. Gatekeepers judge the final input and the
   strictest verdict wins (`none` < `allow` < `ask` < `deny`; a `deny`
-  discards any rewrite). Observers run last and their answers are
-  discarded. A verdict from a non-gatekeeper or a rewrite from a
-  non-mutator is ignored with a warning.
+  discards any rewrite). Observers run last. Their `context` and
+  `user_message` count, and every other member is ignored. A verdict or
+  stop from an observer, or a rewrite from a non-mutator, is ignored with
+  a warning.
 - **Exit code and time.** The handler's exit code is **ignored** (a JSON
   answer counts whatever the status; a failed handler with no answer is no
   opinion). `timeout` has a default and

@@ -67,6 +67,18 @@ after the upgrade. A hook whose command changed since the approval still reads
 `client-trust-pending`. If grim cannot read the record, the cause stays and one
 warning prints per run. Grim never writes the record.
 
+### An observer's context reaches the model {#hooks-observer-context}
+
+Grim used to discard everything an `observer` hook answered. An observer's
+`context` and `user_message` reach the client, in run order after the
+mutators and gatekeepers. At `SessionStart` that puts the context into the
+model's prompt.
+
+An observer that printed a `context` or `user_message` all along, and never
+saw it used, starts to have it used after the next `grim install`. Check what
+your observers print. The first-party `tool-call-logger` prints `{}` and does
+not change. Downgrading to 0.17.0 brings the old behaviour back.
+
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 
 After 0.17.0, a `grim publish` run with at least one `pin = true` entry plans

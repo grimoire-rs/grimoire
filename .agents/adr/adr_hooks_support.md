@@ -1311,6 +1311,16 @@ passthrough for one declared vendor.
   "updated_input": { "…": "mutator tier only, PreToolUse only" } }
 ```
 
+**D4 amendment (2026-12-03, #422): observer answer.** The observer tier adds
+information and changes nothing the client does. Its `context` and
+`user_message` join the composed answer in run order (mutators, gatekeepers,
+observers), with contexts joined by `\n`. Its `decision`, `reason`,
+`updated_input`, `updated_result` and `stop` stay ignored with a warning. The
+mechanical line: context and a user message add information, while a stop, a
+verdict or a rewrite changes what the client does. Live: Claude 2.1.335 and
+Codex 0.173.0 `SessionStart` observer context reached the model (2026-12-03).
+Qoder (no login) and Copilot (not installed) are documented, not verified.
+
 **C-004 — per-`(vendor, event)` response projection.** The v1 table. `⊘` = the
 canonical field has no equivalent ⇒ dropped with a one-time warning
 (`Degraded`); a tier requiring it is `Declined`, never degraded. The claude
@@ -1333,7 +1343,7 @@ summarizer pass had wrongly doubted the PostToolUse/Stop top-level shape
 | codex · PermissionRequest *(native-only)* | `hookSpecificOutput.decision.behavior` + `message` | ⊘ | ⊘ | **`updatedInput`, `updatedPermissions`, `interrupt` — reserved upstream and fail closed if present** |
 | copilot · PreToolUse | `hookSpecificOutput.permissionDecision` + `permissionDecisionReason` | `hookSpecificOutput.additionalContext` | `hookSpecificOutput.updatedInput` — **live-probed on CLI 1.0.88, 2026-09-28** (superseding OQ1's "unverified"; `modifiedArgs` is never emitted, WP-02, `research_hooks_qoder_copilot_schemas.md` §6) | `modifiedArgs` |
 | copilot · PostToolUse | ⊘ | `additionalContext` | ⊘ (`modifiedResult` is a result rewrite — native-only) | `updatedInput` |
-| copilot · SessionStart | ⊘ | flat `additionalContext` — **live-probed 2026-09-28**; the nested `hookSpecificOutput.additionalContext` form is ignored. No v1 hook can reach it today: only `observer` fires at `SessionStart` and `pipeline::assemble` drops observer context, so this row records the dialect with no live delivery path yet (WP-02 finding 3) | ⊘ | `decision` |
+| copilot · SessionStart | ⊘ | flat `additionalContext` — **live-probed 2026-09-28**; the nested `hookSpecificOutput.additionalContext` form is ignored. Only `observer` fires at `SessionStart`, and since #422 an observer's context is written in this flat form, so the row has a delivery path. Not re-run live after #422: Copilot is not installed on the test host (owner step) | ⊘ | `decision` |
 | copilot · Stop | `decision: "block"\|"allow"` + `reason` (**runaway guard: 8 consecutive blocks and the CLI forces the turn to end**) | ⊘ | ⊘ | `updatedInput` |
 
 Two registration-level rules follow from the table. Grim registers **PascalCase**
@@ -1673,7 +1683,7 @@ likelihood, each row naming the grim control that closes it. Severity per
 | 9b | A repository plants its own **dispatch table** (`subdir/.grimoire/hooks/dispatch.json` plus payload), which a cwd-relative lookup would load and arm | **Medium** — committable precisely because grim's `.gitignore` exists only after grim has run there | **Decision P**: one machine-local table at `$GRIM_HOME/hooks/dispatch.json`, located by an explicit `--root` in the launcher argv; the runtime refuses a table at any other path, and no arming input is ever derived from the client-supplied envelope `cwd` | Critical |
 | 10 | A hook approved as part of a bundle stays trusted after the bundle's *composition* changes | **Low-Medium** | C-009: approval recorded per artifact at the artifact's own content digest, never at the bundle wrapper's; bundle members visible at `add` time and in the prompt | High |
 | 11 | A registry serves different content for the same tag and an unlocked reference picks up the swap | **Low** | Never resolve a hook payload outside the locked digest path at execution time — the dispatch table carries the approved digest, not a reference | Critical if introduced |
-| 12 | An observer-tier hook — output ignored, "safe" by design — is used as a reconnaissance/exfiltration channel, since it still sees the full tool-call payload | **Low-Medium** | Observer clears the **same** approval gate as gatekeeper and mutator: "output ignored" is not "input restricted", and the tier name must not imply a lower bar than the privilege it holds | Medium |
+| 12 | An observer-tier hook — answer limited to context and a user message, "safe" by design — is used as a reconnaissance/exfiltration channel, since it still sees the full tool-call payload | **Low-Medium** | Observer clears the **same** approval gate as gatekeeper and mutator: "cannot change the call" is not "input restricted", and the tier name must not imply a lower bar than the privilege it holds | Medium |
 
 ## Validation
 
@@ -1845,6 +1855,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#422) | **D4 amendment: an observer may add context and a user message**, never a verdict, rewrite or stop; contexts join with `\n` in run order. Risk row 12 and the Copilot `SessionStart` row follow (the flat `additionalContext` now has a delivery path). Claude 2.1.335 and Codex 0.173.0 live-verified 2026-12-03; Qoder (no login) and Copilot (not installed) not run. |
 | 2026-12-03 | Hook parity loop (#426) | **C-002 amendment: seven optional envelope members** (`tool_result`, `tool_call_id`, `transcript_path`, `permission_mode`, `last_assistant_message`, `stop_hook_active`, `session_source`) after `raw`, `null` when the client sent nothing, `schema` stays 1. Claude 2.1.335 `PostToolUse` fill live-verified 2026-12-03; other clients' cells documented, not verified. |
 | 2026-12-03 | Hook parity loop (#419) | **D7a note: read-only access to Codex's hook trust record.** `grim status` and `grim hook list` read `[hooks.state."<key>"] trusted_hash` from the user `config.toml` and report an approved Codex hook as armed instead of `client-trust-pending`. Grim still never writes the record. Record format source-read at Codex 0.172.0 and 0.173.0 and confirmed against a running 0.172.0 (`research_hook_parity_loop_r419.md`); no live `/hooks` approval was run (an owner step). |
 | 2026-12-03 | Hook parity loop (#420) | **C-004 Codex rows re-verified on Codex 0.173.0.** `PreToolUse`: grim never writes `approve` or a bare nested `allow`; an `allow` with no rewrite writes no verdict (one warning), an `allow` beside `updatedInput` writes nested `allow` only, and `ask` is written as the deny form with its reason. `Stop`: the answer carries no `hookSpecificOutput` (Codex fails the hook on any member of it), so a Codex Stop `context` is dropped with a warning. Live-verified 2026-12-03 (allow ran the command, ask blocked it, Stop with `continue:false` reported `Stop Stopped`; with `hookSpecificOutput` it reported `Stop Failed`). |

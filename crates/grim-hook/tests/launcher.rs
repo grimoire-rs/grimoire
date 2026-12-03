@@ -228,6 +228,27 @@ fn a_codex_ask_is_answered_as_a_deny_with_its_reason() {
 }
 
 #[test]
+fn an_observers_context_reaches_claude_after_a_gatekeepers_context() {
+    let f = Fixture::new();
+    let said = |text: &str| format!(r#"cat >/dev/null; printf '%s' '{{"context":"{text}"}}'"#);
+    let at_post = |mut row: Value| {
+        row["event"] = json!("PostToolUse");
+        row
+    };
+    f.write_table(&Fixture::table_of(vec![
+        at_post(f.row("g", "gatekeeper", &said("from the gatekeeper"))),
+        at_post(f.row("o", "observer", &said("from the observer"))),
+    ]));
+    let payload = PAYLOAD.replace("PreToolUse", "PostToolUse");
+    let out = f.run(&["claude", "PostToolUse", ROOT], f.stdin(payload.as_bytes()));
+    assert_exit(&out, 0);
+    let doc: Value = serde_json::from_str(&out.stdout).unwrap_or_else(|e| panic!("{e}: {:?}", out.stdout));
+    let context = doc["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
+    let (first, second) = (context.find("from the gatekeeper"), context.find("from the observer"));
+    assert!(first.is_some() && second.is_some() && first < second, "{doc}");
+}
+
+#[test]
 fn rows_with_no_opinion_exit_zero_with_empty_stdout() {
     let f = Fixture::new();
     f.write_table(&Fixture::table_of(vec![f.row("o", "observer", SILENT)]));

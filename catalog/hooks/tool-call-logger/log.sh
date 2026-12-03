@@ -8,7 +8,8 @@
 #   1. grim writes one JSON envelope to stdin.
 #   2. the payload writes one canonical JSON response to stdout.
 #   3. the payload exits 0.
-# An observer's response cannot change what happens, so this one answers
+# An observer may add context and a user message, never a verdict, rewrite or
+# stop. This one adds nothing, so it answers
 # `{}` — "no opinion" — which is also what every failure path degrades to.
 
 set -u

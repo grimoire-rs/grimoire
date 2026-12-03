@@ -84,7 +84,7 @@ timeout = 5
 attaches to. It is vendor-neutral, and grim translates it into each
 client's own event vocabulary.
 
-`tier` is one of three. `observer` cannot change the call. `gatekeeper`
+`tier` is one of three. `observer` cannot change the call, only add context and a user message. `gatekeeper`
 can allow, ask, or deny it, where the client's own format admits a
 verdict at that event. `mutator` can rewrite it, where the client's own
 format supports that. `matcher` scopes which tool names the hook applies
