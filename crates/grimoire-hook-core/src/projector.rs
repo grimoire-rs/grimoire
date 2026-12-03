@@ -61,14 +61,10 @@
 //! capability gap the vendor survey established, the second is grim
 //! attempting something it never verified.
 //!
-//! **`user_message` and `stop` have no `ProjectionRow` column at all**, so they
-//! always take the `⊘` path. That is a real gap in C-004 rather than a decision
-//! this module made — `CanonicalResponse` carries two fields the table cannot
-//! place, and claude's `continue: false` + `stopReason` blocking form (which
-//! `stop` would project onto) is deliberately absent from the table because one
-//! shape per pair is what makes the forbidden-set check decidable. Reported as a
-//! finding; dropping with a warning is the only answer that does not invent a
-//! spelling.
+//! **`user_message`, `stop` and `stop_reason` are written where a row names a
+//! column**; a pair without one takes the `⊘` path: dropped with a warning,
+//! because inventing a spelling the table does not name is the one thing a
+//! projector must not do.
 
 use std::collections::BTreeSet;
 
@@ -371,10 +367,35 @@ pub fn project(
             ))),
         }
     }
-    if response.user_message.is_some() || response.stop {
-        // No `ProjectionRow` column exists for either — see the module doc. A
-        // warning rather than an error, because the table not naming a target is
-        // a gap in C-004 and not a hook overreaching.
+    // Each set member goes to its column; a member whose pair has none is the
+    // documented gap and drops under one warning.
+    let mut gap = false;
+    if let Some(message) = response.user_message.as_deref() {
+        match row.user_message {
+            Some(target) => write_at(
+                &mut document,
+                target,
+                serde_json::Value::String(crate::audit::sanitize(message)),
+            ),
+            None => gap = true,
+        }
+    }
+    if response.stop {
+        match row.stop {
+            Some(target) => {
+                write_at(&mut document, target, serde_json::Value::Bool(false));
+                if let (Some(reason), Some(target)) = (response.stop_reason.as_deref(), row.stop_reason) {
+                    write_at(
+                        &mut document,
+                        target,
+                        serde_json::Value::String(crate::audit::sanitize(reason)),
+                    );
+                }
+            }
+            None => gap = true,
+        }
+    }
+    if gap {
         diagnostics.push(Diagnostic::warn(format!(
             "{client}/{event}: the projection table names no target for `user_message` or `stop`, \
              so neither was written"
@@ -784,6 +805,7 @@ mod tests {
             context: row.context.map(|_| "grim blocked this".to_owned()),
             user_message: None,
             stop: false,
+            stop_reason: None,
             updated_input: row.mutation.map(|_| serde_json::json!({"command": "echo safe"})),
         }
     }
@@ -832,6 +854,155 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A may-use member the row has no column for is dropped with a warning,
+    /// never an error and never written.
+    #[test]
+    fn a_member_with_no_column_is_dropped_with_a_warning() {
+        let event = CanonicalEvent::PostToolUse;
+        let row = projection_for("copilot", event).expect("a shipped pair");
+        assert!(row.user_message.is_none() && row.stop.is_none() && row.stop_reason.is_none());
+        let response = CanonicalResponse {
+            user_message: Some("hello".to_owned()),
+            stop: true,
+            stop_reason: Some("done".to_owned()),
+            ..CanonicalResponse::no_opinion()
+        };
+        let mut diagnostics = Vec::new();
+        let document = super::project("copilot", event, event.as_str(), &response, &mut diagnostics)
+            .expect("a dropped member is not an error");
+        assert!(!document.to_string().contains("hello"), "{document}");
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    }
+
+    fn stopping() -> CanonicalResponse {
+        CanonicalResponse {
+            stop: true,
+            stop_reason: Some("s".to_owned()),
+            user_message: Some("m".to_owned()),
+            ..CanonicalResponse::no_opinion()
+        }
+    }
+
+    /// Which pairs carry which message and stop columns, spelled per client.
+    #[test]
+    fn message_and_stop_columns_follow_each_clients_surface() {
+        use CanonicalEvent::{PostToolUse, PreToolUse, SessionStart, Stop};
+        let cell = |client, event| {
+            let row = projection_for(client, event).expect("a shipped pair");
+            (row.user_message, row.stop, row.stop_reason)
+        };
+        let full = (Some("systemMessage"), Some("continue"), Some("stopReason"));
+        let message_only = (Some("systemMessage"), None, None);
+        for event in [PreToolUse, PostToolUse, SessionStart, Stop] {
+            assert_eq!(cell("claude", event), full, "claude/{event}");
+            assert_eq!(cell("copilot", event), (None, None, None), "copilot/{event}");
+        }
+        assert_eq!(cell("codex", PreToolUse), message_only);
+        assert_eq!(cell("qoder", SessionStart), message_only);
+        for event in [SessionStart, PostToolUse, Stop] {
+            assert_eq!(cell("codex", event), full, "codex/{event}");
+        }
+        for event in [PreToolUse, PostToolUse, Stop] {
+            assert_eq!(cell("qoder", event), full, "qoder/{event}");
+        }
+        let stop = projection_for("claude", Stop).expect("a shipped pair");
+        assert_eq!(stop.context, Some("hookSpecificOutput.additionalContext"));
+        assert!(stop.event_echo.is_some());
+    }
+
+    #[test]
+    fn a_user_message_reaches_the_client_as_a_system_message() {
+        let response = CanonicalResponse {
+            user_message: Some("m".to_owned()),
+            ..CanonicalResponse::no_opinion()
+        };
+        let document = project("claude", CanonicalEvent::PreToolUse, "PreToolUse", &response).expect("projects");
+        assert_eq!(
+            at(&document, "systemMessage").and_then(serde_json::Value::as_str),
+            Some("m")
+        );
+    }
+
+    #[test]
+    fn a_stop_writes_continue_false_and_its_reason() {
+        let document = project("claude", CanonicalEvent::Stop, "Stop", &stopping()).expect("projects");
+        assert_eq!(at(&document, "continue"), Some(&serde_json::Value::Bool(false)));
+        assert_eq!(
+            at(&document, "stopReason").and_then(serde_json::Value::as_str),
+            Some("s")
+        );
+        assert_eq!(
+            at(&document, "systemMessage").and_then(serde_json::Value::as_str),
+            Some("m")
+        );
+    }
+
+    #[test]
+    fn a_stop_the_pair_cannot_carry_is_dropped_with_a_warning() {
+        let event = CanonicalEvent::PreToolUse;
+        let mut diagnostics = Vec::new();
+        let document = super::project("codex", event, event.as_str(), &stopping(), &mut diagnostics)
+            .expect("a dropped member is not an error");
+        assert!(
+            at(&document, "continue").is_none() && at(&document, "stopReason").is_none(),
+            "{document}"
+        );
+        assert_eq!(
+            at(&document, "systemMessage").and_then(serde_json::Value::as_str),
+            Some("m")
+        );
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    }
+
+    #[test]
+    fn a_stop_context_lands_in_additional_context_with_the_event_echo() {
+        let response = CanonicalResponse {
+            context: Some("c".to_owned()),
+            ..CanonicalResponse::no_opinion()
+        };
+        let document = project("claude", CanonicalEvent::Stop, "Stop", &response).expect("projects");
+        assert_eq!(
+            at(&document, "hookSpecificOutput.additionalContext").and_then(serde_json::Value::as_str),
+            Some("c")
+        );
+        assert_eq!(
+            at(&document, "hookSpecificOutput.hookEventName").and_then(serde_json::Value::as_str),
+            Some("Stop")
+        );
+    }
+
+    /// Codex fails the Stop hook on any `hookSpecificOutput`, so a stop request
+    /// and a context at Stop both leave it out.
+    #[test]
+    fn a_codex_stop_answer_never_carries_hook_specific_output() {
+        let response = CanonicalResponse {
+            stop: true,
+            stop_reason: Some("done".to_owned()),
+            context: Some("c".to_owned()),
+            ..CanonicalResponse::no_opinion()
+        };
+        let document = project("codex", CanonicalEvent::Stop, "Stop", &response).expect("projects");
+        assert_eq!(at(&document, "hookSpecificOutput"), None, "{document}");
+        assert_eq!(at(&document, "continue"), Some(&serde_json::Value::Bool(false)));
+        assert_eq!(
+            at(&document, "stopReason").and_then(serde_json::Value::as_str),
+            Some("done")
+        );
+    }
+
+    #[test]
+    fn publisher_message_text_is_escaped_before_it_reaches_a_client() {
+        let response = CanonicalResponse {
+            user_message: Some("a\u{1b}[2Jb".to_owned()),
+            ..CanonicalResponse::no_opinion()
+        };
+        let document = project("claude", CanonicalEvent::PreToolUse, "PreToolUse", &response).expect("projects");
+        let value = at(&document, "systemMessage")
+            .and_then(serde_json::Value::as_str)
+            .expect("written");
+        assert!(!value.contains('\u{1b}'), "{value:?}");
     }
 
     /// **C-004 — a canonical field the pair has no target for is an ERROR, not
@@ -888,12 +1059,12 @@ mod tests {
     }
 
     /// **The `⊘` drop — a may-use field with no target is dropped, not an
-    /// error.** claude·`Stop` has no `context` target, and a dropped context is
+    /// error.** copilot·`Stop` has no `context` target, and a dropped context is
     /// a documented capability gap rather than grim overreaching.
     #[test]
     fn a_context_with_no_target_is_dropped_not_an_error() {
         let event = CanonicalEvent::Stop;
-        let row = projection_for("claude", event).expect("a shipped pair");
+        let row = projection_for("copilot", event).expect("a shipped pair");
         assert!(row.context.is_none(), "fixture assumption: no context target here");
         let response = CanonicalResponse {
             decision: Decision::Deny,
@@ -901,7 +1072,7 @@ mod tests {
             context: Some("this text has nowhere to go".to_owned()),
             ..CanonicalResponse::no_opinion()
         };
-        let document = project("claude", event, event.as_str(), &response)
+        let document = project("copilot", event, event.as_str(), &response)
             .expect("a documented capability gap drops the field; it does not fail the render");
         assert!(
             !document.to_string().contains("this text has nowhere to go"),

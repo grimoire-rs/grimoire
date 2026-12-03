@@ -751,6 +751,7 @@ never affects the exit code.
 - The `armed` list on a `grim install` row omits a client that `grim status` would flag. Causes are a flag that is off, disabled Codex hooks, or a pending Codex approval. An install that arms Codex before `/hooks` approval reports no `codex` in `armed`. If grim cannot resolve the arming inputs during the install, `armed` is not filtered and one warning prints.
 - The hook envelope gains seven members after `raw`: `tool_result`, `tool_call_id`, `transcript_path`, `permission_mode`, `last_assistant_message`, `stop_hook_active` and `session_source`. Each is `null` when the client sent nothing. Earlier members keep their names and order, and `schema` stays `1`.
 - An observer hook's `context` and `user_message` reach the client after 0.17.0. Before, grim dropped them. An observer's verdict, rewrite or stop is still ignored with a warning.
+- A hook's `user_message` and `stop` reach the client as `systemMessage`, `continue` and `stopReason` where the client has those fields, per the table in [the handler contract](./hooks.md#handler-response). Before, grim dropped both with a warning on every client.
 
 ## The compatibility promise {#promise}
 

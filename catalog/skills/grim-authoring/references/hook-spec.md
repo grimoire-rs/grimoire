@@ -251,7 +251,11 @@ I/O shapes, and confirm arming with `grim hook list` after installing.
 - **Out.** One JSON object on stdout, every member optional, unknown ones
   ignored: `decision` (`allow`, `deny`, `ask`, `none`; default `none`),
   `reason`, `context`, and `updated_input` (a mutator at `PreToolUse`
-  only). `user_message` and `stop` are dropped with a warning.
+  only), `user_message`, `stop` and `stop_reason`. Claude Code takes
+  `user_message` and `stop` at every event. Codex and Qoder take
+  `user_message` at every event. Codex takes `stop` except at `PreToolUse`,
+  and Qoder except at `SessionStart`. Copilot takes neither. Grim drops a
+  member with no client field, with a warning.
 - **Codex `Stop` takes no `context`.** Codex fails a `Stop` hook whose answer has
   any `hookSpecificOutput`, and its context field lives there. Grim drops the
   `context` with a warning.
