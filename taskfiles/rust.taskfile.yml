@@ -12,6 +12,8 @@ x-shared:
     - '{{.ROOT_DIR}}/crates/**/Cargo.toml'
     - '{{.ROOT_DIR}}/Cargo.lock'
     - '{{.ROOT_DIR}}/rustfmt.toml'
+    # Rust unit tests read these pages (docs-vs-code parity): a docs-only edit must rerun them.
+    - '{{.ROOT_DIR}}/docs/src/content/docs/**/*.md'
     - exclude: '{{.ROOT_DIR}}/target/**'
 
 tasks:
