@@ -73,7 +73,7 @@
           "type": "string"
         },
         "matcher": {
-          "description": "Grim's own matcher dialect: an exact name or a glob, never a regex.\nCharset-allowlisted and length-capped at `grim build` ([`MATCHER_ALLOWED`],\n[`MATCHER_MAX_BYTES`]); translated into the target client's own dialect\nat registration time, and the `(hook, client)` pair is `Declined` when\nthe translation would not be lossless (C-025).",
+          "description": "Grim's own matcher dialect: an exact name, `|` alternatives, or a glob,\nnever a regex. `*` matches any run of characters and `?` any one.\nOnly letters, digits and `_*?./-|` are allowed, up to 256 bytes, and\nan empty `|` alternative is refused at `grim build`. Each client gets\nthe matcher translated into its own anchored pattern.",
           "type": [
             "string",
             "null"

@@ -727,7 +727,7 @@ description = "Refuse curl-pipe-to-shell in Bash tool calls"   # required; catal
 id      = "deny-curl-pipe-sh"   # required; unique within the artifact
 event   = "PreToolUse"          # canonical event; omit only when a <vendor>.event stands alone
 tier    = "gatekeeper"          # required: observer | gatekeeper | mutator
-matcher = "Bash"                # optional; grim's own dialect (exact name or glob, never regex)
+matcher = "Bash"                # optional; grim's own dialect (exact name, `A|B`, or a `*`/`?` glob, never regex)
 argv    = ["sh", "${GRIM_HOOK_DIR}/guard.sh"]   # exactly one of argv | command
 timeout = 30                    # optional, seconds, default 30 — grim enforces it, not the vendor
 payload = "stdin"               # optional: stdin | file, default stdin
@@ -924,6 +924,41 @@ rows. Decision: **push the matcher down on clients whose trust key excludes it
 (claude, copilot); stay matcher-less on codex and gemini, whose hash covers it.**
 Two registration shapes, each chosen for a stated reason, and the hot-path cost
 is eliminated exactly where it is free.
+
+*Superseded for Codex and Gemini (2026-12-03, #423).* Codex writes the declared
+`matcher`: its trust hash covers it, so a new matcher is a new registered hook
+that Codex asks the user to approve again, and that is the accepted cost of
+skipping the spawn. Gemini receives the matcher too (see the glob amendment
+below). Only Kiro stays matcher-less, because its matcher grammar is ambiguous
+and the launcher filters.
+
+**C-018 amendment (2026-12-03, #423): glob matchers.** The dialect
+stays a glob; the client receives a translation of it. `classify_matcher` gains
+a `Glob` form: a matcher that contains `*` or `?`, is not the whole-string `*`,
+and has no empty `|` branch. `glob_to_regex` translates it per `|` branch (`.`
+becomes `\.`, `*` becomes `.*`, `?` becomes `.`) and wraps the result as
+`^(?:b1|b2|…)$`. The charset `A-Za-z0-9_*?./-|` holds no other metacharacter,
+so the translation is total. The whole-string `*` (match-all), an exact name
+and an `A|B` alternation keep their output byte for byte, so no existing
+registration moves. The default `hook_matcher_is_regex` is true and no client
+overrides it, so every client that writes a matcher field receives the regex:
+Claude, Codex, Copilot (PascalCase dialect), Qoder, Droid, Cursor, Junie,
+Antigravity and Gemini. Kiro's file is matcher-less for every form and the
+launcher filters. A client whose matcher cannot take the regex declines the
+pair with `MatcherNotLossless`; a stub vendor in the unit tests proves the
+decline, and none of the ten does today. `validate_matcher` also refuses, exit
+65 `MatcherInvalid`, an empty `|` branch (`a||b`, a leading or trailing `|`),
+because a regex client reads an empty alternative as match-everything. The
+launcher's own glob (`matcher_admits`) is unchanged, and a unit test over
+generated names shows the client regex and the launcher glob select the same
+set. This supersedes the earlier rule that a `*` or `?` glob other than the
+whole-string `*` is `NotTranslatable`, which assumed a glob had no regex form.
+Codex's trust hash covers the matcher, so a glob registered there is a new
+approval, as any changed matcher is. Live, 2026-12-03: Claude Code 2.1.335 and
+Codex 0.173.0 fired a `mcp__alpha__*` hook for the alpha MCP server's tools
+only, with a second server's tools not firing it (Codex names the tool
+`mcp__alpha__grim_status`). The other clients' regex form is documented, not
+verified.
 
 **K. `mutator` is `Declined` per tool shape, not per client.** The permitted-field
 table (C-004) gates field *names*, not contents, and for the Bash tool the
@@ -1961,8 +1996,9 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
-| 2026-12-03 | Hook parity loop (#428) | **A10: mutator at `PostToolUse`, `updated_result`.** Serial composition with the envelope `tool_result` threaded, a `deny` keeps the rewrite, per-client targets (Claude, Qoder, Copilot), Codex declines and its matrix Hook cell reads `◐`, and the Claude shape rule for a string over an object with a string `stdout`. Claude 2.1.335 live 2026-12-03; Copilot and Qoder not run. C-004 `PostToolUse` rows updated. |
-| 2026-12-03 | Hook parity loop (#430) | **A9: vendor response passthrough.** Optional `vendor` member, per-client objects merged in run order, paths the row writes or forbids removed with a warning and written over by the composed answer, an audit line of key paths. Claude 2.1.335 `SessionStart` `sessionTitle` applied live 2026-12-03.Verdict order: deny, ask, client-specific token, allow; two different client-specific tokens keep the first and warn. |
+| 2026-12-03 | Hook parity loop (#423) | **C-018 / C-025 amendment: glob matchers.** A `*`/`?` glob registers as the anchored regex `^(?:…)$` on every client that writes a matcher; exact, alternation and match-all are unchanged; an empty `|` branch is refused at build (65). Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; other clients documented, not verified. |
+| 2026-12-03 | Hook parity loop (#428) | **A10: mutator at `PostToolUse`, `updated_result`.** Serial composition with the envelope `tool_result` threaded, a `deny` keeps the rewrite, per-client targets (Claude, Qoder, Copilot, Junie), Codex declines and its matrix Hook cell reads `◐`, and the Claude shape rule for a string over an object with a string `stdout`. Claude 2.1.335 live 2026-12-03; Copilot and Qoder not run. C-004 `PostToolUse` rows updated. |
+| 2026-12-03 | Hook parity loop (#430) | **A9: vendor response passthrough.** Optional `vendor` member, per-client objects merged in run order, paths the row writes or forbids removed with a warning and written over by the composed answer, an audit line of key paths. Claude 2.1.335 `SessionStart` `sessionTitle` applied live 2026-12-03. |
 | 2026-12-03 | Hook parity loop (#425) | **C-004 amendment: user-message and stop columns.** `systemMessage` carries a user message on Claude, Codex and Qoder at all four events; `continue` and `stopReason` carry a stop on Claude (all four), Codex (not `PreToolUse`) and Qoder (not `SessionStart`); Copilot carries none. Composition: the user message is the first non-empty from gatekeepers, mutators, observers. Claude 2.1.335 and Codex 0.173.0 live-run 2026-12-03; Qoder and Copilot not run. |
 | 2026-12-03 | Hook parity loop (#422) | **D4 amendment: an observer may add context and a user message**, never a verdict, rewrite or stop; contexts join with `\n` in run order. Risk row 12 and the Copilot `SessionStart` row follow (the flat `additionalContext` now has a delivery path). Claude 2.1.335 and Codex 0.173.0 live-verified 2026-12-03; Qoder (no login) and Copilot (not installed) not run. |
 | 2026-12-03 | Hook parity loop (#426) | **C-002 amendment: seven optional envelope members** (`tool_result`, `tool_call_id`, `transcript_path`, `permission_mode`, `last_assistant_message`, `stop_hook_active`, `session_source`) after `raw`, `null` when the client sent nothing, `schema` stays 1. Claude 2.1.335 `PostToolUse` fill live-verified 2026-12-03; other clients' cells documented, not verified. |

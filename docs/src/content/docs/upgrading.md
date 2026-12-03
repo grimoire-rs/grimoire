@@ -36,7 +36,7 @@ deny gatekeeper blocks only what you meant it to. Downgrading to 0.17.0
 brings the old behaviour back.
 
 A deny with a blank reason (empty or only whitespace) let the command run on
-Codex. It now blocks, with the reason `denied by grim hook <id>`.
+Codex. After 0.17.0 it blocks, with the reason `denied by grim hook <id>`.
 
 ### Codex allow, ask and Stop answers changed {#hooks-codex-answers}
 
@@ -102,6 +102,24 @@ after a downgrade.
 
 On Codex, a `PostToolUse` mutator is not registered, because Codex has no field
 for a rewritten result. `grim status` reports it `not-registered`.
+
+### Glob matchers register, and an empty branch is refused {#hooks-glob-matchers}
+
+A `matcher` with `*` or `?`, such as `mcp__github__*`, used to decline the hook
+on every client. After 0.17.0 it registers, as an anchored regular expression in the
+client's matcher field. A hook that declared one starts to arm on the next
+`grim install`. On Codex, the new matcher is a new registered hook, so Codex
+asks for approval again.
+
+After 0.17.0, `grim build` refuses a matcher with an empty `|` branch (`a||b`, or a
+leading or trailing `|`) with exit code 65. A regex client reads that branch as
+match-everything. Remove the empty branch.
+
+A 0.17.0 grim built such a matcher
+with exit 0 but never armed it: install declined that entry on every client and
+armed its sibling entries. A published artifact that carries one keeps declining
+that entry per client. A 0.17.0 grim declines a glob matcher, so after a
+downgrade the hook reads `not-registered`.
 
 ### A hook's message and stop request reach the client {#hooks-message-stop}
 

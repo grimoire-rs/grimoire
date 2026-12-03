@@ -86,9 +86,10 @@ client's own event vocabulary.
 
 `tier` is one of three. `observer` cannot change the call, only add context and a user message. `gatekeeper`
 can allow, ask, or deny it, where the client's own format admits a
-verdict at that event. `mutator` can rewrite it, where the client's own
-format supports that. `matcher` scopes which tool names the hook applies
-to.
+verdict at that event. `mutator` can rewrite the tool input at `PreToolUse` or the tool result at
+`PostToolUse`, where the client's own format supports that. `matcher` scopes
+which tool names the hook applies to. It is an exact name, an `A|B` alternation
+or a glob, so `mcp__github__*` selects one MCP server's tools.
 
 The handler is exactly one of two forms. `command` is a string handed to
 `/bin/sh -c`, the common case shown above. `argv` is an exec-form

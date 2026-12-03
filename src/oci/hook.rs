@@ -337,11 +337,11 @@ pub struct HookEntry {
     pub event: Option<CanonicalEvent>,
     /// What the handler is allowed to do.
     pub tier: HookTier,
-    /// Grim's own matcher dialect: an exact name or a glob, never a regex.
-    /// Charset-allowlisted and length-capped at `grim build` ([`MATCHER_ALLOWED`],
-    /// [`MATCHER_MAX_BYTES`]); translated into the target client's own dialect
-    /// at registration time, and the `(hook, client)` pair is `Declined` when
-    /// the translation would not be lossless (C-025).
+    /// Grim's own matcher dialect: an exact name, `|` alternatives, or a glob,
+    /// never a regex. `*` matches any run of characters and `?` any one.
+    /// Only letters, digits and `_*?./-|` are allowed, up to 256 bytes, and
+    /// an empty `|` alternative is refused at `grim build`. Each client gets
+    /// the matcher translated into its own anchored pattern.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matcher: Option<String>,
     /// The program to run — exactly one of `argv` / `command`.
@@ -570,6 +570,11 @@ impl HookManifest {
             });
         }
         self.validate_entries(artifact_dir)?;
+        for entry in &self.hooks {
+            if let Some(matcher) = &entry.matcher {
+                validate_matcher(matcher)?;
+            }
+        }
         self.validate_packed_references(artifact_dir)
     }
 
@@ -755,7 +760,7 @@ impl HookManifest {
             }
             // Rule 3.
             if let Some(matcher) = &entry.matcher {
-                validate_matcher(matcher)?;
+                validate_matcher_form(matcher)?;
             }
             // Rule 12.
             if let Some(timeout) = entry.timeout
@@ -874,6 +879,12 @@ fn payload_relative_path(token: &str) -> Option<std::path::PathBuf> {
 /// bounded — a manifest is untrusted input, and the diagnostic must not become
 /// the way a publisher writes a megabyte into someone's terminal.
 pub fn validate_matcher(matcher: &str) -> Result<(), HookError> {
+    validate_matcher_form(matcher)?;
+    validate_matcher_branches(matcher)
+}
+
+/// [`validate_matcher`] without the empty-branch rule, which the install re-check skips.
+fn validate_matcher_form(matcher: &str) -> Result<(), HookError> {
     // Owed to `HookDecline::MatcherEmpty` (`src/install/vendor.rs`): Copilot
     // rejects an empty matcher outright while Claude reads it as match-all, so
     // no translation is both faithful and non-skipped. Refusing it at build
@@ -894,6 +905,18 @@ pub fn validate_matcher(matcher: &str) -> Result<(), HookError> {
         return Err(HookError::MatcherCharset {
             matcher: matcher.to_string(),
             allowed: MATCHER_ALLOWED,
+        });
+    }
+    Ok(())
+}
+
+/// Refuses an empty `|` branch. Build-only: an installed hook carrying one is
+/// declined per client by the vendor, so the artifact's other entries still arm.
+fn validate_matcher_branches(matcher: &str) -> Result<(), HookError> {
+    if matcher.split('|').any(str::is_empty) {
+        return Err(HookError::MatcherInvalid {
+            matcher: matcher.to_string(),
+            reason: "an empty '|' branch matches every tool on a regex client",
         });
     }
     Ok(())
@@ -1093,6 +1116,16 @@ pub enum HookError {
     /// Claude reads it as match-all. Omit `matcher` entirely for match-all.
     #[error("invalid matcher: an empty matcher is ambiguous across clients; omit 'matcher' to match every tool")]
     MatcherEmpty,
+    /// A `matcher` is well-formed by charset but unusable, such as an empty
+    /// `|` branch (`a||b`, a leading or trailing `|`), which a regex client reads
+    /// as match-everything.
+    #[error("invalid matcher '{matcher}': {reason}")]
+    MatcherInvalid {
+        /// The rejected matcher.
+        matcher: String,
+        /// Why it is refused.
+        reason: &'static str,
+    },
     /// A `matcher` exceeds [`MATCHER_MAX_BYTES`].
     #[error("matcher of {actual} bytes exceeds the {limit}-byte limit")]
     MatcherTooLong {
@@ -1676,6 +1709,15 @@ payload = "stdin"
             );
         }
         assert!(matches!(validate_matcher("").unwrap_err(), HookError::MatcherEmpty));
+        for bad in ["a||b", "|a", "a|"] {
+            let err = validate_matcher(bad).unwrap_err();
+            assert!(matches!(err, HookError::MatcherInvalid { .. }), "{bad}");
+            assert_eq!(
+                crate::error::classify_error(&anyhow::Error::from(crate::error::Error::Hook(err))),
+                crate::ExitCode::DataError
+            );
+        }
+        assert!(validate_matcher("mcp__github__*|Read").is_ok());
     }
 
     #[test]
@@ -2186,6 +2228,30 @@ payload = "stdin"
                 .unwrap()
                 .validate(dir)
                 .unwrap();
+        }
+    }
+
+    /// An empty `|` branch is refused at build only. Installed, the entry is left for
+    /// the vendor to decline, so the artifact's other entries still arm.
+    #[test]
+    fn an_empty_matcher_branch_is_refused_at_build_and_passes_the_install_recheck() {
+        for bad in ["a||b", "|a", "a|"] {
+            let manifest = HookManifest::from_toml_str(&format!(
+                "schema = 1\nname = \"my-guard\"\ndescription = \"d\"\n\n\
+                 [[hooks]]\nid = \"g\"\nevent = \"PreToolUse\"\ntier = \"observer\"\n\
+                 matcher = \"{bad}\"\ncommand = \"sh g.sh\"\n"
+            ))
+            .unwrap();
+            assert!(
+                matches!(
+                    manifest.validate(Path::new("/tmp/my-guard")).unwrap_err(),
+                    HookError::MatcherInvalid { .. }
+                ),
+                "{bad}"
+            );
+            manifest
+                .validate_installed(Path::new("/tmp/my-guard"))
+                .unwrap_or_else(|e| panic!("{bad} must pass the install re-check: {e}"));
         }
     }
 

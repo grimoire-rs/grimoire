@@ -254,6 +254,11 @@ pub enum MatcherForm {
     /// One exact tool name, or a `A|B` alternation of exact names. Translates
     /// as the identity function into all three v1 dialects.
     ExactOrAlternation,
+    /// A `*`/`?` glob (not the whole-string `*`), each branch free of empty
+    /// alternatives. Translates to an anchored regex ([`glob_to_regex`]) on a
+    /// client whose matcher is a regex, else declines
+    /// [`HookDecline::MatcherNotLossless`].
+    Glob,
     /// Nothing else translates losslessly — see [`HookDecline::MatcherNotLossless`].
     NotTranslatable,
     /// The empty string — see [`HookDecline::MatcherEmpty`].
@@ -315,9 +320,36 @@ pub fn classify_matcher(matcher: Option<&str>) -> MatcherForm {
     }
     if matcher.split('|').all(is_exact_tool_name) {
         MatcherForm::ExactOrAlternation
+    } else if matcher.contains(['*', '?'])
+        && matcher
+            .split('|')
+            .all(|branch| !branch.is_empty() && branch.chars().all(matcher_char_allowed))
+    {
+        MatcherForm::Glob
     } else {
         MatcherForm::NotTranslatable
     }
+}
+
+/// Translate a glob matcher into the anchored regex a client's matcher field
+/// takes: per `|` branch `.` becomes `\.`, `*` becomes `.*` and `?` becomes `.`.
+/// The charset ([`matcher_char_allowed`]) holds no other metacharacter.
+fn glob_to_regex(matcher: &str) -> String {
+    let branches: Vec<String> = matcher
+        .split('|')
+        .map(|branch| {
+            branch.chars().fold(String::new(), |mut out, c| {
+                match c {
+                    '.' => out.push_str("\\."),
+                    '*' => out.push_str(".*"),
+                    '?' => out.push('.'),
+                    c => out.push(c),
+                }
+                out
+            })
+        })
+        .collect();
+    format!("^(?:{})$", branches.join("|"))
 }
 
 /// Whether one alternative is an **exact tool name** — the only thing that
@@ -436,7 +468,7 @@ fn shell_command_tools(client: &str) -> &'static [&'static str] {
 fn matcher_may_select_shell_command_tool(client: &str, matcher: Option<&str>) -> bool {
     let tools = shell_command_tools(client);
     match classify_matcher(matcher) {
-        MatcherForm::All | MatcherForm::Empty | MatcherForm::NotTranslatable => true,
+        MatcherForm::All | MatcherForm::Empty | MatcherForm::Glob | MatcherForm::NotTranslatable => true,
         // `matcher` is `Some` and non-empty for this form by construction; the
         // `unwrap_or_default` is the panic-free spelling of that, not a case.
         MatcherForm::ExactOrAlternation => matcher.unwrap_or_default().split('|').any(|alternative| {
@@ -797,6 +829,13 @@ pub trait Vendor {
         None
     }
 
+    /// Whether this client's registered matcher is a regex that takes the
+    /// anchored form [`glob_to_regex`] emits. `false` makes a glob matcher decline
+    /// [`HookDecline::MatcherNotLossless`] rather than register an approximation.
+    fn hook_matcher_is_regex(&self) -> bool {
+        true
+    }
+
     /// Whether this client declines hooks **at every scope** — the permanence
     /// half of a per-client skip.
     ///
@@ -1005,6 +1044,8 @@ pub trait Vendor {
         let matcher = match classify_matcher(entry.matcher.as_deref()) {
             MatcherForm::All => None,
             MatcherForm::ExactOrAlternation => entry.matcher.clone(),
+            MatcherForm::Glob if self.hook_matcher_is_regex() => entry.matcher.as_deref().map(glob_to_regex),
+            MatcherForm::Glob => return Err(HookDecline::MatcherNotLossless),
             MatcherForm::Empty => return Err(HookDecline::MatcherEmpty),
             MatcherForm::NotTranslatable => return Err(HookDecline::MatcherNotLossless),
         };
@@ -2544,11 +2585,12 @@ mod tests {
             classify_matcher(Some("mcp__server__tool")),
             MatcherForm::ExactOrAlternation
         );
-        // A prefix glob is NOT a prefix glob on any v1 client — `Ba*` is the regex
-        // `B` + zero-or-more `a` on claude and codex, and neither a glob nor
-        // match-all on copilot.
-        assert_eq!(classify_matcher(Some("Ba*")), MatcherForm::NotTranslatable);
-        assert_eq!(classify_matcher(Some("Bas?")), MatcherForm::NotTranslatable);
+        // A glob translates to an anchored regex rather than passing through,
+        // because `Ba*` read as a regex is `B` + zero-or-more `a`.
+        assert_eq!(classify_matcher(Some("Ba*")), MatcherForm::Glob);
+        assert_eq!(classify_matcher(Some("Bas?")), MatcherForm::Glob);
+        assert_eq!(classify_matcher(Some("mcp__github__*|Read.md")), MatcherForm::Glob);
+        assert_eq!(classify_matcher(Some("Ba*|")), MatcherForm::NotTranslatable);
         // `.` passes C-018's charset and is a regex any-character — the sharp case.
         assert_eq!(classify_matcher(Some("Read.md")), MatcherForm::NotTranslatable);
         // An empty alternative matches EVERYTHING as a regex, so an alternation
@@ -2563,6 +2605,167 @@ mod tests {
         // A character C-018 never admitted (a `hook.toml` on disk is not bound by
         // the build-time charset) declines instead of reaching a matcher engine.
         assert_eq!(classify_matcher(Some("$(id)")), MatcherForm::NotTranslatable);
+    }
+
+    #[test]
+    fn glob_to_regex_escapes_dot_and_anchors_each_branch() {
+        assert_eq!(glob_to_regex("mcp__github__*"), "^(?:mcp__github__.*)$");
+        assert_eq!(glob_to_regex("Ba?h|a.b*"), r"^(?:Ba.h|a\.b.*)$");
+    }
+
+    /// A client that declares no regex matcher takes the glob form as a decline.
+    struct NoRegexVendor;
+
+    impl Vendor for NoRegexVendor {
+        fn name(&self) -> &'static str {
+            "claude"
+        }
+        fn root_dir(&self) -> &'static str {
+            ".stub"
+        }
+        fn hook_surface(&self) -> Option<HookSurface> {
+            Some(HookSurface::SpliceConfig)
+        }
+        fn hook_event_name(&self, _event: CanonicalEvent) -> Option<&'static str> {
+            Some("PreToolUse")
+        }
+        fn hook_matcher_is_regex(&self) -> bool {
+            false
+        }
+        fn skills_root(&self, _w: &Path, _s: ConfigScope) -> PathBuf {
+            PathBuf::new()
+        }
+        fn rule_path(&self, _w: &Path, _s: ConfigScope, _n: &str) -> PathBuf {
+            PathBuf::new()
+        }
+        fn agent_path(&self, _w: &Path, _s: ConfigScope, _n: &str) -> PathBuf {
+            PathBuf::new()
+        }
+        fn skill_index(&self, _doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+            Ok(None)
+        }
+        fn rule_index(
+            &self,
+            _parsed: &ParsedRule,
+            _scope: ConfigScope,
+            _pinned: &str,
+        ) -> Result<Option<RenderedDoc>, RenderError> {
+            Ok(None)
+        }
+        fn agent_index(&self, _p: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+            Ok(None)
+        }
+    }
+
+    fn glob_entry(matcher: &str) -> HookEntry {
+        HookEntry {
+            id: "h".to_owned(),
+            event: Some(CanonicalEvent::PreToolUse),
+            tier: HookTier::Observer,
+            matcher: Some(matcher.to_owned()),
+            handler: crate::oci::hook::HookHandler::Command("./guard.sh".to_owned()),
+            timeout: Some(5),
+            payload: None,
+            policy: None,
+            vendor: std::collections::BTreeMap::new(),
+        }
+    }
+
+    fn register_glob(vendor: &dyn Vendor, matcher: &str) -> Result<HookRegistration, HookDecline> {
+        vendor.hook_registration(
+            &glob_entry(matcher),
+            CanonicalEvent::PreToolUse,
+            Path::new("/home/u/.grimoire/hooks/grim-hook"),
+            &token(ROOT),
+            HostOs::Unix,
+            ConfigScope::Global,
+        )
+    }
+
+    /// Evaluates the regex subset `glob_to_regex` emits (`^(?:a|b)$` over
+    /// literals, `\\.`, `.` and `.*`); the grim crate has no regex dev-dependency.
+    fn subset_regex_matches(regex: &str, tool: &str) -> bool {
+        fn go(p: &[char], t: &[char]) -> bool {
+            match p {
+                [] => t.is_empty(),
+                ['.', '*', rest @ ..] => (0..=t.len()).any(|i| go(rest, &t[i..])),
+                ['.', rest @ ..] => !t.is_empty() && go(rest, &t[1..]),
+                ['\\', c, rest @ ..] | [c, rest @ ..] => t.first() == Some(c) && go(rest, &t[1..]),
+            }
+        }
+        let body = regex
+            .strip_prefix("^(?:")
+            .and_then(|r| r.strip_suffix(")$"))
+            .expect("anchored form");
+        let tool: Vec<char> = tool.chars().collect();
+        body.split('|').any(|b| go(&b.chars().collect::<Vec<_>>(), &tool))
+    }
+
+    #[test]
+    fn the_client_regex_and_the_launcher_glob_select_the_same_tools() {
+        let matchers = [
+            "mcp__github__*",
+            "Ba?h",
+            "Read|mcp__*__list",
+            "a.b*",
+            "*x*",
+            "??",
+            "mcp__a*|Bash",
+        ];
+        let tools = [
+            "mcp__github__create_issue",
+            "mcp__gitlab__x",
+            "mcp__github__",
+            "mcp__github",
+            "Bash",
+            "Bazh",
+            "Bah",
+            "Read",
+            "mcp__a__list",
+            "mcp__list",
+            "aXb",
+            "a.b",
+            "a.bcd",
+            "x",
+            "axb",
+            "ab",
+            "",
+            "BashOutput",
+            "mcp__a",
+            "Edit",
+        ];
+        for matcher in matchers {
+            assert_eq!(classify_matcher(Some(matcher)), MatcherForm::Glob, "{matcher}");
+            let regex = glob_to_regex(matcher);
+            for tool in tools {
+                assert_eq!(
+                    subset_regex_matches(&regex, tool),
+                    grimoire_hook_core::glob::matches_tool(matcher, tool),
+                    "{matcher} vs {tool}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_glob_matcher_registers_as_regex_and_declines_where_no_regex_is_taken() {
+        use crate::install::client_target::ClientTarget;
+
+        for client in [
+            ClientTarget::Claude,
+            ClientTarget::Codex,
+            ClientTarget::Copilot,
+            ClientTarget::Qoder,
+        ] {
+            let reg = register_glob(client.vendor(), "mcp__github__*").expect("registers");
+            assert_eq!(reg.matcher.as_deref(), Some("^(?:mcp__github__.*)$"), "{client}");
+        }
+        let reg = register_glob(&NoRegexVendor, "Read|Write").expect("exact names still register");
+        assert_eq!(reg.matcher.as_deref(), Some("Read|Write"));
+        assert_eq!(
+            register_glob(&NoRegexVendor, "mcp__github__*"),
+            Err(HookDecline::MatcherNotLossless)
+        );
     }
 
     #[test]
@@ -2851,6 +3054,45 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// A matcher with an empty `|` branch matches every tool on a regex client, so
+    /// every hook client declines that entry and registers nothing for it, while a
+    /// sibling entry still registers.
+    #[test]
+    fn an_empty_matcher_branch_declines_per_entry_on_every_hook_client() {
+        use crate::install::client_target::ClientTarget;
+
+        let register = |vendor: &dyn Vendor, matcher: &str, scope| {
+            vendor.hook_registration(
+                &glob_entry(matcher),
+                CanonicalEvent::PreToolUse,
+                Path::new("/home/u/.grimoire/hooks/grim-hook"),
+                &token("0123456789abcdef0123456789abcdef"),
+                HostOs::Unix,
+                scope,
+            )
+        };
+        for (client, scope) in ClientTarget::ALL
+            .into_iter()
+            .flat_map(|c| [(c, ConfigScope::Project), (c, ConfigScope::Global)])
+        {
+            let vendor = client.vendor();
+            if vendor.hook_surface().is_none() {
+                continue;
+            }
+            for bad in ["a||b", "|a", "a|", "Read||Write*", "|*"] {
+                assert_eq!(
+                    register(vendor, bad, scope).err(),
+                    Some(HookDecline::MatcherNotLossless),
+                    "{client} {scope:?} {bad}"
+                );
+            }
+            assert!(
+                register(vendor, "Read|Write", scope).is_ok(),
+                "{client} {scope:?}: the sibling entry still registers"
+            );
         }
     }
 

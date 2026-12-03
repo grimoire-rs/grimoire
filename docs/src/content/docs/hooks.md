@@ -180,7 +180,10 @@ Claude Code can drop the marker grim adds to its entries when it rewrites
 its command, so it never adds a second copy or leaves one behind.
 
 - **Matcher.** An exact tool name, an `A|B` alternation, or a glob, never a
-  regular expression. With no `matcher`, the entry runs for every tool call.
+  regular expression. `*` matches any run of characters and `?` matches one.
+  `mcp__github__*` selects one MCP server's tools. With no `matcher`, the entry
+  runs for every tool call. [Glob matchers](#handler-matchers) says how a
+  client receives it.
 - **`argv`** runs in exec form, with no shell. Grim expands `${GRIM_HOOK_DIR}`
   and `$GRIM_HOOK_DIR` in each element itself.
 - **`command`** runs through `/bin/sh -c` on Linux and macOS. On Windows it
@@ -188,6 +191,23 @@ its command, so it never adds a second copy or leaves one behind.
 - **Working directory** is the hook's own payload directory, so a relative
   path such as `approve.py` resolves to a file the hook ships.
 - **stderr** is discarded.
+
+#### Glob matchers {#handler-matchers}
+
+Grim registers a glob in the client's own matcher field as an anchored regular
+expression. In each `|` branch, `.` becomes `\.`, `*` becomes `.*` and `?`
+becomes `.`, and the whole is wrapped as `^(?:` and `)$`. So
+`mcp__github__*` registers as `^(?:mcp__github__.*)$`. An exact name, an
+alternation and a match-all registration are unchanged. The launcher matches
+the glob itself and selects the same tools as the client's regex.
+
+Claude Code 2.1.335 and Codex 0.173.0 fired a `mcp__alpha__*` hook for one MCP
+server's tools only, in a run on 2026-12-03. A second server's tools did not
+fire it. Codex names such a tool `mcp__alpha__grim_status`. The other clients
+get the same regex, and that form is documented, not verified. An empty `|` branch,
+such as `a||b`, is refused at build with exit 65, because a regex client reads it as match-all.
+A new matcher on Codex changes the registered hook, so Codex asks for approval
+again.
 
 ### Stdin envelope {#handler-envelope}
 
