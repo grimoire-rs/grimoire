@@ -578,6 +578,10 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         client: "cursor",
         event: CanonicalEvent::PostToolUse,
         context: Some("additional_context"),
+        result_rewrite: Some(ResultTarget {
+            path: "updated_mcp_tool_output",
+            wrap: ResultWrap::Verbatim,
+        }),
         ..BASE
     },
     ProjectionRow {
@@ -922,7 +926,7 @@ mod tests {
             &[],
             Some("additional_context"),
             None,
-            None,
+            Some("updated_mcp_tool_output"),
         );
         pin(
             "cursor",
@@ -935,6 +939,8 @@ mod tests {
             None,
         );
         pin("cursor", Stop, &[], &[], &[], None, None, None);
+        let target = cell("cursor", PostToolUse).result_rewrite.expect("rewrite");
+        assert_eq!(target.wrap, ResultWrap::Verbatim);
     }
 
     #[test]

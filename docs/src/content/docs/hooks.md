@@ -597,6 +597,7 @@ A `mutator` can replace the result the model sees after a tool ran. Return
 |---|---|
 | [Claude Code][claude] | `hookSpecificOutput.updatedToolOutput` |
 | [Qoder][qoder] | `hookSpecificOutput.updatedToolOutput`, unverified |
+| [Cursor][cursor] | `updated_mcp_tool_output`, MCP tools only, unverified |
 | [Copilot][copilot] | `modifiedResult`, with `resultType` `success` and the text as `textResultForLlm` |
 | [Codex][codex] | none: a mutator declined at `PostToolUse` |
 
@@ -620,7 +621,9 @@ because the tool already ran and dropping a redaction would leak.
 Claude Code 2.1.335 showed the model the rewritten output of a `Bash` call in a
 run on 2026-12-03. Before grim kept the result's shape, a string value was
 ignored there and the model saw the original output. Copilot was not run
-because it is not installed on the test host. Qoder had no login.
+because it is not installed on the test host. Qoder had no login. The Cursor
+row is documented, not verified: Cursor is not installed on the test host, and
+it documents the field for MCP tools only.
 
 #### Vendor fields {#handler-vendor}
 
@@ -685,7 +688,7 @@ wrote `defer`, and the command did not run.
 | [Qoder][qoder] | `hookSpecificOutput.hookEventName`, `.additionalContext`, `.permissionDecision`, `.permissionDecisionReason`, `.updatedToolOutput`; top level `continue`, `stopReason`, `systemMessage`, `decision`, `updatedInput` |
 | [Copilot][copilot] | `hookSpecificOutput.permissionDecision`, `.permissionDecisionReason`, `.updatedInput`, `.additionalContext`; top level `additionalContext`, `modifiedResult`, `decision`, `reason`, `updatedInput` |
 | [Droid][droid] | `hookSpecificOutput.hookEventName`, `.additionalContext`, `.permissionDecision`, `.permissionDecisionReason`, `.updatedInput`; top level `decision`, `reason`, `continue`, `stopReason`, `systemMessage`, `updatedInput` |
-| [Cursor][cursor] | `permission`, `agent_message`, `user_message`, `updated_input`, `additional_context` |
+| [Cursor][cursor] | `permission`, `agent_message`, `user_message`, `updated_input`, `additional_context`, `updated_mcp_tool_output` |
 | [Junie][junie] | `decision`, `reason`, `additionalContext`, `updatedInput`, `hookSpecificOutput.additionalContext`, `hookSpecificOutput.updatedToolOutput` |
 | [Antigravity][antigravity] | `decision`, `reason` |
 | [Gemini CLI][gemini] | `hookSpecificOutput.hookEventName`, `.additionalContext`; top level `decision`, `reason` |

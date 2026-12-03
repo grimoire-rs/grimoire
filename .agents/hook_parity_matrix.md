@@ -406,7 +406,7 @@ Rows reachable only by the `vendor` object (grim owns no canonical member for th
 | preToolUse `permission` ask | ask | - | the schema accepts it and the client does not enforce it at preToolUse | doc |
 | preToolUse `updated_input` | rewrite | `updated_input` | - | P:569 |
 | postToolUse `additional_context` | context | `context` | - | P:578 |
-| postToolUse `updated_mcp_tool_output` | replace MCP output (MCP only) | workaround: `vendor.cursor.updated_mcp_tool_output` | - | doc |
+| postToolUse `updated_mcp_tool_output` | replace MCP output (MCP only) | `updated_result` (mutator); the Post row has a `result_rewrite` target, `updated_mcp_tool_output`, written as given; Cursor documents the field for MCP tools only; documented, not verified 2026-12-03 | - | P:578; doc |
 | postToolUse verdict | block | - | the client documents no verdict on postToolUse | doc |
 | sessionStart `additional_context`,`env` | context, environment | `context`; `env` via `vendor.cursor.env` | - | P:584; doc |
 | stop `followup_message` | continue with a message | `vendor.cursor.followup_message` (the Stop row has no canonical target) | - | P:590; doc |
@@ -539,12 +539,12 @@ Issue: [#447](https://github.com/grimoire-rs/grimoire/issues/447) (folded from #
 The only context channel is `injectSteps`, with no documented shape; only the vendor object reaches it.
 Grim would need the documented shape, then a canonical SessionStart row.
 
-### Cursor: canonical rewrite of MCP tool output
+### Cursor: live run of the MCP tool output rewrite
 
-Issue: [#444](https://github.com/grimoire-rs/grimoire/issues/444)
+Issue: [#447](https://github.com/grimoire-rs/grimoire/issues/447) (folded from #444)
 
-`updated_mcp_tool_output` is reachable only through the vendor object.
-Grim would need a `result_rewrite` target on the Cursor Post row.
+The Cursor Post row carries a `result_rewrite` target, `updated_mcp_tool_output`, since 2026-12-03. Cursor documents the field for MCP tools only, and no live run has verified it.
+Grim would need a live Cursor run in which a mutator's `updated_result` reaches an MCP tool result.
 
 ### Gemini: BeforeTool merge rewrite
 
