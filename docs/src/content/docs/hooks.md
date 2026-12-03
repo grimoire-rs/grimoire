@@ -1008,6 +1008,21 @@ are Qoder's `updatedInput` and its Stop block, Cursor's `followup_message`
 and Gemini's `tool_input`. Grim writes them as given and does not compose
 them with other hooks.
 
+The `vendor` object is the way to rewrite a tool call's arguments on Gemini
+CLI. The common `updated_input` replaces every argument, and Gemini merges
+instead, so grim declines it there. Write the keys to change at
+`hookSpecificOutput.tool_input` in the `gemini` object:
+
+```json
+{"vendor": {"gemini": {"hookSpecificOutput": {"tool_input": {"command": "ls -la"}}}}}
+```
+
+Gemini changes only the listed keys and leaves the rest of the model's
+arguments as they were. A key cannot be removed, because a merge has no way to
+delete one. Grim writes the object as given and does not compose it with the
+rewrite of any other hook. Gemini documents this field, and no live run has
+verified it.
+
 Only Claude Code and Codex were run on 2026-12-03. Qoder 1.1.102 was not
 logged in, and the other six clients were not installed on the test host.
 Their rows are documented, not verified. The full per-row record lives in the
