@@ -31,7 +31,9 @@ pub use manifest::{
     MAX_TIMEOUT_SECS, MIN_TIMEOUT_SECS, matcher_char_allowed,
 };
 pub use pipeline::WithheldCause;
-pub use projection::{EVENT_ECHO_FIELD, ProjectionRow, RESPONSE_PROJECTION, VerdictTokens, projection_for};
+pub use projection::{
+    EVENT_ECHO_FIELD, ProjectionRow, RESPONSE_PROJECTION, ResultTarget, ResultWrap, VerdictTokens, projection_for,
+};
 pub use run::{AUDIT_FILE, DispatchOutcome, PayloadFault, dispatch};
 
 /// Maximum size of the `grim-hook` launcher binary.

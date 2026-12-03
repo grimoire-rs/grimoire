@@ -281,6 +281,8 @@ pub fn compose(
     // which case there is nothing for a mutator to rewrite.
     let mut input: Option<Vec<u8>> = tool.map(|tool| tool.input.to_vec());
     let mut rewrote: Vec<String> = Vec::new();
+    // The threaded PostToolUse result; `None` until a mutator rewrites it.
+    let mut result: Option<Vec<u8>> = None;
 
     // ── Phase 1: every mutator, serially, in declaration order ──────────────
     //
@@ -293,7 +295,7 @@ pub fn compose(
             entry,
             invocation,
             raw,
-            tool_view(tool, input.as_deref()),
+            tool_view(tool, input.as_deref(), result.as_deref()),
             logged,
             deadline,
             diagnostics,
@@ -313,6 +315,14 @@ pub fn compose(
                 ))),
             }
         }
+        if let Some(bytes) = outcome
+            .response
+            .updated_result
+            .as_ref()
+            .and_then(|rewrite| serde_json::to_vec(rewrite).ok())
+        {
+            result = Some(bytes);
+        }
         outcomes.push(outcome);
     }
 
@@ -321,7 +331,7 @@ pub fn compose(
     // Unreachable from phase 1 by construction (`TierPlan`'s two fields), which
     // is what makes "a gatekeeper never observes pre-mutation input" an ordering
     // invariant rather than a comment (Decision O part 2).
-    let threaded = tool_view(tool, input.as_deref());
+    let threaded = tool_view(tool, input.as_deref(), result.as_deref());
     for entry in plan.gatekeepers.iter().chain(&plan.observers) {
         outcomes.push(invoke(entry, invocation, raw, threaded, logged, deadline, diagnostics));
     }
@@ -429,11 +439,12 @@ pub fn record_no_matches(invocation: &Invocation<'_>, declined: &[&DispatchEntry
 
 /// The tool view one hook is handed: the client's tool **name** with the
 /// current threaded **input**.
-fn tool_view<'a>(tool: Option<ToolRef<'a>>, input: Option<&'a [u8]>) -> Option<ToolRef<'a>> {
+fn tool_view<'a>(tool: Option<ToolRef<'a>>, input: Option<&'a [u8]>, result: Option<&'a [u8]>) -> Option<ToolRef<'a>> {
     let tool = tool?;
     Some(ToolRef {
         name: tool.name,
         input: input.unwrap_or(tool.input),
+        result,
     })
 }
 
@@ -669,6 +680,19 @@ fn invoke(
         },
     };
 
+    // A rewrite counts only at its own event: the input before the tool runs, the result after.
+    let at = invocation.event;
+    if at != CanonicalEvent::PreToolUse && response.updated_input.take().is_some() {
+        diagnostics.push(Diagnostic::warn(format!(
+            "{hook}: `updated_input` has no effect at {at} and was dropped"
+        )));
+    }
+    if at != CanonicalEvent::PostToolUse && response.updated_result.take().is_some() {
+        diagnostics.push(Diagnostic::warn(format!(
+            "{hook}: `updated_result` has no effect at {at} and was dropped"
+        )));
+    }
+
     // An observer's verdict changes nothing, so it never reaches `aggregate`
     // (which filters the tier) — but the trail records what the hook *said*.
     let mut verdict = Some(verdict_of(&response));
@@ -677,7 +701,7 @@ fn invoke(
 
     // C-012, row 3: the invocation stands, the rewrite does not.
     if !logged {
-        if response.updated_input.take().is_some() {
+        if response.updated_input.take().is_some() | response.updated_result.take().is_some() {
             diagnostics.push(Diagnostic::warn(format!(
                 "{hook} ran but its rewrite was discarded: the invocation could not be audited, and \
                  an UNLOGGED MUTATION is the one outcome this failure mode must not produce \
@@ -692,10 +716,12 @@ fn invoke(
     // A tier does not get a capability its declaration does not carry, in either
     // direction — and both are reported rather than dropped in silence, because a
     // hook whose answer is being ignored looks exactly like a hook that is working.
-    if entry.tier != HookTier::Mutator && response.updated_input.take().is_some() {
+    if entry.tier != HookTier::Mutator
+        && (response.updated_input.take().is_some() | response.updated_result.take().is_some())
+    {
         diagnostics.push(Diagnostic::warn(format!(
             "{hook} is declared `{}`, so its rewrite was ignored — only a `mutator` may rewrite a \
-             tool's input",
+             tool's input or result",
             entry.tier
         )));
         changed = Vec::new();
@@ -728,7 +754,7 @@ fn invoke(
 
 /// The canonical verdict, in the audit trail's vocabulary.
 fn verdict_of(response: &CanonicalResponse) -> AuditVerdict {
-    if response.updated_input.is_some() {
+    if response.updated_input.is_some() || response.updated_result.is_some() {
         return AuditVerdict::Mutate;
     }
     match response.decision {
@@ -931,6 +957,13 @@ fn assemble(outcomes: &[HookOutcome], input: Option<&[u8]>, rewrote: &[String]) 
             .find_map(|outcome| non_empty(&outcome.response.stop_reason))
             .or_else(|| stoppers().find_map(|outcome| non_empty(&outcome.response.reason))),
         updated_input,
+        // The last mutator's; a `deny` keeps it, because the tool already ran and
+        // dropping a redaction would leak.
+        updated_result: outcomes
+            .iter()
+            .filter(|outcome| outcome.tier == HookTier::Mutator)
+            .rev()
+            .find_map(|outcome| outcome.response.updated_result.clone()),
         // A list and one `collect`, the build the response reader already uses, rather than
         // a second set of map-insertion code for the same type.
         vendor: {
@@ -1857,6 +1890,127 @@ mod tests {
             "a denied call must carry no rewrite: {response:?}"
         );
         assert_eq!(response.reason.as_deref(), Some("piping curl into sh"));
+    }
+
+    /// The final result is the last mutator's, and a later `deny` keeps it: the tool already ran.
+    #[test]
+    #[cfg(unix)]
+    fn a_post_tool_use_result_is_the_last_mutators_and_survives_a_deny() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let rows = [
+            dispatch_entry(
+                "m1",
+                HookTier::Mutator,
+                recording_payload(dir.path(), "m1", r#"{"updated_result":"first"}"#),
+                dir.path(),
+            ),
+            dispatch_entry(
+                "m2",
+                HookTier::Mutator,
+                recording_payload(dir.path(), "m2", r#"{"updated_result":{"redacted":true}}"#),
+                dir.path(),
+            ),
+            dispatch_entry(
+                "g1",
+                HookTier::Gatekeeper,
+                recording_payload(dir.path(), "g1", r#"{"decision":"deny","reason":"leaked"}"#),
+                dir.path(),
+            ),
+        ];
+        let audit = audit_at(dir.path());
+        let post = Invocation {
+            event: CanonicalEvent::PostToolUse,
+            native_event: "PostToolUse",
+            ..invocation(&audit)
+        };
+        let response = compose(&plan_over(&rows), &post, PRE_TOOL_USE_RAW);
+        assert_eq!(response.decision, Decision::Deny);
+        assert_eq!(response.updated_result, Some(serde_json::json!({"redacted": true})));
+    }
+
+    /// Two PostToolUse mutators: the second sees the first's rewrite as `tool_result`, `raw` stays the
+    /// client's, and a gatekeeper and an observer then see the final result.
+    #[test]
+    #[cfg(unix)]
+    fn post_tool_use_mutators_thread_the_result_and_later_tiers_see_the_final_one() {
+        const POST_RAW: &[u8] = br#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"cat k"},"tool_response":"the secret key"}"#;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let row = |id: &str, tier, answer: &str| {
+            dispatch_entry(id, tier, recording_payload(dir.path(), id, answer), dir.path())
+        };
+        let rows = [
+            row("a", HookTier::Mutator, r#"{"updated_result":"the *** key"}"#),
+            row("b", HookTier::Mutator, r#"{"updated_result":"the *"}"#),
+            row("g", HookTier::Gatekeeper, r#"{"decision":"allow"}"#),
+            row("o", HookTier::Observer, r#"{}"#),
+        ];
+        let audit = audit_at(dir.path());
+        let post = Invocation {
+            event: CanonicalEvent::PostToolUse,
+            native_event: "PostToolUse",
+            ..invocation(&audit)
+        };
+        let response = compose(&plan_over(&rows), &post, POST_RAW);
+
+        let seen = |id| envelope_seen_by(dir.path(), id);
+        assert_eq!(seen("a")["tool_result"], serde_json::json!("the secret key"));
+        for (id, result) in [("b", "the *** key"), ("g", "the *"), ("o", "the *")] {
+            assert_eq!(seen(id)["tool_result"], serde_json::json!(result), "{id}");
+        }
+        for id in ["a", "b", "g", "o"] {
+            assert_eq!(
+                seen(id)["raw"]["tool_response"],
+                serde_json::json!("the secret key"),
+                "{id}"
+            );
+        }
+        assert_eq!(response.updated_result, Some(serde_json::json!("the *")));
+    }
+
+    /// Each rewrite counts at its own event only; the other is dropped with a warning.
+    #[test]
+    #[cfg(unix)]
+    fn a_rewrite_at_the_wrong_event_is_dropped_with_a_warning() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let rows = [dispatch_entry(
+            "m1",
+            HookTier::Mutator,
+            recording_payload(
+                dir.path(),
+                "m1",
+                r#"{"updated_input":{"command":"x"},"updated_result":"y"}"#,
+            ),
+            dir.path(),
+        )];
+        let audit = audit_at(dir.path());
+        let post = Invocation {
+            event: CanonicalEvent::PostToolUse,
+            native_event: "PostToolUse",
+            ..invocation(&audit)
+        };
+        for (at, kept, dropped) in [
+            (&post, "updated_result", "updated_input"),
+            (&invocation(&audit), "updated_input", "updated_result"),
+        ] {
+            let mut diagnostics = Vec::new();
+            let response = super::compose(&plan_over(&rows), at, PRE_TOOL_USE_RAW, &mut diagnostics).response;
+            assert_eq!(
+                response.updated_input.is_some(),
+                kept == "updated_input",
+                "{response:?}"
+            );
+            assert_eq!(
+                response.updated_result.is_some(),
+                kept == "updated_result",
+                "{response:?}"
+            );
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.message.contains(dropped) && d.message.contains("dropped")),
+                "{diagnostics:?}"
+            );
+        }
     }
 
     /// An `observer`'s verdict cannot change the outcome, all the way through

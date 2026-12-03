@@ -143,6 +143,9 @@ pub struct ProjectionRow {
     pub stop: Option<&'static str>,
     /// Where the reason for a stop goes; `None` ⇒ dropped with a warning.
     pub stop_reason: Option<&'static str>,
+    /// Where a rewritten tool result goes; `None` ⇒ no mutator may rewrite a
+    /// result for the pair.
+    pub result_rewrite: Option<ResultTarget>,
 }
 
 impl ProjectionRow {
@@ -162,10 +165,31 @@ impl ProjectionRow {
         user_message: None,
         stop: None,
         stop_reason: None,
+        result_rewrite: None,
     };
 }
 
 const BASE: ProjectionRow = ProjectionRow::BASE;
+
+/// How a rewritten tool result is written at its target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultWrap {
+    /// The rewritten value is written at the path as is.
+    Verbatim,
+    /// Copilot's result object: `{path}.resultType` is `"success"` and
+    /// `{path}.textResultForLlm` is the string, or the JSON text of a
+    /// non-string value.
+    CopilotTextResult,
+}
+
+/// Where a rewritten tool result goes, and in what shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResultTarget {
+    /// Dotted path of the target in the client's response.
+    pub path: &'static str,
+    /// The shape written at `path`.
+    pub wrap: ResultWrap,
+}
 
 /// The one instance of the `(vendor, event)` projection table (C-004, C-021).
 ///
@@ -222,6 +246,10 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         user_message: Some("systemMessage"),
         stop: Some("continue"),
         stop_reason: Some("stopReason"),
+        result_rewrite: Some(ResultTarget {
+            path: "hookSpecificOutput.updatedToolOutput",
+            wrap: ResultWrap::Verbatim,
+        }),
         ..BASE
     },
     ProjectionRow {
@@ -291,8 +319,8 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         verdict: &["decision"],
         reason: &["reason"],
         context: Some("hookSpecificOutput.additionalContext"),
-        // `updatedMCPToolOutput` is a *result* rewrite, not an input rewrite —
-        // native-only, and not a mutation target.
+        // No `result_rewrite`: Codex fails the hook on `updatedMCPToolOutput`, so the
+        // mutator is declined here.
         forbidden: &["updatedInput"],
         verdict_tokens: &[VerdictTokens {
             allow: None,
@@ -361,8 +389,11 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         client: "copilot",
         event: CanonicalEvent::PostToolUse,
         context: Some("additionalContext"),
-        // `modifiedResult` is a result rewrite — native-only.
         forbidden: &["updatedInput"],
+        result_rewrite: Some(ResultTarget {
+            path: "modifiedResult",
+            wrap: ResultWrap::CopilotTextResult,
+        }),
         ..BASE
     },
     ProjectionRow {
@@ -423,6 +454,10 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         user_message: Some("systemMessage"),
         stop: Some("continue"),
         stop_reason: Some("stopReason"),
+        result_rewrite: Some(ResultTarget {
+            path: "hookSpecificOutput.updatedToolOutput",
+            wrap: ResultWrap::Verbatim,
+        }),
         ..BASE
     },
     ProjectionRow {

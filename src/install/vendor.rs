@@ -904,7 +904,7 @@ pub trait Vendor {
         // silent-guardrail class this whole seam exists to prevent.
         let required_present = match tier {
             HookTier::Gatekeeper => !row.verdict.is_empty(),
-            HookTier::Mutator => row.mutation.is_some(),
+            HookTier::Mutator => row.mutation.is_some() || row.result_rewrite.is_some(),
             HookTier::Observer => true,
         };
         if !required_present {
@@ -2850,6 +2850,26 @@ mod tests {
                         "{client} hosts no hook, so no tier is honourable at {event}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn mutator_support_follows_a_mutation_or_result_rewrite_target() {
+        use crate::install::client_target::ClientTarget;
+
+        for client in ClientTarget::ALL {
+            let vendor = client.vendor();
+            for event in CanonicalEvent::ALL {
+                let Some(row) = projection_for(vendor.name(), event) else {
+                    continue;
+                };
+                let expected = row.mutation.is_some() || row.result_rewrite.is_some();
+                assert_eq!(
+                    vendor.hook_tier_support(HookTier::Mutator, event) != KindSupport::Declined,
+                    expected,
+                    "{client} at {event}"
+                );
             }
         }
     }

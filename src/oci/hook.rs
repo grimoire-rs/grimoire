@@ -1195,10 +1195,13 @@ pub enum HookError {
         id: String,
     },
     /// A `mutator` on an entry whose only moment is a `<vendor>.event`
-    /// override. `mutator` is defined by [`CanonicalEvent::PreToolUse`], and a
-    /// native-only moment carries no canonical event to compare against, so
+    /// override. `mutator` is valid at [`CanonicalEvent::PreToolUse`] and
+    /// [`CanonicalEvent::PostToolUse`], and a native-only moment carries no
+    /// canonical event to compare against, so
     /// the tier cannot be honoured — refused rather than silently degraded.
-    #[error("hook '{0}' declares tier 'mutator' on a native-only event: 'mutator' requires event = \"PreToolUse\"")]
+    #[error(
+        "hook '{0}' declares tier 'mutator' on a native-only event: 'mutator' requires event = \"PreToolUse\" or \"PostToolUse\""
+    )]
     MutatorRequiresCanonicalEvent(String),
     /// The `hook` artifact kind reached a seam this build of grim does not
     /// implement yet. Constructed only through [`unsupported_kind`].
@@ -1693,14 +1696,35 @@ payload = "stdin"
                 "observer must be valid everywhere"
             );
             assert_eq!(HookTier::Gatekeeper.is_valid_at(event), event.admits_verdict());
-            assert_eq!(HookTier::Mutator.is_valid_at(event), event.admits_mutation());
+            assert_eq!(
+                HookTier::Mutator.is_valid_at(event),
+                event.admits_mutation() || event.admits_result_rewrite()
+            );
         }
         // The concrete verdicts, so the table and the rule cannot drift together
         // into agreeing on something wrong.
         assert!(!HookTier::Gatekeeper.is_valid_at(CanonicalEvent::SessionStart));
         assert!(HookTier::Gatekeeper.is_valid_at(CanonicalEvent::PostToolUse));
         assert!(HookTier::Mutator.is_valid_at(CanonicalEvent::PreToolUse));
-        assert!(!HookTier::Mutator.is_valid_at(CanonicalEvent::PostToolUse));
+        assert!(!HookTier::Mutator.is_valid_at(CanonicalEvent::SessionStart));
+        assert!(!HookTier::Mutator.is_valid_at(CanonicalEvent::Stop));
+    }
+
+    #[test]
+    fn admits_result_rewrite_follows_the_table_and_never_precedes_the_call() {
+        for event in CanonicalEvent::ALL {
+            let in_table = RESPONSE_PROJECTION
+                .iter()
+                .any(|row| row.event == event && row.result_rewrite.is_some());
+            assert_eq!(event.admits_result_rewrite(), in_table, "{event}");
+        }
+        for event in [
+            CanonicalEvent::PreToolUse,
+            CanonicalEvent::SessionStart,
+            CanonicalEvent::Stop,
+        ] {
+            assert!(!event.admits_result_rewrite(), "{event}");
+        }
     }
 
     #[test]
@@ -1938,7 +1962,7 @@ payload = "stdin"
     #[test]
     fn tier_and_event_mismatch_is_a_build_error() {
         let err = HookManifest::from_toml_str(&manifest(
-            "id = \"a\"\nevent = \"PostToolUse\"\ntier = \"mutator\"\nargv = [\"sh\", \"a.sh\"]",
+            "id = \"a\"\nevent = \"Stop\"\ntier = \"mutator\"\nargv = [\"sh\", \"a.sh\"]",
         ))
         .unwrap()
         .validate(Path::new("/tmp/h"))
@@ -1948,7 +1972,7 @@ payload = "stdin"
                 err,
                 HookError::TierNotValidAtEvent {
                     tier: HookTier::Mutator,
-                    event: CanonicalEvent::PostToolUse
+                    event: CanonicalEvent::Stop
                 }
             ),
             "got {err:?}"
@@ -2196,7 +2220,7 @@ payload = "stdin"
         // …as does the tier/event rule, the second half of P-3's demonstration.
         let mutator_late = HookManifest::from_toml_str(
             "schema = 1\nname = \"shell-guard\"\ndescription = \"d\"\n\n\
-             [[hooks]]\nid = \"m\"\nevent = \"PostToolUse\"\ntier = \"mutator\"\n\
+             [[hooks]]\nid = \"m\"\nevent = \"Stop\"\ntier = \"mutator\"\n\
              command = \"sh g.sh\"\n",
         )
         .unwrap();

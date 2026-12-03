@@ -89,6 +89,20 @@ ignores the member, and the client gets the answer without those fields.
 Run one grim version per `GRIM_HOME`, and check `launcher.state` in
 `grim hook list` after a downgrade.
 
+### A result rewrite needs this launcher {#hooks-result-rewrite-launcher}
+
+A `mutator` hook can rewrite a tool result at `PostToolUse` with
+`updated_result`. A launcher from 0.17.0 runs such a hook and ignores the
+member, so the redaction does not apply and nothing reports it.
+
+`grim install` writes the launcher of the grim that runs it. A 0.17.0 install on
+the same `GRIM_HOME` puts the old launcher back. Run one grim version per
+`GRIM_HOME`, and check `launcher.state` in `grim hook list` and `grim status`
+after a downgrade.
+
+On Codex, a `PostToolUse` mutator is not registered, because Codex has no field
+for a rewritten result. `grim status` reports it `not-registered`.
+
 ### A hook's message and stop request reach the client {#hooks-message-stop}
 
 A hook can return `user_message` and `stop`. Grim 0.17.0 dropped both with a
@@ -101,6 +115,13 @@ A hook that already returned these members takes effect after the next
 `grim install`, which rewrites the launcher. Check that none of them stops a run
 you did not mean to stop. An observer's `stop` stays ignored, with a warning.
 Downgrading to 0.17.0 brings the drop back.
+
+### The Codex Hook cell reads degraded {#hooks-codex-cell}
+
+The Codex Hook cell in the [clients matrix](./clients.md) moves from native to
+degraded. Codex has no field for a rewritten tool result, so a `PostToolUse`
+mutator is declined there. Hooks that rewrite only a tool's input are not
+affected.
 
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 

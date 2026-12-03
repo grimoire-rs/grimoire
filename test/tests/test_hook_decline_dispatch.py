@@ -313,7 +313,7 @@ def test_a_manifest_grim_build_would_reject_does_not_reach_the_dispatch_table_p3
     satisfied none of the build rules. It breaks two of them at once:
 
     * `matcher = "Bash$(id)"` is outside `MATCHER_ALLOWED` (C-018);
-    * `tier = "mutator"` is not valid at `PostToolUse` (`HookTier::is_valid_at`).
+    * `tier = "mutator"` is not valid at `Stop` (`HookTier::is_valid_at`).
 
     Before the fix this installed at exit 0 and both rows landed in the dispatch
     table verbatim. Now `desired_entries` re-applies the vendor-independent rules
@@ -337,7 +337,7 @@ def test_a_manifest_grim_build_would_reject_does_not_reach_the_dispatch_table_p3
         'command = "sh guard.sh"\n'
         "\n[[hooks]]\n"
         'id = "mut"\n'
-        'event = "PostToolUse"\n'
+        'event = "Stop"\n'
         'tier = "mutator"\n'
         'matcher = "Bash$(id)"\n'
         'command = "sh guard.sh"\n'

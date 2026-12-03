@@ -751,9 +751,10 @@ Field rules, all enforced at `grim build` (exit 65), never at runtime:
 - Exactly one of `argv` or `command`. `argv` is the documented preferred form —
   no shell, no quoting. `command` is a single string grim hands to the platform
   shell and is documented as the lesser form.
-- `tier = "mutator"` is valid **only** on `PreToolUse` and on native events that
-  fire at the same moment. Nothing later has an input left to rewrite, and this
-  one rule removes most of the mutator surface by construction. Decision K adds
+- `tier = "mutator"` is valid on `PreToolUse` (input rewrite) and, since A10, on
+  `PostToolUse` (result rewrite), and on native events that fire at the same
+  moment as `PreToolUse`. `SessionStart` and `Stop` have nothing to rewrite, and
+  this rule removes most of the mutator surface by construction. Decision K adds
   the second, sharper restriction: `mutator` is `Declined` for tools whose input
   is a shell-command string.
 - **`tier = "gatekeeper"` is valid only on an event that admits a verdict.** No v1
@@ -1308,7 +1309,9 @@ passthrough for one declared vendor.
 { "decision": "allow" | "deny" | "ask" | "none",
   "reason": "…", "context": "…", "user_message": "…",
   "stop": false, "stop_reason": "…",
-  "updated_input": { "…": "mutator tier only, PreToolUse only" } }
+  "updated_input": { "…": "mutator tier only, PreToolUse only" },
+  "updated_result": "mutator tier only, PostToolUse only (A10)",
+  "vendor": { "<client>": { "…": "per-client passthrough (A9)" } } }
 ```
 
 **D4 amendment (2026-12-03, #422): observer answer.** The observer tier adds
@@ -1367,6 +1370,41 @@ cannot be composed, so a total order and one kept token keep the answer
 deterministic. Stripping a vendor verdict removes only the verdict and reason
 leaves and the parents that removal emptied.
 
+**A10 — mutator at `PostToolUse`: `updated_result` (2026-12-03, #428).** The
+`mutator` tier is also valid at `PostToolUse`, where it may return
+`updated_result`, any JSON value that replaces the tool result the model sees.
+The tier's wire value is unchanged, so an older launcher runs the row and
+ignores the member. `grim build` still refuses a mutator at `SessionStart` and
+`Stop` (`TierNotValidAtEvent`, exit 65). Validity follows the projection table:
+an event admits a result rewrite when some client row has a result-rewrite
+target. A mutator's `updated_input` counts at `PreToolUse` only and its
+`updated_result` at `PostToolUse` only; the other is dropped with a warning.
+Composition: `PostToolUse` mutators run serially in declaration order, each
+envelope's `tool_result` is the previous rewrite while `raw` stays the client's
+original, and the last mutator's rewrite is the one written. Gatekeepers and
+observers then see the final result. A composed `deny` at `PostToolUse` writes
+the verdict and the rewrite, because the tool already ran and dropping a
+redaction would leak; a `deny` at `PreToolUse` still discards `updated_input`.
+Rows (C-004): Claude `hookSpecificOutput.updatedToolOutput` and Qoder the same
+path (verbatim), Copilot `modifiedResult` as `{resultType: "success",
+textResultForLlm}`.
+Codex has no target, so a `PostToolUse` mutator is `Declined` there and the
+`clients.md` Codex Hook cell moves from `✓` to `◐`. Claude shape rule: Claude
+applies `updatedToolOutput` only in the tool's own shape, so for a `PostToolUse`
+answer on Claude, a string `updated_result` over a payload whose `tool_response`
+is an object with a string `stdout` is sent as that object with `stdout`
+replaced, an object passes verbatim, and any other value passes unchanged. The
+rule reads the client's original `tool_response` (`keep_result_shape`, applied
+once to the composed answer). The portable string form would otherwise do
+nothing on Claude's built-in tools. Live: Claude 2.1.335 2026-12-03, a string
+rewrite on `Bash` ignored before the shape rule and shown to the model after it.
+Copilot and Qoder not run (owner step, no login). Named cost: `launcher::ensure`
+writes whatever launcher the running grim embeds, so an older grim on the same
+`GRIM_HOME` puts back a launcher that runs the row and ignores `updated_result`,
+and a redaction silently does not apply. `grim hook list` and `grim status`
+report `launcher.state`; the upgrading notes say to run one grim version per
+`GRIM_HOME`.
+
 **C-004 — per-`(vendor, event)` response projection.** The v1 table. `⊘` = the
 canonical field has no equivalent ⇒ dropped with a one-time warning
 (`Degraded`); a tier requiring it is `Declined`, never degraded. The claude
@@ -1379,16 +1417,16 @@ summarizer pass had wrongly doubted the PostToolUse/Stop top-level shape
 | vendor · event | verdict field | context | mutation | forbidden — emitting fails the render |
 |---|---|---|---|---|
 | claude · PreToolUse | `hookSpecificOutput.permissionDecision` + `permissionDecisionReason`; `hookEventName` **required const** | `hookSpecificOutput.additionalContext` | `hookSpecificOutput.updatedInput` | — |
-| claude · PostToolUse | top-level `decision: "block"` + `reason` | `hookSpecificOutput.additionalContext` | ⊘ | `updatedInput` |
+| claude · PostToolUse | top-level `decision: "block"` + `reason` | `hookSpecificOutput.additionalContext` | ⊘ input; result rewrite `hookSpecificOutput.updatedToolOutput`, verbatim (A10) | `updatedInput` |
 | claude · SessionStart | ⊘ (cannot block ⇒ gatekeeper `Declined`) | `hookSpecificOutput.additionalContext` | ⊘ | `decision`, `updatedInput` |
 | claude · Stop | top-level `decision: "block"` + `reason`, or `continue: false` + `stopReason` | ⊘ | ⊘ | `updatedInput` |
 | codex · PreToolUse | top-level `decision: "block"` + `reason`, **and** `hookSpecificOutput.permissionDecision` (`deny`, or `allow` only beside an `updatedInput` rewrite) + `permissionDecisionReason` (a deny writes the same reason to both; a deny with no handler reason writes `denied by grim hook <artifact>/<id>`, since Codex rejects an empty reason) | `hookSpecificOutput.additionalContext` | `hookSpecificOutput.updatedInput` | — |
-| codex · PostToolUse | `decision: "block"` + `reason` | `hookSpecificOutput.additionalContext` | ⊘ (`updatedMCPToolOutput` is a *result* rewrite, not an input rewrite — native-only) | `updatedInput` |
+| codex · PostToolUse | `decision: "block"` + `reason` | `hookSpecificOutput.additionalContext` | ⊘ input; no result rewrite target (`updatedMCPToolOutput` fails the hook at Codex 0.173.0), so a `mutator` is `Declined` here (A10) | `updatedInput` |
 | codex · SessionStart | ⊘ | `hookSpecificOutput.additionalContext` | ⊘ | `decision`, `updatedInput` |
 | codex · Stop | `decision: "block"` + `reason` (**`reason` is required when blocking** — enforced in Codex's output parser, not its JSON schema); the answer carries no `hookSpecificOutput`, so no `hookEventName` echo | ⊘ (`additionalContext` lives under `hookSpecificOutput`, which Codex 0.173.0 fails on at Stop) | ⊘ | `updatedInput` |
 | codex · PermissionRequest *(native-only)* | `hookSpecificOutput.decision.behavior` + `message` | ⊘ | ⊘ | **`updatedInput`, `updatedPermissions`, `interrupt` — reserved upstream and fail closed if present** |
 | copilot · PreToolUse | `hookSpecificOutput.permissionDecision` + `permissionDecisionReason` | `hookSpecificOutput.additionalContext` | `hookSpecificOutput.updatedInput` — **live-probed on CLI 1.0.88, 2026-09-28** (superseding OQ1's "unverified"; `modifiedArgs` is never emitted, WP-02, `research_hooks_qoder_copilot_schemas.md` §6) | `modifiedArgs` |
-| copilot · PostToolUse | ⊘ | `additionalContext` | ⊘ (`modifiedResult` is a result rewrite — native-only) | `updatedInput` |
+| copilot · PostToolUse | ⊘ | `additionalContext` | ⊘ input; result rewrite `modifiedResult` = `{resultType: "success", textResultForLlm}`, a non-string value as JSON text (A10; documented, not run) | `updatedInput` |
 | copilot · SessionStart | ⊘ | flat `additionalContext` — **live-probed 2026-09-28**; the nested `hookSpecificOutput.additionalContext` form is ignored. Only `observer` fires at `SessionStart`, and since #422 an observer's context is written in this flat form, so the row has a delivery path. Not re-run live after #422: Copilot is not installed on the test host (owner step) | ⊘ | `decision` |
 | copilot · Stop | `decision: "block"\|"allow"` + `reason` (**runaway guard: 8 consecutive blocks and the CLI forces the turn to end**) | ⊘ | ⊘ | `updatedInput` |
 
@@ -1923,6 +1961,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#428) | **A10: mutator at `PostToolUse`, `updated_result`.** Serial composition with the envelope `tool_result` threaded, a `deny` keeps the rewrite, per-client targets (Claude, Qoder, Copilot), Codex declines and its matrix Hook cell reads `◐`, and the Claude shape rule for a string over an object with a string `stdout`. Claude 2.1.335 live 2026-12-03; Copilot and Qoder not run. C-004 `PostToolUse` rows updated. |
 | 2026-12-03 | Hook parity loop (#430) | **A9: vendor response passthrough.** Optional `vendor` member, per-client objects merged in run order, paths the row writes or forbids removed with a warning and written over by the composed answer, an audit line of key paths. Claude 2.1.335 `SessionStart` `sessionTitle` applied live 2026-12-03.Verdict order: deny, ask, client-specific token, allow; two different client-specific tokens keep the first and warn. |
 | 2026-12-03 | Hook parity loop (#425) | **C-004 amendment: user-message and stop columns.** `systemMessage` carries a user message on Claude, Codex and Qoder at all four events; `continue` and `stopReason` carry a stop on Claude (all four), Codex (not `PreToolUse`) and Qoder (not `SessionStart`); Copilot carries none. Composition: the user message is the first non-empty from gatekeepers, mutators, observers. Claude 2.1.335 and Codex 0.173.0 live-run 2026-12-03; Qoder and Copilot not run. |
 | 2026-12-03 | Hook parity loop (#422) | **D4 amendment: an observer may add context and a user message**, never a verdict, rewrite or stop; contexts join with `\n` in run order. Risk row 12 and the Copilot `SessionStart` row follow (the flat `additionalContext` now has a delivery path). Claude 2.1.335 and Codex 0.173.0 live-verified 2026-12-03; Qoder (no login) and Copilot (not installed) not run. |

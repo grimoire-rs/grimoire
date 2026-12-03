@@ -754,6 +754,9 @@ never affects the exit code.
 - A hook's `user_message` and `stop` reach the client as `systemMessage`, `continue` and `stopReason` where the client has those fields, per the table in [the handler contract](./hooks.md#handler-response). Before, grim dropped both with a warning on every client.
 - A hook's handler response gains an optional `vendor` member, an object of per-client objects. Grim merges the invoking client's object into that client's answer and removes the paths it writes itself, with a warning per path. A value that is not an object of objects rejects the answer. See [Vendor fields](./hooks.md#handler-vendor).
 - A gatekeeper's `vendor` object may write the invoking client's own verdict path, such as Claude Code's `hookSpecificOutput.permissionDecision` set to `defer`, while no hook set a `decision`. Grim does not check the token. A `decision` from any hook wins, and a mutator's or observer's verdict is removed with a warning. See [Vendor fields](./hooks.md#handler-vendor).
+- A `mutator` hook is valid at `PostToolUse` as well as `PreToolUse`, and may return `updated_result`, a replacement tool result. `grim build` still refuses a mutator at `SessionStart` and `Stop` with exit 65. See [Result rewrite](./hooks.md#handler-result-rewrite).
+- The Codex Hook cell in the [clients matrix](./clients.md) reads `◐` instead of `✓`. Codex has no field for a rewritten tool result, so a `PostToolUse` mutator is declined there.
+- The Claude Code `hookSpecificOutput.updatedToolOutput` is an object, not a string, for a string `updated_result` over a `tool_response` that is an object with a string `stdout`. That object is the client's own, with `stdout` replaced.
 
 ## The compatibility promise {#promise}
 

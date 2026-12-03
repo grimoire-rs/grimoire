@@ -172,6 +172,22 @@ fn read_payload(stdin: &mut dyn Read, diagnostics: &mut Vec<Diagnostic>) -> Resu
     Ok(raw)
 }
 
+/// Claude applies `updatedToolOutput` only in the tool's own shape, so a string
+/// rewrite of a result that is an object with a string `stdout` replaces that
+/// member and keeps the rest.
+fn keep_result_shape(raw: &[u8], response: &mut crate::response::CanonicalResponse) {
+    let Some(serde_json::Value::String(text)) = &response.updated_result else {
+        return;
+    };
+    if let Ok(mut payload) = serde_json::from_slice::<serde_json::Value>(raw)
+        && let Some(stdout) = payload.pointer_mut("/tool_response/stdout")
+        && stdout.is_string()
+    {
+        *stdout = serde_json::Value::String(text.clone());
+        response.updated_result = Some(payload["tool_response"].take());
+    }
+}
+
 /// Run the matched set and project one response onto the client's shape.
 fn run_matched(
     fired: &Fired<'_>,
@@ -254,7 +270,7 @@ fn run_matched(
     }
 
     let plan = pipeline::order(&matched);
-    let composition = pipeline::compose(&plan, &invocation, raw, &mut diagnostics);
+    let mut composition = pipeline::compose(&plan, &invocation, raw, &mut diagnostics);
     let withheld = composition.withheld;
 
     // Empty stdout is the fail-safe shape on all three v1 clients, so a
@@ -270,6 +286,9 @@ fn run_matched(
             payload_fault: None,
             diagnostics,
         };
+    }
+    if fired.inv.client == "claude" && fired.event == CanonicalEvent::PostToolUse {
+        keep_result_shape(raw, &mut composition.response);
     }
     let stdout = match projector::project(
         &fired.inv.client,
