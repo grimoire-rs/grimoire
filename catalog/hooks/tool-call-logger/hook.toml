@@ -3,11 +3,12 @@
 #
 # Two entries, one payload tree: a pre/post-style pair sharing one script is
 # the common case the `[[hooks]]` array-of-tables exists for. Both are
-# `observer`, the tier whose response cannot change what happens.
+# `observer`, the tier that may add context and a user message, never a
+# verdict, rewrite or stop.
 
 schema = 1
 name = "tool-call-logger"
-description = "Observer example: appends one line per tool call and per session start to a log file outside the repository. Cannot block, alter, or delay anything — the observer tier's response is discarded by design. Writes only to $GRIM_EXAMPLE_LOG (default: a file under $TMPDIR)."
+description = "Observer example: appends one line per tool call and per session start to a log file outside the repository. Cannot block, alter, or delay anything — an observer may add context and a user message, never a verdict, rewrite or stop. Writes only to $GRIM_EXAMPLE_LOG (default: a file under $TMPDIR)."
 
 [[hooks]]
 id = "log-tool-call"

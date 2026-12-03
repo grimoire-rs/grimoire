@@ -769,9 +769,8 @@ fn changed_fields(original: Option<&[u8]>, rewrite: Option<&serde_json::Value>) 
 /// - a surviving rewrite **describes itself** through `context` (S-016, mutator
 ///   control 5): no vendor does this, and a silent rewrite is indistinguishable
 ///   from the model having asked for the new command;
-/// - an **observer contributes nothing at all** — not a verdict, not a reason,
-///   not context. A tier that changes nothing must not be able to change what
-///   the agent is told either.
+/// - an **observer adds information only**: its `context` and `user_message` join
+///   the answer in run order, but never a verdict, reason, rewrite or stop.
 fn assemble(outcomes: &[HookOutcome], input: Option<&[u8]>, rewrote: &[String]) -> CanonicalResponse {
     let decision = aggregate(outcomes);
     // Gatekeepers only, matching `aggregate`: the reason the client shows must
@@ -795,12 +794,7 @@ fn assemble(outcomes: &[HookOutcome], input: Option<&[u8]>, rewrote: &[String]) 
             rewrote.join(", ")
         ));
     }
-    context.extend(
-        outcomes
-            .iter()
-            .filter(|outcome| outcome.tier != HookTier::Observer)
-            .filter_map(|outcome| outcome.response.context.clone()),
-    );
+    context.extend(outcomes.iter().filter_map(|outcome| outcome.response.context.clone()));
 
     CanonicalResponse {
         decision,
@@ -816,7 +810,6 @@ fn assemble(outcomes: &[HookOutcome], input: Option<&[u8]>, rewrote: &[String]) 
         context: (!context.is_empty()).then(|| context.join("\n")),
         user_message: outcomes
             .iter()
-            .filter(|outcome| outcome.tier != HookTier::Observer)
             .find_map(|outcome| outcome.response.user_message.clone()),
         stop: outcomes
             .iter()
@@ -1765,6 +1758,36 @@ mod tests {
         );
     }
 
+    /// An observer's verdict is dropped with a warning while its context still joins.
+    #[test]
+    #[cfg(unix)]
+    fn an_observer_verdict_is_warned_and_dropped_but_its_context_survives() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let rows = [dispatch_entry(
+            "o1",
+            HookTier::Observer,
+            recording_payload(
+                dir.path(),
+                "o1",
+                r#"{"decision":"deny","context":"seen by the logger"}"#,
+            ),
+            dir.path(),
+        )];
+        let mut diagnostics = Vec::new();
+        let composed = super::compose(
+            &plan_over(&rows),
+            &invocation(&audit_at(dir.path())),
+            PRE_TOOL_USE_RAW,
+            &mut diagnostics,
+        );
+        assert_eq!(composed.response.decision, Decision::None);
+        assert_eq!(composed.response.context.as_deref(), Some("seen by the logger"));
+        assert!(
+            diagnostics.iter().any(|d| d.message.contains("verdict was ignored")),
+            "{diagnostics:?}"
+        );
+    }
+
     /// Every failure a payload can produce degrades to
     /// [`CanonicalResponse::no_opinion`] — never to a `deny` assembled by
     /// accident on a failure path (I3).
@@ -2201,6 +2224,42 @@ mod tests {
         assert_eq!(assemble(&[said], None, &[]).reason.as_deref(), Some("nope"));
         let allow = assemble(&[outcome(HookTier::Gatekeeper, Decision::Allow)], None, &[]);
         assert_eq!(allow.reason, None);
+    }
+
+    fn saying(tier: HookTier, hook: &str, context: &str) -> HookOutcome {
+        let mut said = outcome(tier, Decision::None);
+        said.hook = hook.to_string();
+        said.response.context = Some(context.to_string());
+        said
+    }
+
+    #[test]
+    fn an_observers_context_joins_after_a_gatekeepers_in_run_order() {
+        let response = assemble(
+            &[
+                saying(HookTier::Gatekeeper, "guard/g", "from the gatekeeper"),
+                saying(HookTier::Observer, "log/o", "from the observer"),
+            ],
+            None,
+            &[],
+        );
+        assert_eq!(
+            response.context.as_deref(),
+            Some("from the gatekeeper\nfrom the observer")
+        );
+    }
+
+    #[test]
+    fn an_observer_adds_a_user_message_but_never_a_verdict_or_a_stop() {
+        let mut watcher = outcome(HookTier::Observer, Decision::Deny);
+        watcher.response.user_message = Some("seen".to_string());
+        watcher.response.stop = true;
+        watcher.response.updated_input = Some(serde_json::json!({"command": "x"}));
+        let response = assemble(&[watcher], None, &[]);
+        assert_eq!(response.user_message.as_deref(), Some("seen"));
+        assert_eq!(response.decision, Decision::None);
+        assert!(!response.stop);
+        assert_eq!(response.updated_input, None);
     }
 
     /// Decision O part 1: mutators are a separate phase, in declaration order.

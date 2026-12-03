@@ -90,7 +90,8 @@ impl std::fmt::Display for CanonicalEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HookTier {
-    /// Reads the event; its response cannot change what happens.
+    /// Reads the event. May add context and a user message; never a verdict,
+    /// an input or result rewrite, or a stop.
     Observer,
     /// May return a verdict that blocks the operation. Valid only on an event
     /// that admits a verdict ([`CanonicalEvent::admits_verdict`]).

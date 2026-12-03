@@ -690,13 +690,12 @@ const HOOK_CELL_PROBE_MATCHERS: [Option<&str>; 2] = [Some("Read"), None];
 /// # An absent `context` column is **not** a cell degrader
 ///
 /// Read this before re-deriving the rule; the opposite reading is the easy
-/// mistake and it produces a matrix with zero `✓`. `additionalContext` has
-/// **no tier owner**, so its absence costs no tier anything it was entitled to:
+/// mistake and it produces a matrix with zero `✓`. `additionalContext` is
+/// **no tier's defining power**, so its absence costs no tier what defines it:
 ///
-/// - [`Observer`](crate::oci::hook::HookTier::Observer) is defined as a tier
-///   whose *"response cannot change what happens"*. Injecting context changes
-///   what the model subsequently sees, so an observer emitting it would
-///   contradict its own tier definition.
+/// - [`Observer`](crate::oci::hook::HookTier::Observer) reads the event. It may
+///   add context and a user message, never a verdict, a rewrite or a stop, and
+///   a client with no context field still runs it and delivers its message.
 /// - [`Gatekeeper`](crate::oci::hook::HookTier::Gatekeeper)'s power is the
 ///   verdict; [`Mutator`](crate::oci::hook::HookTier::Mutator)'s is
 ///   `updatedInput`.

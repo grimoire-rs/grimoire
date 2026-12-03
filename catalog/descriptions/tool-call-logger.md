@@ -1,7 +1,7 @@
 # tool-call-logger (example hook)
 
-The reference **`observer`** example: the safe default tier, whose response
-grim discards. It cannot block a tool call, cannot rewrite one, and cannot
+The reference **`observer`** example: the safe default tier, which may add
+context and a user message, never a verdict, rewrite or stop. It cannot block a tool call, cannot rewrite one, and cannot
 delay one beyond its 5-second timeout.
 
 Two entries share one payload script — a pair bound to different moments is

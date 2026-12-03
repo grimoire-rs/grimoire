@@ -135,7 +135,7 @@
       "oneOf": [
         {
           "const": "observer",
-          "description": "Reads the event; its response cannot change what happens.",
+          "description": "Reads the event. May add context and a user message; never a verdict,\nan input or result rewrite, or a stop.",
           "type": "string"
         },
         {

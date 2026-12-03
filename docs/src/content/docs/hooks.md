@@ -292,10 +292,15 @@ withholds a gatekeeper. Grim reads at most 64 KiB of stdout.
 |---|---|
 | `mutator` | `updated_input`, at `PreToolUse` only. Mutators run first, one at a time in declaration order, each seeing the previous rewrite. |
 | `gatekeeper` | `decision`, `reason` and `context`. Every gatekeeper judges the final, rewritten input. |
-| `observer` | nothing. Observers run last, and their answers are discarded. |
+| `observer` | `context` and `user_message`. Observers run last. Every other member of their answer is ignored. |
 
 A verdict from a non-gatekeeper, or a rewrite from a non-mutator, is ignored
-with a warning. Across gatekeepers the strictest verdict wins, in the order
+with a warning. An observer adds information and nothing else: a verdict, a
+rewrite or a stop from an observer is ignored with a warning.
+
+The `context`
+of every hook that gave one joins into a single text, separated by newlines,
+in run order: mutators, gatekeepers, then observers. Across gatekeepers the strictest verdict wins, in the order
 `none` < `allow` < `ask` < `deny`. The reason comes from the gatekeeper that
 decided. A `deny` discards any rewrite.
 
@@ -394,6 +399,14 @@ a verdict at that event, grim adjusts it:
   rewrite.
 - A verdict or rewrite the client has no field for at all yields no answer,
   with a warning.
+
+At `SessionStart`, an observer's `context` reaches the model on every client
+that takes one. Claude Code, Codex and Qoder carry it in
+`hookSpecificOutput.additionalContext`, and [Copilot][copilot] in a flat
+top-level `additionalContext`. Claude Code 2.1.335 and Codex 0.173.0 passed it
+to the model in a live run on 2026-12-03. The Qoder and Copilot forms are
+documented, not verified: Qoder had no login, and Copilot is not installed on
+the test host.
 
 [Codex][codex] takes no `context` at `Stop`. It fails a `Stop` hook whose answer
 has any `hookSpecificOutput` member, and its context field lives under that

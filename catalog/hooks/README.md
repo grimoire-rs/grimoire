@@ -10,11 +10,13 @@ example rather than only a schema.
 | [`tool-call-logger`](./tool-call-logger) | `observer` | `PreToolUse`, `SessionStart` | Appends one line per event to a log file outside the repository |
 | [`command-guard`](./command-guard) | `gatekeeper` | `PreToolUse` (matcher `Bash`) | Refuses a command containing the literal `rm -rf /`, as a JSON verdict |
 
-**Start with `tool-call-logger`.** It is the safe default tier: an
-observer's response is discarded, so it cannot block, alter, or redirect
-anything. `command-guard` is a *demonstration* of how a verdict reaches the
-client — the gatekeeper tier is **not a security boundary** in this design,
-and that example's own check is a substring match that trivial rewording
+**Start with `tool-call-logger`.** It is the safe default tier. An
+observer may add context and a user message, never a verdict, rewrite or
+stop. It cannot block, alter, or redirect anything.
+
+`command-guard` is a *demonstration* of how a verdict reaches the
+client. The gatekeeper tier is **not a security boundary** in this design.
+That example's own check is a substring match that trivial rewording
 evades. Neither is in the `grim-essentials` bundle: an example should be
 installed on purpose.
 

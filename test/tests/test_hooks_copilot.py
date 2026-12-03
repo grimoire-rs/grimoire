@@ -103,10 +103,9 @@ def test_s108_copilot_session_start_never_gets_the_unprobed_nested_form(
     flat `additionalContext` the probe saw reach the session (pinned at unit
     level by `c131_copilot_session_start_context_is_the_probed_flat_field`).
 
-    At runtime only an `observer` is valid at SessionStart, and an observer
-    contributes no context (`pipeline::assemble`), so the hook runs and nothing
-    is injected — and in particular never the nested Claude form the probe
-    showed Copilot ignores.
+    At runtime only an `observer` is valid at SessionStart, and an observer's
+    context joins the answer (`pipeline::assemble`), so it lands in the flat
+    field — and never in the nested Claude form the probe showed Copilot ignores.
     """
     table = _arm_table(
         grim_home, tmp_path, client="copilot", event="SessionStart", tier="observer", matcher=None,
@@ -118,4 +117,4 @@ def test_s108_copilot_session_start_never_gets_the_unprobed_nested_form(
     assert (tmp_path / "ran").exists(), f"POSITIVE CONTROL: the observer never ran\n{result.stderr}"
     assert result.returncode == 0, result.stderr
     assert "hookSpecificOutput" not in result.stdout, result.stdout
-    assert "repo uses tabs" not in result.stdout, "an observer must not inject context"
+    assert json.loads(result.stdout)["additionalContext"] == "repo uses tabs", result.stdout
