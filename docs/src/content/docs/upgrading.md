@@ -19,6 +19,25 @@ and which [logo][ref-logo-svg] a package publishes.
 Two more arrived in 0.17.0: the [consent record is asked again](#consent-reask),
 and [a skill can no longer carry a Claude plugin manifest](#skill-plugin-manifest).
 
+## Hooks after 0.17.0 {#hooks-after-0-17}
+
+Hook behaviour that you may notice after upgrading from grim 0.17.0. Hooks are
+[experimental](./stability.md#unstable), so these can still move.
+
+### A Codex deny blocks the tool call {#hooks-codex-deny-blocks}
+
+Codex ran a tool call that a hook denied, because grim wrote the deny reason
+only to the top-level `reason` member. Grim also writes it to
+`hookSpecificOutput.permissionDecisionReason`, and Codex blocks the call.
+
+A hook that denied calls on Codex and never took effect starts to take
+effect after the next `grim install`, which rewrites the launcher. Check that a
+deny gatekeeper blocks only what you meant it to. Downgrading to 0.17.0
+brings the old behaviour back.
+
+A deny with a blank reason (empty or only whitespace) let the command run on
+Codex. It now blocks, with the reason `denied by grim hook <id>`.
+
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 
 After 0.17.0, a `grim publish` run with at least one `pin = true` entry plans

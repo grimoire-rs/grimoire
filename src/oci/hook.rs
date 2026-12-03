@@ -1729,7 +1729,7 @@ payload = "stdin"
                 // is the Codex fail-closed bug — so the two move together.
                 assert_eq!(
                     row.verdict.is_empty(),
-                    row.reason.is_none(),
+                    row.reason.is_empty(),
                     "verdict/reason disagree for {client}/{event}"
                 );
             }
@@ -1837,7 +1837,7 @@ payload = "stdin"
             (
                 CanonicalEvent::PreToolUse,
                 &["hookSpecificOutput.permissionDecision"][..],
-                hso("hookSpecificOutput.permissionDecisionReason"),
+                &["hookSpecificOutput.permissionDecisionReason"][..],
                 hso("hookSpecificOutput.additionalContext"),
                 &[][..],
                 &[VerdictTokens {
@@ -1849,7 +1849,7 @@ payload = "stdin"
             (
                 CanonicalEvent::PostToolUse,
                 &[][..],
-                None,
+                &[][..],
                 hso("hookSpecificOutput.additionalContext"),
                 &["updatedInput"][..],
                 &[][..],
@@ -1857,7 +1857,7 @@ payload = "stdin"
             (
                 CanonicalEvent::SessionStart,
                 &[][..],
-                None,
+                &[][..],
                 hso("hookSpecificOutput.additionalContext"),
                 &["decision", "updatedInput"][..],
                 &[][..],
@@ -1865,7 +1865,7 @@ payload = "stdin"
             (
                 CanonicalEvent::Stop,
                 &[][..],
-                None,
+                &[][..],
                 None,
                 &["updatedInput"][..],
                 &[][..],

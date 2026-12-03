@@ -290,9 +290,7 @@ pub fn project(
                 return Err(unpermitted("decision"));
             }
         }
-        if written > 0
-            && let Some(reason) = row.reason
-        {
+        if written > 0 && !row.reason.is_empty() {
             // The reason companion travels with the verdict and only with it: a
             // reason with no verdict to explain is not a thing any v1 client
             // accepts, and codex enforces its presence in its output parser
@@ -304,9 +302,12 @@ pub fn project(
             let reason_text = response
                 .reason
                 .as_deref()
+                .filter(|text| !text.trim().is_empty())
                 .map(crate::audit::sanitize)
                 .unwrap_or_else(|| format!("a grim hook returned `{}` without a reason", response.decision));
-            write_at(&mut document, reason, serde_json::Value::String(reason_text));
+            for path in row.reason {
+                write_at(&mut document, path, serde_json::Value::String(reason_text.clone()));
+            }
         }
     }
 
@@ -502,13 +503,90 @@ mod tests {
                 Some(deny),
                 "an inexpressible `ask` must degrade to the row's `deny`, not vanish"
             );
-            let reason_path = row.reason.expect("a reason target accompanies the verdict");
-            assert_eq!(
-                at(&document, reason_path).and_then(serde_json::Value::as_str),
-                Some("needs a human"),
-                "the author's reason must survive — it is why a block beats silence"
-            );
+            assert!(!row.reason.is_empty(), "a reason target accompanies the verdict");
+            for reason_path in row.reason {
+                assert_eq!(
+                    at(&document, reason_path).and_then(serde_json::Value::as_str),
+                    Some("needs a human"),
+                    "the author's reason must survive — it is why a block beats silence"
+                );
+            }
         }
+    }
+
+    #[test]
+    fn a_codex_pre_tool_use_deny_writes_the_reason_at_both_paths() {
+        let deny = CanonicalResponse {
+            decision: Decision::Deny,
+            reason: Some("r\u{1b}[31m".to_string()),
+            ..CanonicalResponse::default()
+        };
+        let doc = project("codex", CanonicalEvent::PreToolUse, "PreToolUse", &deny).expect("projects");
+        let nested = read_at(&doc, "hookSpecificOutput.permissionDecisionReason");
+        assert_eq!(nested, read_at(&doc, "reason"), "{doc}");
+        let text = nested.and_then(serde_json::Value::as_str).expect("a reason");
+        assert!(text.starts_with('r') && !text.contains('\u{1b}'), "sanitized: {text:?}");
+    }
+
+    #[test]
+    fn a_blank_deny_reason_takes_the_fallback_text() {
+        for blank in ["", "   ", "\t\n"] {
+            let deny = CanonicalResponse {
+                decision: Decision::Deny,
+                reason: Some(blank.to_string()),
+                ..CanonicalResponse::default()
+            };
+            let doc = project("codex", CanonicalEvent::PreToolUse, "PreToolUse", &deny).expect("projects");
+            for path in ["reason", "hookSpecificOutput.permissionDecisionReason"] {
+                let text = read_at(&doc, path)
+                    .and_then(serde_json::Value::as_str)
+                    .expect("a reason");
+                assert!(!text.trim().is_empty(), "{blank:?} at {path}: {doc}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_reason_with_no_verdict_writes_no_reason_path() {
+        let reason_only = CanonicalResponse {
+            reason: Some("why".to_string()),
+            ..CanonicalResponse::default()
+        };
+        let doc = project("codex", CanonicalEvent::PreToolUse, "PreToolUse", &reason_only).expect("projects");
+        assert!(read_at(&doc, "reason").is_none(), "{doc}");
+        assert!(
+            read_at(&doc, "hookSpecificOutput.permissionDecisionReason").is_none(),
+            "{doc}"
+        );
+    }
+
+    /// The codex `PreToolUse` row writes an `allow` only together with a rewrite.
+    #[test]
+    #[ignore = "contract C-201: enabled by #420 A2"]
+    fn codex_allow_is_written_only_with_a_rewrite() {
+        let allow = CanonicalResponse {
+            decision: Decision::Allow,
+            ..CanonicalResponse::default()
+        };
+        let bare = project("codex", CanonicalEvent::PreToolUse, "PreToolUse", &allow).expect("projects");
+        assert!(read_at(&bare, "decision").is_none(), "{bare}");
+        assert!(
+            read_at(&bare, "hookSpecificOutput.permissionDecision").is_none(),
+            "{bare}"
+        );
+
+        let rewrite = CanonicalResponse {
+            decision: Decision::Allow,
+            updated_input: Some(serde_json::json!({"command": "ls"})),
+            ..CanonicalResponse::default()
+        };
+        let rewritten = project("codex", CanonicalEvent::PreToolUse, "PreToolUse", &rewrite).expect("projects");
+        assert!(read_at(&rewritten, "decision").is_none(), "{rewritten}");
+        assert_eq!(
+            read_at(&rewritten, "hookSpecificOutput.permissionDecision").and_then(serde_json::Value::as_str),
+            Some("allow")
+        );
+        assert!(read_at(&rewritten, "hookSpecificOutput.updatedInput").is_some());
     }
 
     /// **Publisher-controlled text reaches the client with control characters
@@ -546,7 +624,10 @@ mod tests {
         let rendered = serde_json::to_string(&document).expect("serializes");
 
         for (label, path) in [
-            ("reason", row.reason.expect("claude PreToolUse has a reason target")),
+            (
+                "reason",
+                *row.reason.first().expect("claude PreToolUse has a reason target"),
+            ),
             ("context", row.context.expect("claude PreToolUse has a context target")),
         ] {
             let value = at(&document, path)
@@ -599,7 +680,7 @@ mod tests {
             } else {
                 Decision::Deny
             },
-            reason: row.reason.map(|_| "because the command pipes curl into sh".to_owned()),
+            reason: (!row.reason.is_empty()).then(|| "because the command pipes curl into sh".to_owned()),
             context: row.context.map(|_| "grim blocked this".to_owned()),
             user_message: None,
             stop: false,
@@ -641,12 +722,14 @@ mod tests {
                         "{client}/{event} wrote a non-string verdict at `{target}`: {document}"
                     );
                 }
-                let reason_target = row.reason.expect("a verdict always has a reason companion");
-                assert_eq!(
-                    at(&document, reason_target).and_then(serde_json::Value::as_str),
-                    Some("because the command pipes curl into sh"),
-                    "{client}/{event} dropped the reason at `{reason_target}`: {document}"
-                );
+                assert!(!row.reason.is_empty(), "a verdict always has a reason companion");
+                for reason_target in row.reason {
+                    assert_eq!(
+                        at(&document, reason_target).and_then(serde_json::Value::as_str),
+                        Some("because the command pipes curl into sh"),
+                        "{client}/{event} dropped the reason at `{reason_target}`: {document}"
+                    );
+                }
             }
         }
     }
@@ -842,9 +925,12 @@ mod tests {
                         "{client}/{event} drops its own verdict field"
                     );
                 }
+                for field in row.reason {
+                    assert!(permitted.contains(field), "{client}/{event} drops its own reason field");
+                }
                 assert_eq!(
-                    row.reason.is_some(),
-                    !row.verdict.is_empty(),
+                    row.reason.is_empty(),
+                    row.verdict.is_empty(),
                     "{client}/{event}: a reason with no verdict, or a verdict with no reason"
                 );
             }

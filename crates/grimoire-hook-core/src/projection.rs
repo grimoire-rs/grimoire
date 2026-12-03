@@ -102,10 +102,10 @@ pub struct ProjectionRow {
     ///
     /// [`admits_verdict`]: CanonicalEvent::admits_verdict
     pub verdict: &'static [&'static str],
-    /// Where the human-readable justification accompanying a verdict goes.
-    /// `None` exactly when [`verdict`](Self::verdict) is empty — a reason with
-    /// no verdict to explain is not a thing any v1 client accepts.
-    pub reason: Option<&'static str>,
+    /// Every field the human-readable justification accompanying a verdict is
+    /// written to. Empty exactly when [`verdict`](Self::verdict) is empty — a
+    /// reason with no verdict to explain is not a thing any v1 client accepts.
+    pub reason: &'static [&'static str],
     /// Where added context goes; `None` ⇒ dropped with a warning.
     pub context: Option<&'static str>,
     /// Where a rewritten tool input goes; `None` ⇒ `mutator` is `Declined` for
@@ -134,6 +134,24 @@ pub struct ProjectionRow {
     pub event_echo: Option<&'static str>,
 }
 
+impl ProjectionRow {
+    /// The base every table row spreads: a row names its client, its event and
+    /// the columns that differ from the no-capability default.
+    pub const BASE: Self = Self {
+        client: "",
+        event: CanonicalEvent::PreToolUse,
+        verdict: &[],
+        reason: &[],
+        context: None,
+        mutation: None,
+        forbidden: &[],
+        verdict_tokens: &[],
+        event_echo: None,
+    };
+}
+
+const BASE: ProjectionRow = ProjectionRow::BASE;
+
 /// The one instance of the `(vendor, event)` projection table (C-004, C-021).
 ///
 /// Consumed by both the render-time refusal and the runtime projector. Adding a
@@ -159,24 +177,23 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         // here; it echoes the *firing* event and is emitted by the projector
         // for every claude/codex row, so it is not a per-row column.
         verdict: &["hookSpecificOutput.permissionDecision"],
-        reason: Some("hookSpecificOutput.permissionDecisionReason"),
+        reason: &["hookSpecificOutput.permissionDecisionReason"],
         context: Some("hookSpecificOutput.additionalContext"),
         mutation: Some("hookSpecificOutput.updatedInput"),
-        forbidden: &[],
         verdict_tokens: &[VerdictTokens {
             allow: Some("allow"),
             deny: Some("deny"),
             ask: Some("ask"),
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "claude",
         event: CanonicalEvent::PostToolUse,
         verdict: &["decision"],
-        reason: Some("reason"),
+        reason: &["reason"],
         context: Some("hookSpecificOutput.additionalContext"),
-        mutation: None,
         forbidden: &["updatedInput"],
         verdict_tokens: &[VerdictTokens {
             allow: None,
@@ -184,17 +201,15 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             ask: None,
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "claude",
         event: CanonicalEvent::SessionStart,
-        verdict: &[],
-        reason: None,
         context: Some("hookSpecificOutput.additionalContext"),
-        mutation: None,
         forbidden: &["decision", "updatedInput"],
-        verdict_tokens: &[],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "claude",
@@ -204,9 +219,7 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         // only: one shape per pair is what makes the render-time forbidden-set
         // check decidable, and both forms block identically.
         verdict: &["decision"],
-        reason: Some("reason"),
-        context: None,
-        mutation: None,
+        reason: &["reason"],
         forbidden: &["updatedInput"],
         verdict_tokens: &[VerdictTokens {
             allow: None,
@@ -214,6 +227,7 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             ask: None,
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "codex",
@@ -221,10 +235,11 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         // Two fields, both required: Codex reads the top-level `decision` and
         // the nested `permissionDecision`, and honours neither half alone.
         verdict: &["decision", "hookSpecificOutput.permissionDecision"],
-        reason: Some("reason"),
+        // Codex reads the nested reason for the nested verdict; the top-level
+        // one stays for the legacy `decision`.
+        reason: &["reason", "hookSpecificOutput.permissionDecisionReason"],
         context: Some("hookSpecificOutput.additionalContext"),
         mutation: Some("hookSpecificOutput.updatedInput"),
-        forbidden: &[],
         verdict_tokens: &[
             VerdictTokens {
                 allow: Some("approve"),
@@ -238,16 +253,16 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             },
         ],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "codex",
         event: CanonicalEvent::PostToolUse,
         verdict: &["decision"],
-        reason: Some("reason"),
+        reason: &["reason"],
         context: Some("hookSpecificOutput.additionalContext"),
         // `updatedMCPToolOutput` is a *result* rewrite, not an input rewrite —
         // native-only, and not a mutation target.
-        mutation: None,
         forbidden: &["updatedInput"],
         verdict_tokens: &[VerdictTokens {
             allow: None,
@@ -255,17 +270,15 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             ask: None,
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "codex",
         event: CanonicalEvent::SessionStart,
-        verdict: &[],
-        reason: None,
         context: Some("hookSpecificOutput.additionalContext"),
-        mutation: None,
         forbidden: &["decision", "updatedInput"],
-        verdict_tokens: &[],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "codex",
@@ -274,9 +287,7 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         // REQUIRED when blocking — enforced in Codex's output parser, not in
         // its JSON schema, so an omitted `reason` fails **closed** rather than
         // validating. This column is where the projector reads it from.
-        reason: Some("reason"),
-        context: None,
-        mutation: None,
+        reason: &["reason"],
         forbidden: &["updatedInput"],
         verdict_tokens: &[VerdictTokens {
             allow: None,
@@ -284,12 +295,13 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
             ask: None,
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "copilot",
         event: CanonicalEvent::PreToolUse,
         verdict: &["hookSpecificOutput.permissionDecision"],
-        reason: Some("hookSpecificOutput.permissionDecisionReason"),
+        reason: &["hookSpecificOutput.permissionDecisionReason"],
         context: Some("hookSpecificOutput.additionalContext"),
         // C-130 live gate, re-run 2026-09-28 on copilot 1.0.88
         // (`research_hooks_qoder_copilot_schemas.md` § 6): a PascalCase
@@ -299,39 +311,30 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         // dialect's, contested in github/copilot-cli#2013) is never emitted
         // here (C-132): one field per pair, the probe-selected one.
         mutation: Some("hookSpecificOutput.updatedInput"),
-        forbidden: &[],
         verdict_tokens: &[VerdictTokens {
             allow: Some("allow"),
             deny: Some("deny"),
             ask: Some("ask"),
         }],
-        event_echo: None,
+        ..BASE
     },
     ProjectionRow {
         client: "copilot",
         event: CanonicalEvent::PostToolUse,
-        verdict: &[],
-        reason: None,
         context: Some("additionalContext"),
         // `modifiedResult` is a result rewrite — native-only.
-        mutation: None,
         forbidden: &["updatedInput"],
-        verdict_tokens: &[],
-        event_echo: None,
+        ..BASE
     },
     ProjectionRow {
         client: "copilot",
         event: CanonicalEvent::SessionStart,
-        verdict: &[],
-        reason: None,
         // C-131 live probe, 2026-09-28, copilot 1.0.88: the FLAT top-level
         // `additionalContext` reached the session; the Claude-shaped
         // `hookSpecificOutput.additionalContext` did not.
         context: Some("additionalContext"),
-        mutation: None,
         forbidden: &["decision"],
-        verdict_tokens: &[],
-        event_echo: None,
+        ..BASE
     },
     ProjectionRow {
         client: "copilot",
@@ -339,16 +342,14 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         // end. Grim does not model that; it is the client's own ceiling.
         event: CanonicalEvent::Stop,
         verdict: &["decision"],
-        reason: Some("reason"),
-        context: None,
-        mutation: None,
+        reason: &["reason"],
         forbidden: &["updatedInput"],
         verdict_tokens: &[VerdictTokens {
             allow: Some("allow"),
             deny: Some("block"),
             ask: None,
         }],
-        event_echo: None,
+        ..BASE
     },
     // Qoder (ADR amendment A8, C-122) — every cell read off `qodercli`
     // 1.1.64's own hook-output schema (`research_hooks_qoder_copilot_schemas.md`
@@ -361,49 +362,38 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         client: "qoder",
         event: CanonicalEvent::PreToolUse,
         verdict: &["hookSpecificOutput.permissionDecision"],
-        reason: Some("hookSpecificOutput.permissionDecisionReason"),
+        reason: &["hookSpecificOutput.permissionDecisionReason"],
         context: Some("hookSpecificOutput.additionalContext"),
-        mutation: None,
-        forbidden: &[],
         verdict_tokens: &[VerdictTokens {
             allow: Some("allow"),
             deny: Some("deny"),
             ask: Some("ask"),
         }],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "qoder",
         event: CanonicalEvent::PostToolUse,
-        verdict: &[],
-        reason: None,
         context: Some("hookSpecificOutput.additionalContext"),
-        mutation: None,
         forbidden: &["updatedInput"],
-        verdict_tokens: &[],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "qoder",
         event: CanonicalEvent::SessionStart,
-        verdict: &[],
-        reason: None,
         context: Some("hookSpecificOutput.additionalContext"),
-        mutation: None,
         forbidden: &["decision", "updatedInput"],
-        verdict_tokens: &[],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
     ProjectionRow {
         client: "qoder",
         event: CanonicalEvent::Stop,
-        verdict: &[],
-        reason: None,
-        context: None,
-        mutation: None,
         forbidden: &["updatedInput"],
-        verdict_tokens: &[],
         event_echo: Some(EVENT_ECHO_FIELD),
+        ..BASE
     },
 ];
 
@@ -417,4 +407,26 @@ pub fn projection_for(client: &str, event: CanonicalEvent) -> Option<&'static Pr
     RESPONSE_PROJECTION
         .iter()
         .find(|row| row.client == client && row.event == event)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row that kept `BASE`'s empty client, or repeated a `(client, event)`
+    /// pair, would be found by `projection_for` in an order-dependent way.
+    #[test]
+    fn no_row_keeps_the_base_client_or_is_duplicated() {
+        for (i, row) in RESPONSE_PROJECTION.iter().enumerate() {
+            assert_ne!(row.client, "", "row {i} kept the BASE client");
+            assert!(
+                RESPONSE_PROJECTION[..i]
+                    .iter()
+                    .all(|earlier| (earlier.client, earlier.event) != (row.client, row.event)),
+                "{}/{} appears twice",
+                row.client,
+                row.event
+            );
+        }
+    }
 }
