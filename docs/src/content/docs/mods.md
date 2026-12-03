@@ -1,6 +1,6 @@
 ---
 title: Mod reference
-description: What a mod is, its layout and mod.toml, the clients that host it, workspace consent, the files grim writes, the lifecycle, and the status causes. Experimental pre-1.0.
+description: What a mod is, its layout and mod.toml, the clients that host it, workspace consent, the Claude plugin manifest a mod can carry, the files grim writes, the lifecycle, and the status causes. Experimental pre-1.0.
 ---
 <!-- doc_type: reference -->
 
@@ -16,8 +16,8 @@ band in Claude Code and a plugin in OpenCode are examples. Grim writes the
 code and the registration files that make the client load it.
 
 This page covers the layout, `mod.toml`, the clients that host a mod, and
-consent. It also covers the files grim writes, the lifecycle, the status causes
-and the limits.
+consent. It also covers the Claude plugin manifest a mod can carry, the files
+grim writes, the lifecycle, the status causes and the limits.
 
 ## Mod, hook or skill {#when}
 
@@ -51,8 +51,9 @@ A harness directory names one client API line. `opencode/` is the OpenCode V2
 plugin API for good. A later incompatible line gets a new directory name.
 
 A harness directory holds code files only: regular files with the extension
-`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx`. A symlink is
-refused at build. The layer is capped at 16 MiB decoded, 2,000 files and depth
+`.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` or `.tsx`. The one
+exception is the [manifest file](#plugin-manifest) that `mod.toml` names. A
+symlink is refused at build. The layer is capped at 16 MiB decoded, 2,000 files and depth
 16, and `mod.toml` at 64 KiB.
 
 ## The mod.toml file {#mod-toml}
@@ -82,6 +83,18 @@ Each harness table is optional. A table sets `entry`, the code file the client
 loads. With no table, or with no `entry`, the entry defaults. It is the one
 top-level file in the harness directory whose name, without its code
 extension, equals the mod name. Zero or several such files fail the build with exit `65`.
+
+`[claude]` also takes `manifest`, the name of a JSON file in `claude/` whose
+keys go into the Claude plugin manifest. `[opencode]` has no such key. See
+[the plugin manifest](#plugin-manifest).
+
+<!-- doc-norun: shows an optional key, not the reference mod above -->
+```toml
+[claude]
+entry = "status-band.tsx"
+manifest = "plugin.json"
+```
+<!-- /doc-norun -->
 
 A mod can declare `[requires]`, as a `hook.toml` does. See
 [Dependencies][artifacts-requires].
@@ -114,19 +127,114 @@ The build denies unknown keys and unknown tables. Install reads the packed file
 more loosely. It ignores an unknown top-level table as a harness this grim does
 not know, and it denies unknown keys inside a known table.
 
+The `manifest` value is one file name. It has no path separator, passes the
+same segment rule as every layer path, and ends in `.json`. The file sits at the
+top of `claude/`. It is the one non-code file a harness directory may hold, and
+only when `mod.toml` names it. Any other non-code file still fails, and so does
+a named file the layer lacks. Install applies the same rules as the build,
+because the registry is untrusted input.
+
 An unknown harness directory is checked for containment, segment names and the
 caps. Grim never writes it, and the install warns once.
 
-### What a mod cannot use {#excluded}
+## The plugin manifest {#plugin-manifest}
 
-The generated Claude plugin manifest carries only a `name` and, when the
-author tree holds `types/index.d.ts`, a `types` path. Four manifest features
-are therefore unavailable to a mod:
+Grim writes `.claude-plugin/plugin.json` for each Claude mod. Without a
+`manifest` key it holds `name` and, when the author tree has
+`types/index.d.ts`, a `types` path. A mod that needs other Claude manifest
+fields, such as `userConfig`, ships them in a JSON file that `mod.toml` names.
 
-- `userConfig`: the module's `register(on, options)` receives no options.
-- `dependencies`.
-- `defaultEnabled`.
-- `engines`.
+Save this as `claude/plugin.json` in the mod, beside the entry file:
+
+<!-- doc-norun: shows a sidecar file, not a command -->
+```json
+{
+  "userConfig": {
+    "warn_tokens": {
+      "type": "number",
+      "title": "Warn threshold",
+      "description": "Tokens before the warning",
+      "default": 120000
+    }
+  }
+}
+```
+<!-- /doc-norun -->
+
+The file is Claude's own manifest format. Grim does not restate the fields in
+TOML, and Claude validates them, not grim.
+
+### The merge {#plugin-manifest-merge}
+
+The file must hold one JSON object. Grim copies every top-level key into the
+generated `plugin.json`. The copy is top level only, with no deep merge. The
+file is packed as written and is not copied into the installed `src/` tree.
+
+Three keys are reserved:
+
+- `hooks`: refused. Grim writes `hooks/hooks.json` itself, and Claude merges a
+  manifest `hooks` with that file. The build and install exit `65` with reason
+  `invalid-mod`.
+- `name`: replaced by the binding. A `name` in the file is allowed, because
+  Claude's schema requires one, and grim overwrites it.
+- `types`: replaced by grim's own path. It is present exactly when
+  `types/index.d.ts` exists.
+
+A mod that uses the key carries the feature token `mod-claude-manifest` in
+`com.grimoire.requires-features`. A mod without the key is unchanged: same
+packed `mod.toml`, same `plugin.json`, no token. Grim 0.17.0 and older do not
+know the token. They refuse such a mod with exit `65` and "update grim", before
+they read `mod.toml`. The key needs a grim newer than 0.17.0.
+
+[Export](#export) applies the file too, when the plugin stages exactly one mod.
+
+### What a manifest can do {#plugin-manifest-reach}
+
+Every key but the three above passes, so a mod can use whatever Claude's plugin
+manifest allows. Four consequences follow:
+
+- A manifest can add MCP servers, commands, agents, settings and other
+  components. A mod is already publisher code that the client runs under
+  [workspace consent](#consent), so this crosses no new trust boundary. Grim's
+  `status`, `describe` and consent prompt do not list these additions.
+- A path-valued field reaches only files the layer ships, which are code files.
+  They sit at `./src/<path>` in the installed plugin. Inline forms need no
+  files.
+- `dependencies` names plugins by the name they have on the consumer's machine.
+  Under grim that name is a binding the consumer chose.
+- A manifest that Claude rejects leaves the plugin unloaded, while grim reports
+  the mod `installed`. Run `claude plugin validate` on the installed plugin
+  directory to see why.
+
+### User options {#plugin-manifest-user-config}
+
+Claude shows `userConfig` options in `/config` and hands them to the module as
+`register(on, options)`. Give every option a default.
+
+The load probe measured this on Claude Code 2.1.335. A mod enabled by grim whose
+options all had defaults loaded, and `register` received the defaults, for
+example `{"greeting":"hi"}`. An option marked `required` with no default kept
+the module from loading, because grim's enable path opens no configuration
+dialog. This is an observation of that version, not a documented Claude
+guarantee. A user changes values in Claude's `/config` or with
+`/plugin configure`.
+
+## Hooks and mods {#hooks-and-mods}
+
+A [hook][hooks] and a mod both extend a client, but they differ in who owns the
+contract.
+
+| | Hook | Mod |
+|---|---|---|
+| Contract owner | Grim: canonical events, envelope and verdict composition | The harness: the code and manifest are its own format |
+| Portability | One hook runs on every harness | One harness per layer directory |
+| What grim adds | Dispatch, composition across hooks and a launcher | Transport and the registration files, nothing at run time |
+| Native keys | Pass through per client. Grim reserves the paths it composes | Pass through per harness. Grim reserves the keys it writes |
+| Lock-in | To grim's contract | To the harness, and hardly to grim |
+
+A direct key under `[<harness>]` in `mod.toml` is grim vocabulary, and grim
+validates it. The file `manifest` names is harness vocabulary. The harness
+validates it, and grim reads only its top-level key names.
 
 ## Served clients {#served}
 
@@ -257,7 +365,9 @@ once. The `grim-mods` prefix is reserved: the
 it.
 
 Each Claude plugin holds `.claude-plugin/plugin.json` and `hooks/hooks.json`,
-which names one module, `../src/<entry>`. Claude loads one module for each
+which names one module, `../src/<entry>`. The manifest file a mod names is not
+copied into `src/`. Its keys go into `plugin.json`, see
+[the plugin manifest](#plugin-manifest). Claude loads one module for each
 plugin. An OpenCode plugin holds `index.ts`, a one-line re-export of your
 entry, and `src/**`.
 
@@ -388,7 +498,8 @@ converge.
 The error names the rule that failed. The rules cover a path that escapes, a
 segment outside `[A-Za-z0-9._-]+`, and a Windows device name. They also cover
 a missing or disallowed entry, and a harness set that differs from the
-annotation or the lock row. The error document carries neither `retryable` nor
+annotation or the lock row. The rule `manifest` covers a named manifest file
+that is missing, is not one JSON object, or sets `hooks`. The error document carries neither `retryable` nor
 `forceable`.
 
 A binding that fails the skill-name grammar or a device-name check is refused
@@ -402,6 +513,12 @@ Claude-family clients decline with `client-declined`, and Agent Plugins has no
 format surface for it. A Claude plugin loads one module, so a plugin with two or
 more admitted mods carries none of them. Each is omitted as `not-representable`,
 and the one-mod-per-plugin fix is named on stderr.
+
+A plugin that stages exactly one mod adds the keys of its
+[manifest file](#plugin-manifest) to the export's own `.claude-plugin/plugin.json`,
+after the export's fields. A key the export writes itself keeps the export's
+value, and the plugin README gets one sentence for each replaced key. With two
+or more mods no keys are added.
 
 An export that stages a mod refuses an output directory inside a client config
 root with exit `64`. Every export of other kinds keeps its behaviour.
@@ -419,6 +536,10 @@ An older grim fails closed on a mod project. The
 [the upgrade notes][upgrading-mods] list what to do. A `plugin_api`
 key in a project config makes a grim without mod support exit `78`. In a global config, only `--global`
 commands of such a grim exit `78`.
+
+A mod that sets `[claude] manifest` carries the feature token
+`mod-claude-manifest`. A grim that does not know the token refuses the mod with
+exit `65` and "update grim".
 
 ## Load probe {#load-probe}
 

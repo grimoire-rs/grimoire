@@ -630,6 +630,9 @@ exclusions are what keep 1.x able to move at all:
     each names), `schema = 1` in `mod.toml`, and `grim schema --kind mod`,
   - the `com.grimoire.mod.clients` annotation name and value grammar, the
     `mods` feature token, and `--kind mod`,
+  - the additive `[claude] manifest` key of `mod.toml` and the
+    `mod-claude-manifest` feature token a mod using it carries, added after
+    grim 0.17.0 (see [the plugin manifest](./mods.md#plugin-manifest)),
   - the `[[mod]]` lock row fields, `clients` included,
   - `serves` on every kind's `status`, `describe` and `search` items,
   - the causes `mod-files-tracked`, `mod-files-present`,
