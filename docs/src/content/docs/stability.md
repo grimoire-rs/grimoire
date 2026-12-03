@@ -576,6 +576,9 @@ exclusions are what keep 1.x able to move at all:
   hook` are not flag-gated, and a `schema = 1` `hook.toml` pushed today
   stays readable by every future grim. An incompatible manifest change
   ships as a new `schema` version and never changes what `schema = 1` means.
+  After 0.17.0 grim reads `schema = 2` alongside `schema = 1`. A `schema = 2`
+  manifest may declare a client-run `handler`. See [Client-run
+  handlers](./hooks.md#native-handlers).
 
   A hook does not run anything until the `[options.experimental] hooks`
   flag is on and the workspace has consented. See [Arming
@@ -770,6 +773,16 @@ never affects the exit code.
 - A hook with a canonical `event` and a `[hooks.<client>]` `event` override arms that client at the native event, where before it armed at the canonical one. `grim build` refuses a native event name outside `^[A-Za-z][A-Za-z0-9_]{0,63}$` with exit code 65.
 - A name outside a client's known native events warns once at `grim build` and `grim install` and registers as written.
 - A hook that declines for a client because it names a native event for other clients only reads `not-registered`, with the message `<client>: <decline reason>`, for example `codex: the hook names a native event for other clients only`. Other `not-registered` messages name their decline in the same way when every entry of the hook declines. The cause token is unchanged, and the message carries no compatibility promise.
+- A hook may declare a client-run handler after 0.17.0, as `handler` in a `[hooks.<client>]` table of a manifest with `schema = 2`. Grim reads `schema` 1 and 2, and `schema = 1` keeps its meaning. See [Client-run handlers](./hooks.md#native-handlers).
+- `grim build` refuses these new cases with exit code 65. Each message names the hook `<id>` and the client table `<client>`:
+  - A `type = "command"` handler: ``hook '<id>' declares a command as the native handler in [hooks.<client>]: a client-run command gets no payload directory, consent check or dispatch-table arming; use `argv` or `command` instead``.
+  - A handler that is not a table with `type` one of prompt, agent, http, mcp_tool: ``hook '<id>' needs [hooks.<client>] handler to be a table with `type` one of prompt, agent, http, mcp_tool``.
+  - A handler in a manifest below `schema = 2`: ``hook '<id>' uses `handler`, which needs `schema = 2` in hook.toml``.
+  - A `mutator` with a handler: `hook '<id>' is a mutator with a native handler in [hooks.<client>]: grim composes input rewrites from every hook's answer, and a client-run handler cannot join`.
+- A client that lacks a declared handler type declines the hook with `<client> has no <type> hook handler`. A hook whose handler names other clients only declines with `the hook declares a native handler for other clients only`. Both read `not-registered`, and the cause token is unchanged.
+- Grim writes a new file for each client file it splices a handler into: `$GRIM_HOME/hooks/native_elements/<workspace key>`. It holds one SHA-256 per line over each element grim wrote, without its marker. Install writes it under the dispatch lock, and uninstall removes it with the element. A file that grim owns outright, such as Codex `hooks.json` or Copilot `grim.json`, has no record.
+- A client-run handler reads `armed` in `grim status` and `grim hook list` when its element is in the client's file and carries grim's marker or a recorded hash. A Codex `mcp_tool` element reads `client-trust-pending` until Codex's own approval record matches. A present dispatch row or native element reports causes in this order: `binding-name-reserved`, `feature-flag-off`, `client-hooks-disabled`, `client-trust-pending`, then `workspace-not-consented` and `consent-drifted`. A per-invocation `--trust-workspace` grant records nothing. A present row or element is the consent evidence, so the client causes outrank the consent causes. A hook that was never installed keeps the earlier order.
+- A Copilot native handler element (own-file `http` or `prompt`) reads `armed` in `grim status` and `grim hook list` once it is installed. Before, it always read not armed.
 
 ## The compatibility promise {#promise}
 

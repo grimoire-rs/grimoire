@@ -195,6 +195,21 @@ writes its launcher. Run one grim version per `GRIM_HOME`.
 A hook at a native event that sets only `context` printed nothing in 0.17.0. After
 0.17.0 grim prints the text to stdout, so check such a hook before you upgrade.
 
+### A hook can declare a client-run handler {#hooks-native-handlers}
+
+A hook can declare a handler the client runs itself, such as a prompt, in a
+manifest with `schema = 2`. A hook with `schema = 1` reads as before. See
+[client-run handlers](./hooks.md#native-handlers).
+
+Mixed versions differ. A 0.17.0 `grim install` of a `schema = 2` manifest exits
+`0` with a warning and leaves the hook `not-armed`. A 0.17.0 `grim build` refuses
+it with exit code `65`. A 0.17.0 `install` also removes the native-handler
+elements a later grim wrote, so the handler stops running until that grim
+installs again. Run one grim version per `GRIM_HOME`.
+
+Grim keeps a record of those elements in `$GRIM_HOME/hooks/native_elements/`, so
+it still recognises an element after Claude drops grim's marker.
+
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 
 After 0.17.0, a `grim publish` run with at least one `pin = true` entry plans

@@ -26,36 +26,291 @@
       ]
     },
     "HookEntry": {
-      "description": "One `[[hooks]]` entry: a single handler bound to a moment and a tier.\n\n`[[hooks]]` is an array of tables because a pre/post pair sharing one\npayload tree is the common case. Unknown top-level keys are **not** denied\nhere (unlike every other grim manifest type): the format reserves\n`<vendor>.<field>` override tables and the [`RESERVED_POLICY_KEY`], both of\nwhich must round-trip through a grim that does not understand them. What\ncloses the hole `deny_unknown_fields` would have closed is validation:\nevery client name in `ClientTarget::ALL` is a reserved key, and using one\nfor anything but a vendor override fails `grim build`.\n\nA client's override table may set `event` to that client's own event name\n(a letter, then letters, digits or `_`), which replaces the canonical event\nfor that client only.\n\nIn a client's override table, keys other than `event` and `handler` pass\nthrough to that client's registration element. Keys grim needs to run its\nlauncher are refused at `grim build`.",
-      "oneOf": [
+      "anyOf": [
         {
-          "description": "Exec-form argument vector — no shell involved.",
-          "properties": {
-            "argv": {
-              "items": {
-                "type": "string"
+          "oneOf": [
+            {
+              "description": "Exec-form argument vector — no shell involved.",
+              "properties": {
+                "argv": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
               },
-              "type": "array"
+              "required": [
+                "argv"
+              ],
+              "type": "object"
+            },
+            {
+              "description": "A single string handed to the platform shell.",
+              "properties": {
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
             }
-          },
-          "required": [
-            "argv"
-          ],
-          "type": "object"
+          ]
         },
         {
-          "description": "A single string handed to the platform shell.",
-          "properties": {
-            "command": {
-              "type": "string"
+          "anyOf": [
+            {
+              "properties": {
+                "claude": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "claude"
+              ]
+            },
+            {
+              "properties": {
+                "opencode": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "opencode"
+              ]
+            },
+            {
+              "properties": {
+                "copilot": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "copilot"
+              ]
+            },
+            {
+              "properties": {
+                "codex": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "codex"
+              ]
+            },
+            {
+              "properties": {
+                "cursor": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "cursor"
+              ]
+            },
+            {
+              "properties": {
+                "kiro": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kiro"
+              ]
+            },
+            {
+              "properties": {
+                "junie": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "junie"
+              ]
+            },
+            {
+              "properties": {
+                "gemini": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "gemini"
+              ]
+            },
+            {
+              "properties": {
+                "zed": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "zed"
+              ]
+            },
+            {
+              "properties": {
+                "amp": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "amp"
+              ]
+            },
+            {
+              "properties": {
+                "agents": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "agents"
+              ]
+            },
+            {
+              "properties": {
+                "antigravity": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "antigravity"
+              ]
+            },
+            {
+              "properties": {
+                "cline": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "cline"
+              ]
+            },
+            {
+              "properties": {
+                "droid": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "droid"
+              ]
+            },
+            {
+              "properties": {
+                "goose": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "goose"
+              ]
+            },
+            {
+              "properties": {
+                "warp": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "warp"
+              ]
+            },
+            {
+              "properties": {
+                "openclaw": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "openclaw"
+              ]
+            },
+            {
+              "properties": {
+                "kilo": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kilo"
+              ]
+            },
+            {
+              "properties": {
+                "qoder": {
+                  "required": [
+                    "handler"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "qoder"
+              ]
             }
-          },
-          "required": [
-            "command"
-          ],
-          "type": "object"
+          ]
         }
       ],
+      "description": "One `[[hooks]]` entry: a single handler bound to a moment and a tier.\n\n`[[hooks]]` is an array of tables because a pre/post pair sharing one\npayload tree is the common case. Unknown top-level keys are **not** denied\nhere (unlike every other grim manifest type): the format reserves\n`<vendor>.<field>` override tables and the [`RESERVED_POLICY_KEY`], both of\nwhich must round-trip through a grim that does not understand them. What\ncloses the hole `deny_unknown_fields` would have closed is validation:\nevery client name in `ClientTarget::ALL` is a reserved key, and using one\nfor anything but a vendor override fails `grim build`.\n\nA client's override table may set `event` to that client's own event name\n(a letter, then letters, digits or `_`), which replaces the canonical event\nfor that client only.\n\nIn a client's override table, keys other than `event` and `handler` pass\nthrough to that client's registration element. Keys grim needs to run its\nlauncher are refused at `grim build`.",
       "properties": {
         "event": {
           "anyOf": [
@@ -183,7 +438,7 @@
       "type": "object"
     },
     "schema": {
-      "description": "Manifest + envelope contract version; [`HOOK_SCHEMA_VERSION`] today.",
+      "description": "Manifest contract version: 1, or 2 when an entry uses a native\n`[hooks.<client>] handler`. Version 2 changes nothing else.",
       "format": "uint32",
       "minimum": 0,
       "type": "integer"

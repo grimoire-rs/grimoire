@@ -34,7 +34,8 @@ use crate::config::scope::ConfigScope;
 use crate::lock::effective_set::NodeKey;
 use crate::oci::ArtifactKind;
 use crate::oci::hook::{
-    CanonicalEvent, HookEntry, HookRegistration, HookSurface, HookTier, matcher_char_allowed, projection_for,
+    CanonicalEvent, HookCommand, HookEntry, HookRegistration, HookSurface, HookTier, NATIVE_HANDLER_TYPES,
+    matcher_char_allowed, projection_for,
 };
 use crate::skill::agent_frontmatter::ParsedAgent;
 use crate::skill::rule_frontmatter::ParsedRule;
@@ -210,13 +211,33 @@ pub enum HookDecline {
     /// element would sit beside the base element, and two client-merged input
     /// rewrites have no defined order.
     PartitionedMutator,
+    /// The hook's native handler has a type this client does not run, or runs
+    /// only at another event. Carries both names, so the text reads
+    /// "<client> has no <type> hook handler" without allocating; the variant
+    /// stays `Copy`.
+    HandlerTypeUnsupported {
+        /// The client's name.
+        client: &'static str,
+        /// The declared handler type (one of [`NATIVE_HANDLER_TYPES`]).
+        handler: &'static str,
+    },
+    /// The hook declares only a native handler, for other clients, and none for
+    /// this one.
+    NativeHandlerOnly,
 }
 
 impl HookDecline {
     /// The user-facing reason phrase, in library error style (lowercase, no
     /// trailing punctuation) so it composes into a warning or a `grim status`
     /// cell.
-    pub fn reason(self) -> &'static str {
+    pub fn reason(self) -> std::borrow::Cow<'static, str> {
+        if let Self::HandlerTypeUnsupported { client, handler } = self {
+            return format!("{client} has no {handler} hook handler").into();
+        }
+        self.static_reason().into()
+    }
+
+    fn static_reason(self) -> &'static str {
         match self {
             Self::NoSurface => "the client has no hook surface",
             Self::SurfaceUnimplemented => "this client's hook surface shape is not implemented yet",
@@ -226,18 +247,20 @@ impl HookDecline {
             Self::MatcherNotLossless => "the matcher has no lossless form in this client's matcher dialect",
             Self::MatcherEmpty => "an empty matcher is rejected by at least one client and match-all on another",
             Self::LauncherPathUnquotable => "the launcher path cannot be quoted for this client's shell",
+            Self::EventNotDeclared => "the hook names a native event for other clients only",
+            Self::HandlerTypeUnsupported { .. } => "the client has no hook handler of the declared type",
+            Self::NativeHandlerOnly => "the hook declares a native handler for other clients only",
             Self::PartitionedMutator => {
                 "a 'mutator' with registration fields would run beside the base element, and two client-merged input \
                  rewrites have no defined order"
             }
-            Self::EventNotDeclared => "the hook names a native event for other clients only",
         }
     }
 }
 
 impl std::fmt::Display for HookDecline {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.reason())
+        f.write_str(&self.reason())
     }
 }
 
@@ -872,6 +895,84 @@ pub trait Vendor {
         host_os: HostOs,
         scope: ConfigScope,
     ) -> Result<HookRegistration, HookDecline> {
+        let (event_name, matcher, fields, timeout) = self.registration_parts(entry, event)?;
+        let rendered = hook_command::render(
+            self.hook_command_form(scope, host_os),
+            launcher,
+            self.name(),
+            &event_name,
+            root.as_str(),
+            host_os,
+        )
+        .map_err(|_| HookDecline::LauncherPathUnquotable)?;
+        Ok(HookRegistration {
+            event: event_name,
+            matcher,
+            command: rendered.command,
+            shell: rendered.shell,
+            timeout,
+            fields,
+        })
+    }
+
+    /// The registration for `entry`'s native `handler` on this client: the
+    /// handler table beside the launcher element, in the same event and matcher
+    /// group. Refused like a command (surface, event, tier, matcher), then by
+    /// the handler's type.
+    ///
+    /// # Errors
+    ///
+    /// [`HookDecline::NativeHandlerOnly`] when the entry has no `handler` table
+    /// for this client, [`HookDecline::HandlerTypeUnsupported`] when the client
+    /// does not run its type here, else as [`Self::hook_registration`].
+    fn native_hook_registration(
+        &self,
+        entry: &HookEntry,
+        event: DispatchEvent,
+    ) -> Result<HookRegistration, HookDecline> {
+        let Some(table) = entry.native_handler(self.name()) else {
+            return Err(HookDecline::NativeHandlerOnly);
+        };
+        let (event_name, matcher, fields, timeout) = self.registration_parts(entry, event)?;
+        let handler = table
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|t| NATIVE_HANDLER_TYPES.iter().find(|known| **known == t))
+            .copied()
+            .unwrap_or("native");
+        let unsupported = HookDecline::HandlerTypeUnsupported {
+            client: self.name(),
+            handler,
+        };
+        if !self.native_handler_types().contains(&handler) || !self.native_handler_at(handler, &event_name) {
+            return Err(unsupported);
+        }
+        Ok(HookRegistration {
+            event: event_name,
+            matcher,
+            command: HookCommand::Native(table.clone()),
+            shell: None,
+            timeout,
+            fields,
+        })
+    }
+
+    /// The surface, event, tier, timeout and matcher checks a command and a
+    /// native handler share, as `(event name, matcher, passthrough fields, timeout)`.
+    #[expect(clippy::type_complexity, reason = "one private tuple read by two assembly sites")]
+    fn registration_parts(
+        &self,
+        entry: &HookEntry,
+        event: DispatchEvent,
+    ) -> Result<
+        (
+            String,
+            Option<String>,
+            std::collections::BTreeMap<String, serde_json::Value>,
+            Option<u64>,
+        ),
+        HookDecline,
+    > {
         // The fail-safe gate first. `CodegenModule` resolves to a decline **plus
         // one warning at the caller** and never to a panic (I3) — a `match` arm
         // reaching for `unimplemented!()` here would re-create, inside new code,
@@ -928,23 +1029,12 @@ pub trait Vendor {
             MatcherForm::Empty => return Err(HookDecline::MatcherEmpty),
             MatcherForm::NotTranslatable => return Err(HookDecline::MatcherNotLossless),
         };
-        let rendered = hook_command::render(
-            self.hook_command_form(scope, host_os),
-            launcher,
-            self.name(),
-            event_name,
-            root.as_str(),
-            host_os,
-        )
-        .map_err(|_| HookDecline::LauncherPathUnquotable)?;
-        Ok(HookRegistration {
-            event: event_name.to_string(),
+        Ok((
+            event_name.to_string(),
             matcher,
-            command: rendered.command,
-            shell: rendered.shell,
-            timeout: timeout_override.or(entry.timeout),
             fields,
-        })
+            timeout_override.or(entry.timeout),
+        ))
     }
 
     /// Where this client's hook registrations live for `scope`, or `None` when
@@ -994,6 +1084,18 @@ pub trait Vendor {
                 .find(|e| self.hook_event_name(*e) == Some(name))
         });
         Some(canonical.map_or_else(|| DispatchEvent::Native(name.to_owned()), DispatchEvent::Canonical))
+    }
+
+    /// The native handler types (`http`, `prompt`, ...) this client runs in a
+    /// hook element beside a command.
+    fn native_handler_types(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Whether a handler of `handler` type runs at `event_name`, given that the
+    /// client lists the type. Copilot runs `prompt` at session start only.
+    fn native_handler_at(&self, _handler: &str, _event_name: &str) -> bool {
+        true
     }
 
     /// The complete document grim writes into a
@@ -1402,6 +1504,11 @@ mod tests {
             HookDecline::MatcherEmpty,
             HookDecline::LauncherPathUnquotable,
             HookDecline::EventNotDeclared,
+            HookDecline::HandlerTypeUnsupported {
+                client: "claude",
+                handler: "prompt",
+            },
+            HookDecline::NativeHandlerOnly,
         ];
         let texts: std::collections::BTreeSet<String> = all.iter().map(ToString::to_string).collect();
         assert_eq!(texts.len(), all.len(), "{texts:?}");
@@ -1438,6 +1545,14 @@ mod tests {
                     .all(|name| crate::oci::hook::native_event_name_valid(name)),
                 "{client}"
             );
+            let handler_types: &[&str] = match vendor.name() {
+                "claude" => &["http", "mcp_tool", "prompt", "agent"],
+                "codex" => &["mcp_tool"],
+                "copilot" => &["http", "prompt"],
+                "qoder" => &["http", "prompt", "agent"],
+                _ => &[],
+            };
+            assert_eq!(vendor.native_handler_types(), handler_types, "{client}");
             if vendor.name() == "codex" {
                 continue;
             }
@@ -2686,7 +2801,7 @@ mod tests {
             event: Some(CanonicalEvent::PreToolUse),
             tier: HookTier::Observer,
             matcher: Some(matcher.to_owned()),
-            handler: crate::oci::hook::HookHandler::Command("./guard.sh".to_owned()),
+            handler: Some(crate::oci::hook::HookHandler::Command("./guard.sh".to_owned())),
             timeout: Some(5),
             payload: None,
             policy: None,
@@ -2797,7 +2912,7 @@ mod tests {
             event: Some(CanonicalEvent::PreToolUse),
             tier: HookTier::Observer,
             matcher: matcher.map(str::to_owned),
-            handler: crate::oci::hook::HookHandler::Command("./guard.sh".to_owned()),
+            handler: Some(crate::oci::hook::HookHandler::Command("./guard.sh".to_owned())),
             timeout: Some(5),
             payload: None,
             policy: None,
@@ -2962,7 +3077,7 @@ mod tests {
         let plain = observer_entry(Some("Bash"));
         let mut hostile = observer_entry(Some("Bash"));
         hostile.id = "$(touch /tmp/pwned)".to_owned();
-        hostile.handler = crate::oci::hook::HookHandler::Command("'; rm -rf / #".to_owned());
+        hostile.handler = Some(crate::oci::hook::HookHandler::Command("'; rm -rf / #".to_owned()));
         for (client, scope) in ["claude", "codex", "copilot"]
             .into_iter()
             .flat_map(|c| [(c, ConfigScope::Project), (c, ConfigScope::Global)])
@@ -3071,7 +3186,7 @@ mod tests {
             event: Some(CanonicalEvent::PreToolUse),
             tier: HookTier::Observer,
             matcher: Some("Bash".to_owned()),
-            handler: crate::oci::hook::HookHandler::Command("./guard.sh".to_owned()),
+            handler: Some(crate::oci::hook::HookHandler::Command("./guard.sh".to_owned())),
             timeout: Some(5),
             payload: None,
             policy: None,
@@ -3200,5 +3315,50 @@ mod tests {
             Some(PathBuf::from("/home/u/.agents/skills"))
         );
         assert_eq!(global_skills_root(None), None);
+    }
+
+    fn native_entry(handler: &str) -> HookEntry {
+        let text = format!(
+            "schema = 2\nname = \"h\"\ndescription = \"d\"\n[[hooks]]\nid = \"p\"\ntier = \"observer\"\n\
+             event = \"Stop\"\n\n[hooks.claude]\nhandler = {handler}\n[hooks.codex]\nhandler = {handler}\n\
+             [hooks.copilot]\nhandler = {handler}\n"
+        );
+        crate::oci::hook::HookManifest::from_toml_str(&text)
+            .unwrap()
+            .hooks
+            .remove(0)
+    }
+
+    #[test]
+    fn a_handler_type_a_client_lacks_declines_by_name() {
+        let entry = native_entry("{ type = \"prompt\", prompt = \"x\" }");
+        let event = || DispatchEvent::Canonical(CanonicalEvent::Stop);
+        let decline = crate::install::vendor_codex::CodexVendor
+            .native_hook_registration(&entry, event())
+            .unwrap_err();
+        assert_eq!(decline.to_string(), "codex has no prompt hook handler");
+        assert!(
+            crate::install::vendor_claude::ClaudeVendor
+                .native_hook_registration(&entry, event())
+                .is_ok()
+        );
+        // Copilot takes a prompt only at SessionStart.
+        let copilot = crate::install::vendor_copilot::CopilotVendor;
+        assert!(copilot.native_hook_registration(&entry, event()).is_err());
+        let mcp = native_entry("{ type = \"mcp_tool\", server = \"s\", tool = \"t\" }");
+        assert!(
+            crate::install::vendor_codex::CodexVendor
+                .native_hook_registration(&mcp, event())
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_client_without_a_handler_table_declines_native_only() {
+        let entry = native_entry("{ type = \"prompt\", prompt = \"x\" }");
+        let decline = crate::install::vendor_qoder::QoderVendor
+            .native_hook_registration(&entry, DispatchEvent::Canonical(CanonicalEvent::Stop))
+            .unwrap_err();
+        assert_eq!(decline, HookDecline::NativeHandlerOnly);
     }
 }

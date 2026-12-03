@@ -577,7 +577,7 @@ fn converge_on(
         {
             tracing::warn!("hooks not armed: {}", refusal.reason());
         }
-        return disarm_all(&surfaces, grim_home, confine, policy.invocation(), |_| {
+        return disarm_all(&surfaces, grim_home, confine, policy.invocation(), None, |_| {
             HookSync::NotArmed(refusal)
         });
     }
@@ -605,13 +605,13 @@ fn converge_on(
     // A held lock or an I/O failure lands here, before any launcher byte is written.
     let guard = match DispatchGuard::try_acquire(grim_home) {
         Ok(guard) => guard,
-        Err(e) => return dispatch_failure(e, &surfaces, grim_home, confine, policy.invocation()),
+        Err(e) => return dispatch_failure(e, &surfaces, grim_home, confine, policy.invocation(), None),
     };
     let token = match super::hook_dispatch::root_token(grim_home, root) {
         Ok(token) => token,
         Err(e) => {
             tracing::warn!(error = %e, "hook root token could not be derived; nothing armed");
-            return disarm_all(&surfaces, grim_home, confine, policy.invocation(), reaped);
+            return disarm_all(&surfaces, grim_home, confine, policy.invocation(), Some(&guard), reaped);
         }
     };
     let armed_paths = ArmedPaths {
@@ -659,6 +659,7 @@ fn converge_on(
                 grim_home,
                 confine,
                 policy.invocation(),
+                Some(&guard),
                 |_| HookSync::NotArmed(ArmRefusal::PlatformUnsupported),
             ));
             continue;
@@ -675,6 +676,7 @@ fn converge_on(
                 grim_home,
                 confine,
                 policy.invocation(),
+                Some(&guard),
                 |_| HookSync::NotArmed(ArmRefusal::LauncherPathUnquotable),
             ));
             continue;
@@ -685,9 +687,9 @@ fn converge_on(
         let user_owned = surface
             .as_deref()
             .is_some_and(|surface| own_file_owner(client.vendor(), grim_home, surface) == SurfaceOwner::User);
-        let desired = desired_entries(client.vendor(), state, roots, root, &trust, policy.invocation());
+        let (desired, desired_natives) = desired_all(client.vendor(), state, roots, root, &trust, policy.invocation());
         if user_owned {
-            let outcome = if desired.is_empty() {
+            let outcome = if desired.is_empty() && desired_natives.is_empty() {
                 HookSync::NoHooks
             } else {
                 HookSync::NotArmed(ArmRefusal::SurfaceUserOwned)
@@ -696,6 +698,7 @@ fn converge_on(
             outcomes.push((client, outcome));
         } else {
             let mut armed = register_desired(client, surface, &desired, &armed_paths);
+            armed.natives = register_natives(client.vendor(), &desired_natives);
             if let Some(closure) = only {
                 retired.push((client, armed.narrow(closure, &standing)));
             }
@@ -710,7 +713,7 @@ fn converge_on(
     if !union.is_empty() {
         if let Err(refusal) = super::launcher::ensure(grim_home, &guard) {
             tracing::warn!("hooks not armed: {}", refusal.reason());
-            return disarm_all(&surfaces, grim_home, confine, policy.invocation(), |_| {
+            return disarm_all(&surfaces, grim_home, confine, policy.invocation(), Some(&guard), |_| {
                 HookSync::NotArmed(refusal)
             });
         }
@@ -728,7 +731,7 @@ fn converge_on(
     // in which a client can invoke a launcher that finds nothing to do.
     let write = match converge_scope_roots(grim_home, &guard, &token, root, &per_client) {
         Ok(write) => write,
-        Err(e) => return dispatch_failure(e, &surfaces, grim_home, confine, policy.invocation()),
+        Err(e) => return dispatch_failure(e, &surfaces, grim_home, confine, policy.invocation(), Some(&guard)),
     };
 
     // Steps 5 and 6 — converge each client's own surface, then the git-exclude
@@ -746,19 +749,21 @@ fn converge_on(
                     .and_then(|s| crate::store::read_regular_to_string(s).ok())
             })
             .flatten();
+        let with_natives: Vec<_> = armed.registrations.iter().chain(&armed.natives).cloned().collect();
         let outcome = match sync_for_state(
             client.vendor(),
             workspace,
             scope,
             grim_home,
             armed.surface.as_deref(),
-            &armed.registrations,
+            &with_natives,
             &armed.every,
             write,
             settings_use_file,
+            &guard,
         ) {
             Ok(outcome) => outcome,
-            Err(e) if !armed.rows.is_empty() => {
+            Err(e) if !armed.rows.is_empty() || !armed.natives.is_empty() => {
                 // The client's own config could not be edited (unparseable,
                 // unreadable), so nothing of grim's is in it. Named per hook,
                 // and its rows leave the table below, so every report derived
@@ -838,7 +843,7 @@ fn retrusted_gatekeepers(armed: &ArmedClient, before: &str) -> Vec<String> {
             crate::oci::hook::HookCommand::Shell(command) => {
                 serde_json::to_string(command).is_ok_and(|encoded| !before.contains(&encoded))
             }
-            crate::oci::hook::HookCommand::Argv(_) => false,
+            crate::oci::hook::HookCommand::Argv(_) | crate::oci::hook::HookCommand::Native(_) => false,
         })
         .map(|(row, _)| format!("{}/{}", row.artifact, row.id))
         .collect()
@@ -861,26 +866,27 @@ fn dispatch_failure(
     grim_home: &Path,
     confine: Option<&Path>,
     grim: &Invocation,
+    held: Option<&DispatchGuard>,
 ) -> Vec<(ClientTarget, HookSync)> {
     match error {
         // Cause 4. Reported rather than written over — the loser of a race
         // must not believe it armed. The table stays as the winner leaves
         // it; this client's own registrations are stripped, so a disarm
         // that lost the race does not leave them firing (W1).
-        DispatchError::Locked => disarm_all(surfaces, grim_home, confine, grim, |_| {
+        DispatchError::Locked => disarm_all(surfaces, grim_home, confine, grim, held, |_| {
             HookSync::NotArmed(ArmRefusal::DispatchLocked)
         }),
         // Issue #93. Nothing written: every other root keeps arming off the
         // previous table, and this root reports not-armed with the remedy.
         DispatchError::TableFull { size } => {
             tracing::debug!(size, "dispatch table write refused at the size cap");
-            disarm_all(surfaces, grim_home, confine, grim, |_| {
+            disarm_all(surfaces, grim_home, confine, grim, held, |_| {
                 HookSync::NotArmed(ArmRefusal::DispatchTableFull)
             })
         }
         e @ DispatchError::Io(_) => {
             tracing::warn!(error = %e, "dispatch table write failed; nothing armed");
-            disarm_all(surfaces, grim_home, confine, grim, reaped)
+            disarm_all(surfaces, grim_home, confine, grim, held, reaped)
         }
     }
 }
@@ -899,8 +905,17 @@ fn disarm_all(
     grim_home: &Path,
     confine: Option<&Path>,
     grim: &Invocation,
+    held: Option<&DispatchGuard>,
     on_success: impl Fn(SurfaceWrite) -> HookSync,
 ) -> Vec<(ClientTarget, HookSync)> {
+    // The native record changes only under the dispatch lock; a lost race strips the
+    // elements and leaves the record, which the winner's next converge settles.
+    let own = if held.is_none() {
+        DispatchGuard::try_acquire(grim_home).ok()
+    } else {
+        None
+    };
+    let guard = held.or(own.as_ref());
     surfaces
         .iter()
         .map(|(client, surface)| {
@@ -909,7 +924,13 @@ fn disarm_all(
                 None => Ok(SurfaceWrite::Unchanged),
                 Some(surface) => match vendor.hook_surface() {
                     Some(HookSurface::OwnFile) => converge_own_file(vendor, grim_home, surface, &[]),
-                    Some(HookSurface::SpliceConfig) => converge_splice(vendor, surface, &[], confine),
+                    Some(HookSurface::SpliceConfig) => {
+                        converge_splice(vendor, surface, &[], confine).and_then(|write| {
+                            let natives =
+                                super::native_elements::converge(vendor, grim_home, surface, &[], confine, guard)?;
+                            Ok(if natives { SurfaceWrite::Changed } else { write })
+                        })
+                    }
                     Some(HookSurface::CodegenModule) | None => Ok(SurfaceWrite::Unchanged),
                 },
             };
@@ -1098,6 +1119,8 @@ struct ArmedClient {
     carried: Vec<DispatchEntry>,
     /// Parallel to `carried`, as `row_roots` is to `rows`.
     carried_roots: Vec<RootToken>,
+    /// Native handler registrations: no dispatch row, written beside the launcher elements.
+    natives: Vec<crate::oci::hook::HookRegistration>,
 }
 
 impl ArmedClient {
@@ -1252,10 +1275,34 @@ fn register_desired(
         every: registrations.clone(),
         carried: Vec::new(),
         carried_roots: Vec::new(),
+        natives: Vec::new(),
         registrations,
         rows,
         row_roots,
     }
+}
+
+/// The accepted native registrations of `desired`; a decline warns and the
+/// entry gets no element.
+fn register_natives(vendor: &dyn Vendor, desired: &[DesiredNative]) -> Vec<crate::oci::hook::HookRegistration> {
+    desired
+        .iter()
+        .filter_map(
+            |hook| match vendor.native_hook_registration(&hook.manifest, hook.event.clone()) {
+                Ok(registration) => Some(registration),
+                Err(decline) => {
+                    tracing::warn!(
+                        "hook '{}/{}' not registered for {}: {}",
+                        hook.artifact,
+                        hook.id,
+                        vendor.name(),
+                        decline.reason()
+                    );
+                    None
+                }
+            },
+        )
+        .collect()
 }
 
 /// Converge one client's own hook surface on `registrations`.
@@ -1304,12 +1351,21 @@ fn sync_for_state(
     every: &[crate::oci::hook::HookRegistration],
     table_write: DispatchWrite,
     settings_use_file: bool,
+    guard: &DispatchGuard,
 ) -> io::Result<HookSync> {
     // `None` ⇒ this client has no hook surface at this scope, so there is
     // nothing to write and nothing to own (codex and copilot at project scope).
     let Some(surface) = surface else {
         return Ok(HookSync::NoHooks);
     };
+
+    // Native handlers ride in `registrations` and never merge into a launcher
+    // element: each is its own element beside it.
+    let is_native =
+        |r: &crate::oci::hook::HookRegistration| matches!(r.command, crate::oci::hook::HookCommand::Native(_));
+    let natives: Vec<_> = registrations.iter().filter(|r| is_native(r)).cloned().collect();
+    let registrations: Vec<_> = registrations.iter().filter(|r| !is_native(r)).cloned().collect();
+    let registrations = registrations.as_slice();
 
     // Merged over everything accepted: an element this run shares with a hook
     // outside its closure has to cover that hook's timeout too.
@@ -1326,11 +1382,16 @@ fn sync_for_state(
                 .filter(|m| writes(m) || element_on(vendor, text.as_deref(), m))
                 .cloned()
                 .collect();
+            let mut kept = kept;
+            kept.extend(natives.iter().cloned());
             converge_own_file(vendor, grim_home, surface, &kept)?
         }
         Some(HookSurface::SpliceConfig) => {
             let (written, held): (Vec<_>, Vec<_>) = every.iter().cloned().partition(writes);
-            converge_splice_holding(vendor, surface, &written, &held, link_confinement(workspace, scope))?
+            let confine = link_confinement(workspace, scope);
+            let commands = converge_splice_holding(vendor, surface, &written, &held, confine)?;
+            let native = super::native_elements::converge(vendor, grim_home, surface, &natives, confine, Some(guard))?;
+            if native { SurfaceWrite::Changed } else { commands }
         }
         // `CodegenModule` ships no template in v1 and `None` has no surface at
         // all. A decline plus a warning, never a panic (I3).
@@ -1347,8 +1408,9 @@ fn sync_for_state(
     let project_splice = scope == ConfigScope::Project && vendor.hook_surface() == Some(HookSurface::SpliceConfig);
     // Settings share this file and its rule, so losing the last hook drops the
     // rule only when no settings piece is left in the file either.
-    if project_splice && (!every.is_empty() || !settings_use_file) {
-        let outcome = if every.is_empty() {
+    let nothing_wanted = every.is_empty() && natives.is_empty();
+    if project_splice && (!nothing_wanted || !settings_use_file) {
+        let outcome = if nothing_wanted {
             drop_settings_local_exclude(workspace)
         } else {
             ensure_settings_local_excluded(workspace)
@@ -1374,14 +1436,14 @@ fn sync_for_state(
         }
     }
 
-    Ok(match (every.is_empty(), surface_write, table_write) {
+    Ok(match (nothing_wanted, surface_write, table_write) {
         // Nothing wanted and nothing was owned: a genuine no-op.
         (true, SurfaceWrite::Unchanged, _) => HookSync::NoHooks,
         // Nothing wanted and something went away.
         (true, SurfaceWrite::Changed, _) => HookSync::Disarmed,
         // Something wanted, and neither the registration nor the table moved.
         (false, SurfaceWrite::Unchanged, DispatchWrite::Unchanged) => HookSync::Unchanged,
-        (false, _, _) => HookSync::Armed(every.len()),
+        (false, _, _) => HookSync::Armed(every.len() + natives.len()),
     })
 }
 
@@ -1497,7 +1559,7 @@ fn same_element(a: &crate::oci::hook::HookRegistration, b: &crate::oci::hook::Ho
 
 /// `Ok(())` for a `NotFound` removal — the target is already gone, which is
 /// what the removal wanted.
-fn tolerate_not_found(e: io::Error) -> io::Result<()> {
+pub(super) fn tolerate_not_found(e: io::Error) -> io::Result<()> {
     if e.kind() == io::ErrorKind::NotFound {
         Ok(())
     } else {
@@ -1846,7 +1908,8 @@ fn owns_anything(vendor: &dyn Vendor, grim_home: &Path, surface: Option<&Path>, 
         // hook-free command off the no-op fast path.
         Some(HookSurface::OwnFile) => own_file_owner(vendor, grim_home, surface) == SurfaceOwner::Grim,
         Some(HookSurface::SpliceConfig) => {
-            crate::store::read_regular_to_string(surface).is_ok_and(|text| text_may_hold_registration(&text))
+            super::native_elements::recorded(grim_home, surface)
+                || crate::store::read_regular_to_string(surface).is_ok_and(|text| text_may_hold_registration(&text))
         }
         // `CodegenModule` ships no template in v1 and `None` has no surface at
         // all; neither can hold a grim-owned registration.
@@ -2167,6 +2230,10 @@ fn element_on(vendor: &dyn Vendor, text: Option<&str>, registration: &crate::oci
 /// the retired shim, or is the dispatcher call. A client that strips the marker
 /// leaves the other two, so ownership never rests on the marker alone.
 fn owned_element(element: &serde_json::Value) -> bool {
+    // A native handler is owned by `native_elements`, never by the launcher pass.
+    if super::native_elements::is_native_shape(element) {
+        return false;
+    }
     let marked = element.get(HOOK_MARKER_KEY).and_then(serde_json::Value::as_str) == Some(HOOK_MARKER_VALUE);
     marked
         || element
@@ -2525,7 +2592,31 @@ fn desired_entries(
     trust: &dyn Fn(&str, &LockedSource) -> bool,
     grim: &Invocation,
 ) -> Vec<DesiredHook> {
+    desired_all(vendor, state, roots, root, trust, grim).0
+}
+
+/// A hook entry whose `[hooks.<client>] handler` table registers a native
+/// handler for this client. It has no dispatch row and never runs through the
+/// launcher.
+#[derive(Debug, Clone)]
+struct DesiredNative {
+    artifact: String,
+    id: String,
+    manifest: HookEntry,
+    event: grimoire_hook_core::table::DispatchEvent,
+}
+
+/// [`desired_entries`] plus the native handlers of the same manifests.
+fn desired_all(
+    vendor: &dyn Vendor,
+    state: &InstallState,
+    roots: &AnchorRoots,
+    root: RootScope<'_>,
+    trust: &dyn Fn(&str, &LockedSource) -> bool,
+    grim: &Invocation,
+) -> (Vec<DesiredHook>, Vec<DesiredNative>) {
     let mut entries = Vec::new();
+    let mut natives = Vec::new();
     for record in state.iter_records() {
         if record.kind != ArtifactKind::Hook || !trust(&record.name, &record.source) {
             continue;
@@ -2630,6 +2721,26 @@ fn desired_entries(
                 if let Some(warning) = hook.unknown_native_event(vendor.name()) {
                     tracing::warn!("hook '{}/{}': {warning}", record.name, hook.id);
                 }
+                if hook.native_handler(vendor.name()).is_some() {
+                    natives.push(DesiredNative {
+                        artifact: record.name.clone(),
+                        id: hook.id.clone(),
+                        manifest: manifest_entry.clone(),
+                        event: event.clone(),
+                    });
+                }
+                let Some(handler) = hook.handler else {
+                    if hook.native_handler(vendor.name()).is_none() {
+                        tracing::warn!(
+                            "hook '{}/{}' not registered for {}: {}",
+                            record.name,
+                            hook.id,
+                            vendor.name(),
+                            super::vendor::HookDecline::NativeHandlerOnly.reason()
+                        );
+                    }
+                    continue;
+                };
                 entries.push(DesiredHook {
                     manifest: manifest_entry,
                     event: event.clone(),
@@ -2650,7 +2761,7 @@ fn desired_entries(
                         event,
                         tier: hook.tier,
                         matcher: hook.matcher,
-                        handler: hook.handler,
+                        handler,
                         timeout,
                         payload: hook.payload.unwrap_or_default(),
                         payload_dir: payload_dir.clone(),
@@ -2672,7 +2783,8 @@ fn desired_entries(
             b.entry.event.as_str(),
         ))
     });
-    entries
+    natives.sort_by(|a, b| (&a.artifact, &a.id, a.event.as_str()).cmp(&(&b.artifact, &b.id, b.event.as_str())));
+    (entries, natives)
 }
 
 /// The manifest at `payload_dir`, read only once the payload still hashes to
@@ -3958,6 +4070,7 @@ mod tests {
                 &both,
                 DispatchWrite::Unchanged,
                 false,
+                &DispatchGuard::try_acquire(home.path()).unwrap(),
             )
             .unwrap();
             let text = std::fs::read_to_string(&surface).unwrap();
@@ -4036,6 +4149,7 @@ mod tests {
             every: Vec::new(),
             carried: Vec::new(),
             carried_roots: Vec::new(),
+            natives: Vec::new(),
         };
         let old = r#"{"hooks":{"Stop":[{"hooks":[{"command":"/old/grim-hook.sh"}]}]}}"#;
         assert_eq!(retrusted_gatekeepers(&armed, old), vec!["g/gate".to_string()]);
@@ -6190,6 +6304,7 @@ mod tests {
             every: vec![codex_entry("Write", None)],
             carried: Vec::new(),
             carried_roots: Vec::new(),
+            natives: Vec::new(),
         };
 
         armed.narrow(&BTreeSet::new(), &standing);
@@ -6702,6 +6817,7 @@ mod tests {
                         crate::oci::hook::HookCommand::Argv(argv) => {
                             serde_json::json!({"command": argv[0], "args": argv[1..]})
                         }
+                        crate::oci::hook::HookCommand::Native(_) => unreachable!("render yields a launcher command"),
                     };
                     let text = serde_json::json!({"hooks": {"Stop": [{"hooks": [element]}]}}).to_string();
                     assert!(text_may_hold_registration(&text), "{form:?} {host_os:?} {path}: {text}");
@@ -6913,6 +7029,7 @@ mod tests {
                 every,
                 DispatchWrite::Unchanged,
                 false,
+                &DispatchGuard::try_acquire(self.home.path()).unwrap(),
             )
             .unwrap()
         }
@@ -7430,5 +7547,177 @@ mod tests {
         covered.dedup();
         assert!(covered.contains(&"claude"), "{covered:?}");
         eprintln!("native reap covers {covered:?}");
+    }
+
+    /// One `shell-guard` artifact at `schema = 2`: an observer on `Stop` with a
+    /// launcher command when `command`, and a Claude `prompt` handler.
+    fn handler_manifest(command: bool) -> String {
+        let command = if command { "command = \"sh guard.sh\"\n" } else { "" };
+        format!(
+            "schema = 2\nname = \"shell-guard\"\ndescription = \"d\"\n\n[[hooks]]\nid = \"ask\"\nevent = \"Stop\"\n\
+             tier = \"observer\"\n{command}\n[hooks.claude]\nhandler = {{ type = \"prompt\", prompt = \"check it\" }}\n"
+        )
+    }
+
+    fn stop_elements(settings: &serde_json::Value) -> Vec<serde_json::Value> {
+        settings["hooks"]["Stop"]
+            .as_array()
+            .map(|groups| {
+                groups
+                    .iter()
+                    .flat_map(|g| g["hooks"].as_array().cloned().unwrap_or_default())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn prompts(settings: &serde_json::Value) -> Vec<serde_json::Value> {
+        stop_elements(settings)
+            .into_iter()
+            .filter(|e| e["type"] == "prompt")
+            .collect()
+    }
+
+    fn rewrite_settings(ws: &Path, edit: impl FnOnce(&mut serde_json::Value)) {
+        let path = ws.join(CLAUDE_LOCAL_SETTINGS);
+        let mut settings: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        edit(&mut settings);
+        std::fs::write(&path, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
+    }
+
+    fn converge_nothing(ws: &Path, home: &Path) {
+        let state = InstallState::empty(&ws.join("state.json"));
+        converge_clients(&state, ws, ConfigScope::Project, &roots_for(home, ws), &arming_policy());
+    }
+
+    #[test]
+    fn a_prompt_handler_is_an_element_beside_the_launcher_element() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let (settings, roots) = converge_claude(ws.path(), home.path(), &handler_manifest(true));
+
+        let elements = stop_elements(&settings);
+        assert_eq!(elements.len(), 2, "{elements:?}");
+        let prompt = &prompts(&settings)[0];
+        assert_eq!(prompt["prompt"], "check it");
+        assert_eq!(prompt[HOOK_MARKER_KEY], HOOK_MARKER_VALUE);
+        assert!(elements.iter().any(|e| hook_command::dispatcher_call(e).is_some()));
+        // One group: the handler never opens a second matcher group.
+        assert_eq!(settings["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        // The table carries the command's row alone.
+        let rows: usize = roots.values().map(|r| r["hooks"].as_array().unwrap().len()).sum();
+        assert_eq!(rows, 1);
+    }
+
+    #[test]
+    fn a_native_only_entry_registers_without_a_dispatch_row() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let (settings, roots) = converge_claude(ws.path(), home.path(), &handler_manifest(false));
+
+        assert_eq!(prompts(&settings).len(), 1);
+        assert!(
+            stop_elements(&settings)
+                .iter()
+                .all(|e| hook_command::dispatcher_call(e).is_none())
+        );
+        assert!(
+            roots.values().all(|r| r["hooks"].as_array().unwrap().is_empty()),
+            "{roots:?}"
+        );
+    }
+
+    #[test]
+    fn a_rewrite_without_the_marker_is_recognised_by_its_recorded_hash() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let strip_marker = |settings: &mut serde_json::Value| {
+            for group in settings["hooks"]["Stop"].as_array_mut().unwrap() {
+                for element in group["hooks"].as_array_mut().unwrap() {
+                    element.as_object_mut().unwrap().remove(HOOK_MARKER_KEY);
+                }
+            }
+        };
+        converge_claude(ws.path(), home.path(), &handler_manifest(false));
+        rewrite_settings(ws.path(), strip_marker);
+
+        let (settings, _) = converge_claude(ws.path(), home.path(), &handler_manifest(false));
+        assert_eq!(prompts(&settings).len(), 1, "{settings}");
+
+        // Only the recorded hash names the unmarked element as grim's once the hook is gone.
+        rewrite_settings(ws.path(), strip_marker);
+        let without =
+            handler_manifest(false).replace("handler = { type = \"prompt\", prompt = \"check it\" }", "timeout = 10");
+        let (settings, _) = converge_claude(ws.path(), home.path(), &without);
+        assert!(prompts(&settings).is_empty(), "{settings}");
+    }
+
+    #[test]
+    fn uninstall_removes_the_element_and_keeps_a_hand_written_one() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        converge_claude(ws.path(), home.path(), &handler_manifest(false));
+        rewrite_settings(ws.path(), |settings| {
+            for group in settings["hooks"]["Stop"].as_array_mut().unwrap() {
+                for element in group["hooks"].as_array_mut().unwrap() {
+                    element.as_object_mut().unwrap().remove(HOOK_MARKER_KEY);
+                }
+                group["hooks"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(serde_json::json!({"type": "prompt", "prompt": "mine"}));
+            }
+        });
+
+        converge_nothing(ws.path(), home.path());
+        let settings: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(ws.path().join(CLAUDE_LOCAL_SETTINGS)).unwrap()).unwrap();
+        let left = prompts(&settings);
+        assert_eq!(left.len(), 1, "{settings}");
+        assert_eq!(left[0]["prompt"], "mine");
+        assert!(!crate::install::native_elements::recorded(
+            home.path(),
+            &ws.path().join(CLAUDE_LOCAL_SETTINGS)
+        ));
+    }
+
+    #[test]
+    fn a_disarm_that_lost_the_dispatch_lock_leaves_the_native_record_alone() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        converge_claude(ws.path(), home.path(), &handler_manifest(false));
+        let surface = ws.path().join(CLAUDE_LOCAL_SETTINGS);
+        let _held = crate::lock::advisory_lock::AdvisoryFileLock::try_acquire(
+            &crate::install::hook_dispatch::dispatch_path(home.path()),
+        )
+        .unwrap();
+
+        let empty = InstallState::empty(&ws.path().join("state.json"));
+        converge_clients(
+            &empty,
+            ws.path(),
+            ConfigScope::Project,
+            &roots_for(home.path(), ws.path()),
+            &gated_policy(),
+        );
+
+        let text = std::fs::read_to_string(&surface).unwrap();
+        assert!(!text.contains("check it"), "the element is still stripped: {text}");
+        assert!(
+            crate::install::native_elements::recorded(home.path(), &surface),
+            "the record changes only under the dispatch lock"
+        );
+    }
+
+    #[test]
+    fn dropping_the_handler_from_the_manifest_reaps_its_element() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        converge_claude(ws.path(), home.path(), &handler_manifest(true));
+        let without =
+            handler_manifest(true).replace("handler = { type = \"prompt\", prompt = \"check it\" }", "timeout = 10");
+        let (settings, _) = converge_claude(ws.path(), home.path(), &without);
+        assert!(prompts(&settings).is_empty(), "{settings}");
+        assert_eq!(stop_elements(&settings).len(), 1);
     }
 }

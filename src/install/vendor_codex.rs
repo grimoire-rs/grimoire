@@ -234,6 +234,10 @@ const KNOWN_NATIVE_EVENTS: &[&str] = &[
 ];
 
 impl Vendor for CodexVendor {
+    fn native_handler_types(&self) -> &'static [&'static str] {
+        &["mcp_tool"]
+    }
+
     fn known_native_events(&self) -> &'static [&'static str] {
         KNOWN_NATIVE_EVENTS
     }
@@ -331,17 +335,21 @@ impl Vendor for CodexVendor {
     fn hook_file_document(&self, registrations: &[HookRegistration]) -> Option<serde_json::Value> {
         let mut events: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
         for registration in registrations {
-            let HookCommand::Shell(command) = &registration.command else {
+            let handler = if let Some(native) = registration.native_element("timeout") {
+                native
+            } else if let HookCommand::Shell(command) = &registration.command {
+                let mut handler = serde_json::Map::new();
+                handler.insert("type".to_string(), serde_json::Value::String("command".to_string()));
+                handler.insert("command".to_string(), serde_json::Value::String(command.clone()));
+                if let Some(timeout) = registration.timeout {
+                    handler.insert("timeout".to_string(), serde_json::Value::from(timeout));
+                }
+                handler.extend(registration.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+                handler
+            } else {
                 debug_assert!(false, "codex takes shell-form commands only");
                 continue;
             };
-            let mut handler = serde_json::Map::new();
-            handler.insert("type".to_string(), serde_json::Value::String("command".to_string()));
-            handler.insert("command".to_string(), serde_json::Value::String(command.clone()));
-            if let Some(timeout) = registration.timeout {
-                handler.insert("timeout".to_string(), serde_json::Value::from(timeout));
-            }
-            handler.extend(registration.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
             let mut group = serde_json::Map::new();
             if let Some(matcher) = &registration.matcher {
                 group.insert("matcher".to_string(), serde_json::Value::String(matcher.clone()));

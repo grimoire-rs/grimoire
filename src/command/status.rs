@@ -2497,6 +2497,46 @@ impl HookArmingInputs {
             .any(|(c, a, _)| c.as_str() == client && a.as_str() == artifact)
     }
 
+    /// Whether `client`'s surface holds the native element of `entry` and grim
+    /// owns it: the element report twin of [`Self::arms_entry`]. A native
+    /// element has no dispatch row, so the table never answers for it.
+    pub fn arms_native_entry(&self, grim_home: &Path, client: &str, entry: &crate::oci::hook::HookEntry) -> bool {
+        let Ok(target) = client.parse::<ClientTarget>() else {
+            return false;
+        };
+        let vendor = target.vendor();
+        let (Some(event), Some(surface)) = (
+            vendor.resolve_hook_event(entry),
+            vendor.hook_config_path(&self.workspace, self.scope),
+        ) else {
+            return false;
+        };
+        vendor.native_hook_registration(entry, event).is_ok_and(|registration| {
+            crate::install::native_elements::armed(vendor, grim_home, &surface, &registration)
+        })
+    }
+
+    /// Whether any entry of the materialized hook `name` holds its native
+    /// element for `client`: the artifact-granularity twin of
+    /// [`Self::arms_native_entry`], for a `grim status` row.
+    fn arms_native_artifact(&self, grim_home: &Path, client: &str, name: &str) -> bool {
+        use crate::oci::hook::{HOOK_MANIFEST_FILE, HookManifest};
+        if crate::oci::hook::binding_name_refusal(name).is_some() {
+            return false;
+        }
+        let root = crate::install::hook_registrar::root_scope_for(&self.workspace, self.scope);
+        let path = crate::install::hook_dispatch::payload_dir(grim_home, root, name).join(HOOK_MANIFEST_FILE);
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| HookManifest::from_toml_str(&text).ok())
+            .is_some_and(|manifest| {
+                manifest
+                    .hooks
+                    .iter()
+                    .any(|e| self.arms_native_entry(grim_home, client, e))
+            })
+    }
+
     /// Whether the dispatch table arms one specific `[[hooks]]` entry for
     /// `client` — the entry-granularity question `grim hook list` asks.
     pub fn arms_entry(&self, client: &str, artifact: &str, id: &str) -> bool {
@@ -2601,7 +2641,15 @@ pub fn merge_not_registered(
     let mut merged: Vec<HookArming> = arming
         .into_iter()
         // Rule 2's one exception: `ClientTrustPending` presupposes a registration.
-        .filter(|v| v.cause != HookArmingCause::ClientTrustPending || armed(&v.client))
+        // A live arming fact (a dispatch row, or a native element, which has no row)
+        // outranks every config-derived gate, and only the client's own approval remains.
+        // A disabled client runs nothing, so its verdict survives a live arming fact.
+        .filter(|v| {
+            matches!(
+                v.cause,
+                HookArmingCause::ClientHooksDisabled | HookArmingCause::FeatureFlagOff
+            ) || armed(&v.client) == (v.cause == HookArmingCause::ClientTrustPending)
+        })
         .collect();
     for client in installed {
         if merged.iter().any(|v| &v.client == client) || armed(client) {
@@ -2647,7 +2695,8 @@ fn hook_arming_for_row(
     };
     let installed: std::collections::BTreeSet<String> =
         recorded_clients(record).iter().map(|o| o.client.clone()).collect();
-    let present = |client: &str| inputs.arms_artifact(client, name);
+    let present =
+        |client: &str| inputs.arms_artifact(client, name) || inputs.arms_native_artifact(grim_home, client, name);
     merge_not_registered(
         promote_present_gate(arming, inputs, present),
         &installed,
@@ -6998,6 +7047,109 @@ mod tests {
         );
     }
 
+    const NATIVE_HOOK: &str = "schema = 2\nname = \"g\"\ndescription = \"d\"\n\n[[hooks]]\nid = \"ask\"\nevent = \"Stop\"\ntier = \"observer\"\n\n[hooks.claude]\nhandler = { type = \"prompt\", prompt = \"check it\" }\n";
+
+    /// Claude project inputs over a workspace whose settings hold the converged native element.
+    fn native_claude(
+        strip_marker: bool,
+        drop_record: bool,
+    ) -> (
+        tempfile::TempDir,
+        tempfile::TempDir,
+        HookArmingInputs,
+        crate::oci::hook::HookEntry,
+    ) {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let entry = crate::oci::hook::HookManifest::from_toml_str(NATIVE_HOOK)
+            .unwrap()
+            .hooks
+            .remove(0);
+        let vendor = ClientTarget::Claude.vendor();
+        let event = vendor.resolve_hook_event(&entry).unwrap();
+        let registration = vendor.native_hook_registration(&entry, event).unwrap();
+        let surface = vendor.hook_config_path(ws.path(), ConfigScope::Project).unwrap();
+        let guard = crate::install::hook_dispatch::DispatchGuard::try_acquire(home.path()).unwrap();
+        crate::install::native_elements::converge(vendor, home.path(), &surface, &[registration], None, Some(&guard))
+            .unwrap();
+        if strip_marker {
+            let text = std::fs::read_to_string(&surface).unwrap();
+            let mut doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+            doc["hooks"]["Stop"][0]["hooks"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove(crate::install::vendor::HOOK_MARKER_KEY);
+            std::fs::write(&surface, doc.to_string()).unwrap();
+        }
+        if drop_record {
+            std::fs::remove_file(crate::install::hook_dispatch::native_elements_record_path(
+                home.path(),
+                &surface,
+            ))
+            .unwrap();
+        }
+        let mut inputs = codex_inputs(Vec::new());
+        inputs.clients = vec![ClientTarget::Claude];
+        inputs.scope = ConfigScope::Project;
+        inputs.workspace = ws.path().to_path_buf();
+        (ws, home, inputs, entry)
+    }
+
+    #[test]
+    fn a_native_element_in_the_surface_and_the_record_is_armed() {
+        let (_ws, home, inputs, entry) = native_claude(false, false);
+        assert!(inputs.arms_native_entry(home.path(), "claude", &entry));
+        let (_ws, home, inputs, entry) = native_claude(true, false);
+        assert!(
+            inputs.arms_native_entry(home.path(), "claude", &entry),
+            "recorded hash owns it"
+        );
+    }
+
+    #[test]
+    fn an_unmarked_element_with_no_record_is_not_armed() {
+        let (_ws, home, inputs, entry) = native_claude(true, true);
+        assert!(!inputs.arms_native_entry(home.path(), "claude", &entry));
+        let (_ws, home, inputs, mut entry) = native_claude(false, false);
+        entry.vendor.clear();
+        assert!(!inputs.arms_native_entry(home.path(), "claude", &entry));
+    }
+
+    #[test]
+    fn a_native_element_is_gated_like_the_launcher_entry_until_it_is_armed() {
+        let grim = crate::config::scope::Invocation::WALKED;
+        let mut inputs = codex_inputs(Vec::new());
+        inputs.clients = vec![ClientTarget::Claude];
+        inputs.feature_enabled = false;
+        let verdicts = merge_not_registered(
+            hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs)),
+            &installed_on(&["claude"]),
+            |_| false,
+            &grim,
+            |_| None,
+        );
+        assert_eq!(verdicts[0].cause, HookArmingCause::FeatureFlagOff, "{verdicts:?}");
+        inputs.feature_enabled = true;
+        inputs.refusal = Some(ArmRefusal::PlatformUnsupported);
+        let windows = merge_not_registered(
+            hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs)),
+            &installed_on(&["claude"]),
+            |_| false,
+            &grim,
+            |_| None,
+        );
+        assert_eq!(windows[0].cause, HookArmingCause::PlatformUnsupported, "{windows:?}");
+        inputs.refusal = None;
+        let armed = merge_not_registered(
+            hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs)),
+            &installed_on(&["claude"]),
+            |_| true,
+            &grim,
+            |_| None,
+        );
+        assert!(armed.is_empty(), "{armed:?}");
+    }
+
     fn armed_codex_inputs(trust_approved: Vec<ClientTarget>) -> HookArmingInputs {
         let mut inputs = codex_inputs(Vec::new());
         inputs.armed = [("codex", "g")]
@@ -7140,6 +7292,44 @@ mod tests {
             ],
             "{merged:?}"
         );
+    }
+
+    #[test]
+    fn feature_flag_off_outranks_a_present_native_element() {
+        let mut inputs = codex_inputs(Vec::new());
+        inputs.feature_enabled = false;
+        let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
+        let merged = merge_not_registered(verdicts, &installed_on(&["claude"]), |_| true, &inputs.grim, |_| None);
+        assert_eq!(
+            merged.iter().map(|v| (v.client.as_str(), v.cause)).collect::<Vec<_>>(),
+            [
+                ("claude", HookArmingCause::FeatureFlagOff),
+                ("codex", HookArmingCause::FeatureFlagOff)
+            ],
+            "{merged:?}"
+        );
+    }
+
+    /// A present native element is the install's own consent evidence: a
+    /// per-invocation grant records nothing, so a missing record never hides it.
+    #[test]
+    fn a_missing_consent_record_does_not_hide_a_present_element_or_row() {
+        let mut inputs = codex_inputs(Vec::new());
+        inputs.consent = Consent::Absent;
+        inputs.scope = ConfigScope::Project;
+        inputs.clients = vec![ClientTarget::Claude];
+        let element = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
+        assert_eq!(
+            element.iter().map(|v| v.cause).collect::<Vec<_>>(),
+            [HookArmingCause::WorkspaceNotConsented],
+            "{element:?}"
+        );
+        let merged = merge_not_registered(element, &installed_on(&["claude"]), |_| true, &inputs.grim, |_| None);
+        assert!(merged.is_empty(), "{merged:?}");
+
+        inputs.armed.insert(("claude".into(), "g".into(), "e".into()));
+        let row = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
+        assert!(row.is_empty(), "{row:?}");
     }
 
     /// A present element hides a consent cause, but a client that will not run

@@ -90,6 +90,10 @@ pub fn handler_hash(identity: &CodexHandlerIdentity) -> String {
 /// Compares the `hooks.state."<key>"` record in a Codex `config.toml` with the
 /// hash of `registration`. Reads only that table.
 pub fn trust_state(config_toml: &str, key: &str, registration: &CodexHandlerIdentity) -> CodexTrust {
+    record_state(config_toml, key, &handler_hash(registration))
+}
+
+fn record_state(config_toml: &str, key: &str, hash: &str) -> CodexTrust {
     let Ok(table) = config_toml.parse::<toml::Table>() else {
         return CodexTrust::UnknownFormat;
     };
@@ -97,10 +101,29 @@ pub fn trust_state(config_toml: &str, key: &str, registration: &CodexHandlerIden
         return CodexTrust::Absent;
     };
     match record.get("trusted_hash").map(toml::Value::as_str) {
-        Some(Some(stored)) if stored == handler_hash(registration) => CodexTrust::Trusted,
+        Some(Some(stored)) if stored == hash => CodexTrust::Trusted,
         Some(Some(_)) => CodexTrust::Stale,
         _ => CodexTrust::UnknownFormat,
     }
+}
+
+/// Hash of a non-command handler in the same single-handler group shape as a
+/// command's, the handler's members as written with `timeout` and `async`
+/// filled. Codex's own input for a non-command handler is unconfirmed.
+fn native_handler_hash(label: &str, matcher: Option<&str>, handler: &serde_json::Value) -> String {
+    let mut handler = handler.clone();
+    if let Some(members) = handler.as_object_mut() {
+        members.entry("timeout").or_insert(600.into());
+        members.entry("async").or_insert(false.into());
+    }
+    let mut group = serde_json::json!({"event_name": label, "hooks": [handler]});
+    if let Some(matcher) = matcher {
+        group["matcher"] = matcher.into();
+    }
+    format!(
+        "sha256:{}",
+        super::hook_registrar::sha256_hex(&serde_json::to_vec(&group).unwrap_or_default())
+    )
 }
 
 /// Events whose hooks carry no matcher in Codex's hash, even if the file has one.
@@ -153,6 +176,17 @@ pub fn hooks_file_trust(hooks_json: &str, config_toml: &str, hooks_path: &str) -
                 .flatten()
                 .enumerate()
             {
+                let key = format!("{hooks_path}:{label}:{gi}:{hi}");
+                if handler.get("type").and_then(|t| t.as_str()) == Some("mcp_tool") {
+                    seen = true;
+                    let hash = native_handler_hash(&label, matcher, handler);
+                    match record_state(config_toml, &key, &hash) {
+                        CodexTrust::Trusted => {}
+                        CodexTrust::UnknownFormat => return CodexTrust::UnknownFormat,
+                        other => worst = other,
+                    }
+                    continue;
+                }
                 let Some(command) = handler.get("command").and_then(|c| c.as_str()) else {
                     continue;
                 };
@@ -172,7 +206,6 @@ pub fn hooks_file_trust(hooks_json: &str, config_toml: &str, hooks_path: &str) -
                         .unwrap_or(false),
                     status_message: handler.get("statusMessage").and_then(|m| m.as_str()).map(str::to_owned),
                 };
-                let key = format!("{hooks_path}:{label}:{gi}:{hi}");
                 match trust_state(config_toml, &key, &identity) {
                     CodexTrust::Trusted => {}
                     CodexTrust::UnknownFormat => return CodexTrust::UnknownFormat,
@@ -322,5 +355,22 @@ mod tests {
             handler_hash(&identity)
         );
         assert_eq!(hooks_file_trust(hooks, &config, "/h"), CodexTrust::Trusted);
+    }
+
+    const MCP_HOOKS: &str = r#"{"hooks":{"Stop":[{"hooks":[{"type":"mcp_tool","server":"s","tool":"t"}]}]}}"#;
+    const MCP_GROUP: &str =
+        r#"{"event_name":"stop","hooks":[{"async":false,"server":"s","timeout":600,"tool":"t","type":"mcp_tool"}]}"#;
+
+    #[test]
+    fn an_mcp_tool_handler_needs_its_own_record() {
+        assert_eq!(hooks_file_trust(MCP_HOOKS, "", "/h"), CodexTrust::Absent);
+        let hash = format!(
+            "sha256:{}",
+            crate::install::hook_registrar::sha256_hex(MCP_GROUP.as_bytes())
+        );
+        let config = format!("[hooks.state.\"/h:stop:0:0\"]\ntrusted_hash = \"{hash}\"\n");
+        assert_eq!(hooks_file_trust(MCP_HOOKS, &config, "/h"), CodexTrust::Trusted);
+        let stale = config.replace("sha256:", "sha256:0");
+        assert_eq!(hooks_file_trust(MCP_HOOKS, &stale, "/h"), CodexTrust::Stale);
     }
 }

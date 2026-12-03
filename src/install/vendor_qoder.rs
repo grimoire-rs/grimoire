@@ -247,6 +247,10 @@ impl Vendor for QoderVendor {
         ClaudeVendor.hook_splice_shape()
     }
 
+    fn native_handler_types(&self) -> &'static [&'static str] {
+        &["http", "prompt", "agent"]
+    }
+
     fn hook_spliced_handler(&self, registration: &HookRegistration) -> Option<SplicedHandler> {
         ClaudeVendor.hook_spliced_handler(registration)
     }

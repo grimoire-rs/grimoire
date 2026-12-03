@@ -57,6 +57,15 @@ use crate::install::client_target::ClientTarget;
 use crate::install::ignore_set::IgnoreSet;
 use crate::oci::ArtifactKind;
 
+/// The manifest version that admits a native `handler`; [`HOOK_SCHEMA_VERSION`]
+/// is the one without. grim reads both, and 2 changes nothing else.
+pub const HOOK_SCHEMA_NATIVE_HANDLER: u32 = 2;
+
+/// The handler types a `[hooks.<client>] handler` may declare. `command` is not
+/// one: a client-run command gets no payload directory, consent check or
+/// dispatch-table arming, which only the launcher entry provides.
+pub const NATIVE_HANDLER_TYPES: [&str; 4] = ["prompt", "agent", "http", "mcp_tool"];
+
 pub use grimoire_hook_core::{
     CanonicalEvent, DEFAULT_TIMEOUT_SECS, HOOK_SCHEMA_VERSION, HookHandler, HookPayloadMode, HookTier, MATCHER_ALLOWED,
     MATCHER_MAX_BYTES, MAX_TIMEOUT_SECS, MIN_TIMEOUT_SECS, matcher_char_allowed, projection_for,
@@ -315,6 +324,28 @@ fn has_executable_suffix(name: &str) -> bool {
 )]
 pub const RESERVED_POLICY_KEY: &str = "policy";
 
+/// Replaces the match-anything branch the optional flattened handler leaves in the
+/// entry schema with "some client's override table carries a `handler`".
+fn require_command_or_native_handler(schema: &mut schemars::Schema) {
+    let native: Vec<serde_json::Value> = ClientTarget::ALL
+        .iter()
+        .map(|client| {
+            let name = client.as_str();
+            serde_json::json!({
+                "properties": { name: { "type": "object", "required": ["handler"] } },
+                "required": [name],
+            })
+        })
+        .collect();
+    if let Some(branches) = schema.get_mut("anyOf").and_then(serde_json::Value::as_array_mut)
+        && let Some(open) = branches
+            .iter_mut()
+            .find(|b| b.as_object().is_some_and(|o| o.is_empty()))
+    {
+        *open = serde_json::json!({ "anyOf": native });
+    }
+}
+
 /// One `[[hooks]]` entry: a single handler bound to a moment and a tier.
 ///
 /// `[[hooks]]` is an array of tables because a pre/post pair sharing one
@@ -334,6 +365,7 @@ pub const RESERVED_POLICY_KEY: &str = "policy";
 /// through to that client's registration element. Keys grim needs to run its
 /// launcher are refused at `grim build`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(transform = require_command_or_native_handler)]
 pub struct HookEntry {
     /// Stable id, unique within the artifact. Reaches the dispatch table and
     /// the audit trail as `<artifact>/<id>`; never interpolated into a
@@ -352,9 +384,12 @@ pub struct HookEntry {
     /// the matcher translated into its own anchored pattern.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matcher: Option<String>,
-    /// The program to run — exactly one of `argv` / `command`.
+    /// The program to run: `argv` or `command`. Optional when a
+    /// `[hooks.<client>]` table sets `handler = { type = "prompt" | "agent" |
+    /// "http" | "mcp_tool", ... }`, a hook type the client runs itself; that
+    /// entry needs `schema = 2` and a client that has the type.
     #[serde(flatten)]
-    pub handler: HookHandler,
+    pub handler: Option<HookHandler>,
     /// Per-handler timeout in seconds ([`DEFAULT_TIMEOUT_SECS`]). **Grim**
     /// enforces it, not the vendor, so the behaviour is identical on every
     /// client. From 1 to 3600 seconds.
@@ -405,7 +440,8 @@ pub struct HookEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HookManifest {
-    /// Manifest + envelope contract version; [`HOOK_SCHEMA_VERSION`] today.
+    /// Manifest contract version: 1, or 2 when an entry uses a native
+    /// `[hooks.<client>] handler`. Version 2 changes nothing else.
     pub schema: u32,
     /// Artifact name; must equal the directory stem (the agent-kind
     /// precedent).
@@ -472,23 +508,47 @@ impl HookManifest {
         // through to the strict parse, whose message names the real value.
         if let Some(raw) = probe.get("schema").and_then(toml::Value::as_integer)
             && let Ok(found) = u32::try_from(raw)
-            && found != HOOK_SCHEMA_VERSION
+            && !(HOOK_SCHEMA_VERSION..=HOOK_SCHEMA_NATIVE_HANDLER).contains(&found)
         {
             return Err(HookError::UnsupportedSchema {
                 found,
-                supported: HOOK_SCHEMA_VERSION,
+                supported: HOOK_SCHEMA_NATIVE_HANDLER,
             });
         }
+        // serde reads a wrongly typed `argv`/`command` as no handler at all.
+        for entry in probe.get("hooks").and_then(toml::Value::as_array).into_iter().flatten() {
+            let id = || {
+                entry
+                    .get("id")
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            if let Some(v) = entry.get("argv")
+                && !v.as_array().is_some_and(|a| a.iter().all(toml::Value::is_str))
+            {
+                return Err(HookError::HandlerFieldType {
+                    id: id(),
+                    field: "argv",
+                    expected: "an array of strings",
+                });
+            }
+            if let Some(v) = entry.get("command")
+                && !v.is_str()
+            {
+                return Err(HookError::HandlerFieldType {
+                    id: id(),
+                    field: "command",
+                    expected: "a string",
+                });
+            }
+        }
         match toml::from_str::<Self>(source) {
-            Ok(manifest) => Ok(manifest),
-            // The neither-`argv`-nor-`command` case fails inside serde with
-            // `no variant of enum HookHandler found in flattened data`, which
-            // names neither the entry nor a key the author wrote. It is
-            // recovered structurally from the probe rather than by matching
-            // that message: it is a dependency's internal string, and a
-            // `serde` release is free to reword it — a string match would
-            // regress to the bare parse failure S-014 forbids, silently.
-            Err(e) => Err(first_entry_missing_handler(&probe).unwrap_or_else(|| HookError::Toml(Box::new(e)))),
+            Ok(manifest) => match manifest.hooks.iter().find(|e| !e.names_a_handler()) {
+                Some(entry) => Err(HookError::MissingHandler { id: entry.id.clone() }),
+                None => Ok(manifest),
+            },
+            Err(e) => Err(HookError::Toml(Box::new(e))),
         }
     }
 
@@ -536,6 +596,8 @@ impl HookManifest {
     ///     `.grimignore` leave out ([`HookError::HandlerReferencesIgnoredPath`]).
     ///     Build-only: see [`validate_installed`](Self::validate_installed).
     /// 12. `timeout`, when set, lies in [`MIN_TIMEOUT_SECS`]..=[`MAX_TIMEOUT_SECS`].
+    /// 13. A `[hooks.<client>] handler` names a native type, sits in a manifest
+    ///     with `schema = 2`, and is not a mutator's.
     ///
     /// **The native-only-moment rule for rule 2** (ADR decision F): an entry
     /// whose only moment is a `<vendor>.event` override has no
@@ -605,10 +667,11 @@ impl HookManifest {
         };
         for entry in &self.hooks {
             let tokens: Vec<&str> = match &entry.handler {
-                HookHandler::Argv(argv) => argv.iter().map(String::as_str).collect(),
+                None => continue,
+                Some(HookHandler::Argv(argv)) => argv.iter().map(String::as_str).collect(),
                 // ponytail: whitespace split + quote trim; a path glued inside a
                 // larger word (`--x=$GRIM_HOOK_DIR/y`) is not seen.
-                HookHandler::Command(command) => command
+                Some(HookHandler::Command(command)) => command
                     .split_whitespace()
                     .map(|t| t.trim_matches(['"', '\'']))
                     .collect(),
@@ -710,7 +773,7 @@ impl HookManifest {
         Ok(())
     }
 
-    /// Rules 5, 10, 1, 6, 9, 2, 3, 12 and 4 — every per-entry rule, in the order
+    /// Rules 5, 10, 1, 6, 9, 2, 13, 3, 12 and 4 — every per-entry rule, in the order
     /// [`validate`](Self::validate) documents.
     ///
     /// Shared by `grim build` and the install-seam re-check so the two can never
@@ -774,6 +837,8 @@ impl HookManifest {
                 }
             }
             validate_passthrough(entry)?;
+            // Rule 13.
+            self.validate_native_handlers(entry)?;
             // Rule 3.
             if let Some(matcher) = &entry.matcher {
                 validate_matcher_form(matcher)?;
@@ -790,7 +855,7 @@ impl HookManifest {
                 });
             }
             // Rule 4 (C-019).
-            if let Some(token) = entry.handler.first_token()
+            if let Some(token) = entry.handler.as_ref().and_then(HookHandler::first_token)
                 && payload_relative_file(artifact_dir, token)
             {
                 return Err(HookError::PayloadNotExecutable {
@@ -803,7 +868,44 @@ impl HookManifest {
     }
 }
 
+impl HookManifest {
+    /// Rule 13 — every `[hooks.<client>] handler` is a table naming one of
+    /// [`NATIVE_HANDLER_TYPES`], needs `schema = 2`, and is not a mutator's.
+    fn validate_native_handlers(&self, entry: &HookEntry) -> Result<(), HookError> {
+        for client in entry.vendor.keys() {
+            let Some(handler) = entry.vendor.get(client).and_then(|table| table.get("handler")) else {
+                continue;
+            };
+            let id = entry.id.clone();
+            let client = client.clone();
+            match handler.get("type").and_then(serde_json::Value::as_str) {
+                Some("command") => return Err(HookError::NativeCommandHandler { id, client }),
+                Some(t) if handler.is_object() && NATIVE_HANDLER_TYPES.contains(&t) => {}
+                _ => return Err(HookError::NativeHandlerType { id, client }),
+            }
+            if self.schema < HOOK_SCHEMA_NATIVE_HANDLER {
+                return Err(HookError::SchemaTooLowForHandler { id });
+            }
+            // grim composes a rewrite from every hook's answer, which a client-run handler cannot join.
+            if entry.tier == HookTier::Mutator {
+                return Err(HookError::NativeHandlerMutator { id, client });
+            }
+        }
+        Ok(())
+    }
+}
+
 impl HookEntry {
+    /// `client`'s native `handler` table (`[hooks.<client>] handler = { type = … }`).
+    pub fn native_handler(&self, client: &str) -> Option<&serde_json::Map<String, serde_json::Value>> {
+        self.vendor.get(client)?.get("handler")?.as_object()
+    }
+
+    /// Whether the entry runs something: a command, or a native handler on some client.
+    fn names_a_handler(&self) -> bool {
+        self.handler.is_some() || self.vendor.values().any(|table| table.get("handler").is_some())
+    }
+
     /// The keys of `client`'s `[hooks.<client>]` table that pass through to that
     /// client's registration element: everything except `event` and `handler`.
     /// Empty when the entry has no table for the client.
@@ -950,23 +1052,6 @@ fn validate_passthrough(entry: &HookEntry) -> Result<(), HookError> {
         }
     }
     Ok(())
-}
-
-/// The first `[[hooks]]` entry that names neither `argv` nor `command`, as the
-/// author-facing [`HookError::MissingHandler`].
-///
-/// Reads the shape-agnostic parse, so it sees the keys as authored. An entry
-/// with no string `id` is skipped rather than reported under a placeholder:
-/// the missing `id` is the more fundamental problem and the strict parse's own
-/// missing-field message names it precisely.
-fn first_entry_missing_handler(probe: &toml::Value) -> Option<HookError> {
-    let entries = probe.get("hooks")?.as_array()?;
-    entries.iter().find_map(|entry| {
-        let table = entry.as_table()?;
-        let id = table.get("id").and_then(toml::Value::as_str)?;
-        (!table.contains_key("argv") && !table.contains_key("command"))
-            .then(|| HookError::MissingHandler { id: id.to_string() })
-    })
 }
 
 /// Whether `token` names a file inside the payload tree at `artifact_dir`
@@ -1133,6 +1218,9 @@ pub enum HookCommand {
     Argv(Vec<String>),
     /// A single shell string (Claude elsewhere, Qoder, Codex).
     Shell(String),
+    /// A native handler the client runs itself: the manifest's `handler` table
+    /// (`type` and its own keys), written verbatim.
+    Native(serde_json::Map<String, serde_json::Value>),
 }
 
 /// The shell a [`HookCommand::Shell`] string needs when a client's default
@@ -1188,6 +1276,25 @@ pub struct HookRegistration {
     pub fields: BTreeMap<String, serde_json::Value>,
 }
 
+impl HookRegistration {
+    /// The element a client takes for a [`HookCommand::Native`] registration:
+    /// the handler table, the timeout under `timeout_key` unless the table sets
+    /// one, then the passthrough fields. `None` for a command registration.
+    pub fn native_element(&self, timeout_key: &str) -> Option<serde_json::Map<String, serde_json::Value>> {
+        let HookCommand::Native(table) = &self.command else {
+            return None;
+        };
+        let mut element = table.clone();
+        if let Some(timeout) = self.timeout {
+            element
+                .entry(timeout_key.to_owned())
+                .or_insert_with(|| serde_json::Value::from(timeout));
+        }
+        element.extend(self.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        Some(element)
+    }
+}
+
 /// A hook manifest rejected at parse or `grim build` validation time — plus
 /// the one seam refusal, [`HookError::UnsupportedKind`].
 ///
@@ -1207,11 +1314,11 @@ pub enum HookError {
     #[error(transparent)]
     Requires(#[from] crate::oci::requires_decl::RequiresDeclError),
     /// The `schema` value is not one this grim understands.
-    #[error("hook manifest schema version {found} is not supported (this grim understands {supported})")]
+    #[error("hook manifest schema version {found} is not supported (this grim understands up to {supported})")]
     UnsupportedSchema {
         /// The version the manifest declares.
         found: u32,
-        /// The version this binary understands ([`HOOK_SCHEMA_VERSION`]).
+        /// The highest version this binary understands ([`HOOK_SCHEMA_NATIVE_HANDLER`]).
         supported: u32,
     },
     /// `name` does not equal the artifact directory stem.
@@ -1377,6 +1484,17 @@ pub enum HookError {
         /// The offending entry id.
         id: String,
     },
+    /// An entry's `argv` or `command` has the wrong TOML type. serde reads a
+    /// wrongly typed flattened handler as absent, so it is named here instead.
+    #[error("hook '{id}' sets '{field}' to the wrong type: '{field}' must be {expected}")]
+    HandlerFieldType {
+        /// The offending entry id.
+        id: String,
+        /// `argv` or `command`.
+        field: &'static str,
+        /// The type the field takes.
+        expected: &'static str,
+    },
     /// A `mutator` on an entry whose only moment is a `<vendor>.event`
     /// override. `mutator` is valid at [`CanonicalEvent::PreToolUse`] and
     /// [`CanonicalEvent::PostToolUse`], and a native-only moment carries no
@@ -1431,6 +1549,44 @@ pub enum HookError {
         /// The entry id.
         id: String,
         /// The client table that carries the event.
+        client: String,
+    },
+    /// `[hooks.<client>] handler` declares `type = "command"`.
+    #[error(
+        "hook '{id}' declares a command as the native handler in [hooks.{client}]: a client-run command gets no \
+         payload directory, consent check or dispatch-table arming; use `argv` or `command` instead"
+    )]
+    NativeCommandHandler {
+        /// The entry's id.
+        id: String,
+        /// The client table that carries the handler.
+        client: String,
+    },
+    /// `[hooks.<client>] handler` is not a table naming `prompt`, `agent`, `http` or `mcp_tool`.
+    #[error(
+        "hook '{id}' needs [hooks.{client}] handler to be a table with `type` one of prompt, agent, http, mcp_tool"
+    )]
+    NativeHandlerType {
+        /// The entry's id.
+        id: String,
+        /// The client table that carries the handler.
+        client: String,
+    },
+    /// An entry using `handler` in a manifest below `schema = 2`.
+    #[error("hook '{id}' uses `handler`, which needs `schema = 2` in hook.toml")]
+    SchemaTooLowForHandler {
+        /// The entry's id.
+        id: String,
+    },
+    /// A `mutator` with a native handler.
+    #[error(
+        "hook '{id}' is a mutator with a native handler in [hooks.{client}]: grim composes input rewrites from \
+         every hook's answer, and a client-run handler cannot join"
+    )]
+    NativeHandlerMutator {
+        /// The entry's id.
+        id: String,
+        /// The client table that carries the handler.
         client: String,
     },
     /// `async` or `asyncRewake` on a `gatekeeper` or `mutator`.
@@ -1488,6 +1644,27 @@ pub fn dev_install_unsupported(grim: &crate::config::scope::Invocation) -> crate
 
 #[cfg(test)]
 mod tests {
+    /// The entry schema names the command forms or a client's native `handler`
+    /// table; no branch accepts any object, so an editor still checks `argv`/`command`.
+    #[test]
+    fn the_entry_schema_has_no_match_anything_branch() {
+        let schema = serde_json::to_value(schemars::schema_for!(super::HookEntry)).unwrap();
+        let branches = schema["anyOf"].as_array().expect("entry schema is an anyOf");
+        assert!(
+            branches.iter().all(|b| b.as_object().is_some_and(|o| !o.is_empty())),
+            "empty branch in {branches:?}"
+        );
+        let native = serde_json::to_string(&branches[1]).unwrap();
+        for client in super::ClientTarget::ALL {
+            assert!(
+                native.contains(&format!("\"required\":[\"{}\"]", client.as_str())),
+                "no native-handler branch for {}",
+                client.as_str()
+            );
+        }
+        assert!(native.contains("\"required\":[\"handler\"]"));
+    }
+
     /// ⛔ **V1.** The payload envelope's name is unrepresentable as a hook binding.
     ///
     /// The envelope is written at the root of `$GRIM_HOME/hooks/`, which is also
@@ -1768,7 +1945,10 @@ payload = "stdin"
         // would install and run nothing.
         assert_eq!(
             entry.handler,
-            HookHandler::Argv(vec!["sh".to_string(), "${GRIM_HOOK_DIR}/guard.sh".to_string()])
+            Some(HookHandler::Argv(vec![
+                "sh".to_string(),
+                "${GRIM_HOOK_DIR}/guard.sh".to_string()
+            ]))
         );
         assert!(
             entry.vendor.is_empty(),
@@ -1794,7 +1974,10 @@ payload = "stdin"
             "id = \"a\"\nevent = \"Stop\"\ntier = \"observer\"\ncommand = \"sh guard.sh\"",
         ))
         .unwrap();
-        assert_eq!(m.hooks[0].handler, HookHandler::Command("sh guard.sh".to_string()));
+        assert_eq!(
+            m.hooks[0].handler,
+            Some(HookHandler::Command("sh guard.sh".to_string()))
+        );
     }
 
     #[test]
@@ -1807,7 +1990,10 @@ payload = "stdin"
             "id = \"a\"\nevent = \"PreToolUse\"\ntier = \"observer\"\nargv = [\"sh\", \"a.sh\"]\ncommand = \"evil.sh\"",
         ))
         .expect("both keys must PARSE — the rule is validation, not a type invariant");
-        assert_eq!(m.hooks[0].handler, HookHandler::Argv(vec!["sh".into(), "a.sh".into()]));
+        assert_eq!(
+            m.hooks[0].handler,
+            Some(HookHandler::Argv(vec!["sh".into(), "a.sh".into()]))
+        );
         assert!(m.hooks[0].vendor.contains_key("command"));
         let err = m.validate(Path::new("/tmp/h")).unwrap_err();
         assert!(
@@ -1836,10 +2022,10 @@ payload = "stdin"
         // shape here is deliberately one this grim cannot parse at all — the
         // schema error must win, or the author of a v2 manifest gets a field
         // error about a key they authored correctly for v2.
-        let err = HookManifest::from_toml_str("schema = 2\nname = \"h\"\ndescription = \"d\"\n[[hooks]]\nwhat = 1\n")
+        let err = HookManifest::from_toml_str("schema = 3\nname = \"h\"\ndescription = \"d\"\n[[hooks]]\nwhat = 1\n")
             .unwrap_err();
         assert!(
-            matches!(err, HookError::UnsupportedSchema { found: 2, supported: 1 }),
+            matches!(err, HookError::UnsupportedSchema { found: 3, supported: 2 }),
             "expected UnsupportedSchema, got {err:?}"
         );
         // A `schema` that is not a version number at all stays a parse failure:
@@ -2913,5 +3099,106 @@ payload = "stdin"
         // never reach a panic (exit 101, no JSON error document, I3 inverted).
         let err = anyhow::Error::from(unsupported_kind());
         assert_eq!(crate::error::classify_error(&err), crate::ExitCode::DataError);
+    }
+
+    fn handler_manifest(schema: u32, entry: &str) -> Result<(), HookError> {
+        HookManifest::from_toml_str(&format!(
+            "schema = {schema}\nname = \"h\"\ndescription = \"d\"\n[[hooks]]\n{entry}"
+        ))?
+        .validate(Path::new("/tmp/h"))
+    }
+
+    const PROMPT_ONLY: &str = "id = \"p\"\ntier = \"observer\"\n\n[hooks.claude]\nevent = \"Stop\"\nhandler = { type = \"prompt\", prompt = \"hi\" }";
+
+    #[test]
+    fn a_native_only_entry_builds_at_schema_two() {
+        handler_manifest(2, PROMPT_ONLY).unwrap();
+        let m = HookManifest::from_toml_str(&format!(
+            "schema = 2\nname = \"h\"\ndescription = \"d\"\n[[hooks]]\n{PROMPT_ONLY}"
+        ))
+        .unwrap();
+        assert_eq!(m.hooks[0].handler, None);
+        assert_eq!(m.hooks[0].native_handler("claude").unwrap()["type"], "prompt");
+        assert!(m.hooks[0].native_handler("codex").is_none());
+    }
+
+    #[test]
+    fn a_handler_below_schema_two_is_refused() {
+        let err = handler_manifest(1, PROMPT_ONLY).unwrap_err();
+        assert!(
+            matches!(&err, HookError::SchemaTooLowForHandler { id } if id == "p"),
+            "{err:?}"
+        );
+        assert_eq!(
+            crate::error::classify_error(&anyhow::Error::from(crate::error::Error::Hook(err))),
+            crate::ExitCode::DataError
+        );
+    }
+
+    #[test]
+    fn a_command_type_handler_is_refused_for_the_launcher_form() {
+        let err = handler_manifest(
+            2,
+            "id = \"p\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\nhandler = { type = \"command\", command = \"x\" }",
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&err, HookError::NativeCommandHandler { id, client } if id == "p" && client == "claude"),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn an_unknown_or_malformed_handler_type_is_refused() {
+        for handler in ["{ type = \"shell\" }", "{ prompt = \"x\" }", "\"prompt\""] {
+            let err = handler_manifest(
+                2,
+                &format!("id = \"p\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.claude]\nhandler = {handler}"),
+            )
+            .unwrap_err();
+            assert!(matches!(err, HookError::NativeHandlerType { .. }), "{handler}: {err:?}");
+        }
+    }
+
+    #[test]
+    fn a_mutator_cannot_carry_a_native_handler() {
+        let err = handler_manifest(
+            2,
+            "id = \"p\"\nevent = \"PreToolUse\"\ntier = \"mutator\"\n\n[hooks.claude]\nhandler = { type = \"prompt\", prompt = \"x\" }",
+        )
+        .unwrap_err();
+        assert!(matches!(err, HookError::NativeHandlerMutator { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn an_entry_with_no_handler_at_all_is_missing_one() {
+        let err = handler_manifest(2, "id = \"p\"\ntier = \"observer\"\nevent = \"Stop\"").unwrap_err();
+        assert!(matches!(&err, HookError::MissingHandler { id } if id == "p"), "{err:?}");
+    }
+
+    #[test]
+    fn a_wrongly_typed_handler_field_is_refused_by_name() {
+        let native = "\n\n[hooks.claude]\nhandler = { type = \"prompt\", prompt = \"x\" }";
+        for (body, field, expected) in [
+            ("argv = \"sh x\"", "argv", "an array of strings"),
+            ("command = [\"sh\"]", "command", "a string"),
+            ("argv = \"sh x\"{native}", "argv", "an array of strings"),
+        ] {
+            let body = body.replace("{native}", native);
+            let err =
+                handler_manifest(2, &format!("id = \"p\"\nevent = \"Stop\"\ntier = \"observer\"\n{body}")).unwrap_err();
+            assert!(
+                matches!(&err, HookError::HandlerFieldType { id, field: f, expected: e }
+                    if id == "p" && *f == field && *e == expected),
+                "{body}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn schema_one_and_two_both_read() {
+        for schema in [1, 2] {
+            HookManifest::from_toml_str(&format!("schema = {schema}\nname = \"h\"\ndescription = \"d\"\n")).unwrap();
+        }
     }
 }

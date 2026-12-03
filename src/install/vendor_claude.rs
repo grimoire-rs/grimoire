@@ -405,10 +405,15 @@ impl Vendor for ClaudeVendor {
         })
     }
 
+    fn native_handler_types(&self) -> &'static [&'static str] {
+        &["http", "mcp_tool", "prompt", "agent"]
+    }
+
     fn hook_spliced_handler(&self, registration: &HookRegistration) -> Option<SplicedHandler> {
         let mut element = serde_json::Map::new();
         element.insert("type".to_string(), serde_json::Value::String("command".to_string()));
         match &registration.command {
+            HookCommand::Native(_) => element = registration.native_element("timeout")?,
             HookCommand::Shell(command) => {
                 element.insert("command".to_string(), serde_json::Value::String(command.clone()));
                 if registration.shell == Some(HookShell::PowerShell) {
@@ -422,10 +427,12 @@ impl Vendor for ClaudeVendor {
                 element.insert("args".to_string(), serde_json::json!(args));
             }
         }
-        if let Some(timeout) = registration.timeout {
-            element.insert("timeout".to_string(), serde_json::Value::from(timeout));
+        if !matches!(registration.command, HookCommand::Native(_)) {
+            if let Some(timeout) = registration.timeout {
+                element.insert("timeout".to_string(), serde_json::Value::from(timeout));
+            }
+            element.extend(registration.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
-        element.extend(registration.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
         element.insert(
             HOOK_MARKER_KEY.to_string(),
             serde_json::Value::String(HOOK_MARKER_VALUE.to_string()),
