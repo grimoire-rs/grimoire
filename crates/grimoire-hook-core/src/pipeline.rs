@@ -326,6 +326,7 @@ pub fn compose(
         outcomes.push(invoke(entry, invocation, raw, threaded, logged, deadline, diagnostics));
     }
 
+    settle_vendor_verdicts(invocation.client, Some(invocation.event), &mut outcomes, diagnostics);
     Composition {
         response: assemble(&outcomes, input.as_deref(), &rewrote),
         withheld: withheld_cause(&outcomes),
@@ -699,6 +700,15 @@ fn invoke(
         )));
         changed = Vec::new();
     }
+    if entry.tier != HookTier::Gatekeeper
+        && crate::projector::strip_vendor_verdict(invocation.client, Some(invocation.event), &mut response.vendor)
+    {
+        diagnostics.push(Diagnostic::warn(format!(
+            "{hook} is declared `{}`, so its client verdict was ignored — only a `gatekeeper` may \
+             return a verdict",
+            entry.tier
+        )));
+    }
     if entry.tier != HookTier::Gatekeeper && response.decision != Decision::None {
         diagnostics.push(Diagnostic::warn(format!(
             "{hook} is declared `{}`, so its `{}` verdict was ignored — only a `gatekeeper` may \
@@ -755,6 +765,98 @@ fn changed_fields(original: Option<&[u8]>, rewrite: Option<&serde_json::Value>) 
         }
     }
     changed
+}
+
+/// Orders the vendor verdicts of the gatekeepers by restrictiveness: deny, ask, a
+/// client-specific token, then allow.
+///
+/// A vendor token equal to the row's `deny` or `ask` is lifted into that hook's
+/// canonical decision (and reason), so deny-wins composition applies. Among the
+/// remaining tokens the first in run order is kept; a later one that differs is
+/// dropped, and two different client-specific tokens are named in a warning.
+fn settle_vendor_verdicts(
+    client: &str,
+    event: Option<CanonicalEvent>,
+    outcomes: &mut [HookOutcome],
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Some(row) = event.and_then(|event| crate::projection_for(client, event)) else {
+        return;
+    };
+    let read = |outcome: &HookOutcome| {
+        outcome
+            .response
+            .vendor
+            .get(client)
+            .map(|object| serde_json::Value::Object(object.clone()))
+    };
+    let blank = |text: &Option<String>| text.as_deref().is_none_or(|text| text.trim().is_empty());
+    for outcome in outcomes.iter_mut().filter(|o| o.tier == HookTier::Gatekeeper) {
+        let Some(document) = read(outcome) else { continue };
+        let lifted = row
+            .verdict
+            .iter()
+            .zip(row.verdict_tokens)
+            .filter_map(|(path, tokens)| {
+                let said = crate::projector::read_at(&document, path)?.as_str()?;
+                [(tokens.deny, Decision::Deny), (tokens.ask, Decision::Ask)]
+                    .into_iter()
+                    .find_map(|(token, decision)| (token == Some(said)).then_some(decision))
+            })
+            .max_by_key(|decision| decision.rank());
+        let Some(lifted) = lifted else { continue };
+        let said = row.reason.iter().find_map(|path| {
+            let text = crate::projector::read_at(&document, path)?.as_str()?;
+            (!text.trim().is_empty()).then(|| text.to_owned())
+        });
+        let stronger = lifted.rank() > outcome.response.decision.rank();
+        if stronger {
+            outcome.response.decision = lifted;
+        }
+        if said.is_some() && (stronger || blank(&outcome.response.reason)) {
+            outcome.response.reason = said;
+        }
+        crate::projector::strip_vendor_verdict(client, event, &mut outcome.response.vendor);
+    }
+    if matches!(aggregate(outcomes), Decision::Deny | Decision::Ask) {
+        return;
+    }
+    // What is left names no canonical decision: a client-specific token (rank 2)
+    // or the row's own `allow` (rank 1).
+    let token = |outcome: &HookOutcome| {
+        let document = read(outcome)?;
+        row.verdict.iter().zip(row.verdict_tokens).find_map(|(path, tokens)| {
+            let said = crate::projector::read_at(&document, path)?.as_str()?;
+            Some((said.to_owned(), if tokens.allow == Some(said) { 1_u8 } else { 2 }))
+        })
+    };
+    let mut kept: Option<(usize, String, u8)> = None;
+    for at in 0..outcomes.len() {
+        if outcomes[at].tier != HookTier::Gatekeeper {
+            continue;
+        }
+        let Some((said, rank)) = token(&outcomes[at]) else {
+            continue;
+        };
+        let Some((held, held_said, held_rank)) = kept.clone() else {
+            kept = Some((at, said, rank));
+            continue;
+        };
+        if said == held_said {
+            continue;
+        }
+        if rank == 2 && held_rank == 2 {
+            diagnostics.push(Diagnostic::warn(format!(
+                "{} and {} returned different {client} verdicts (`{held_said}` and `{said}`); the first, {}'s, was kept",
+                outcomes[held].hook, outcomes[at].hook, outcomes[held].hook
+            )));
+        }
+        let loser = if rank > held_rank { held } else { at };
+        if loser == held {
+            kept = Some((at, said, rank));
+        }
+        crate::projector::strip_vendor_verdict(client, event, &mut outcomes[loser].response.vendor);
+    }
 }
 
 /// Assemble the one response for this invocation out of every hook's answer.
@@ -829,6 +931,18 @@ fn assemble(outcomes: &[HookOutcome], input: Option<&[u8]>, rewrote: &[String]) 
             .find_map(|outcome| non_empty(&outcome.response.stop_reason))
             .or_else(|| stoppers().find_map(|outcome| non_empty(&outcome.response.reason))),
         updated_input,
+        // A list and one `collect`, the build the response reader already uses, rather than
+        // a second set of map-insertion code for the same type.
+        vendor: {
+            let mut merged: Vec<(String, serde_json::Map<String, serde_json::Value>)> = Vec::new();
+            for (client, object) in outcomes.iter().flat_map(|outcome| &outcome.response.vendor) {
+                match merged.iter_mut().find(|(name, _)| name == client) {
+                    Some((_, into)) => crate::response::deep_merge(into, object.clone()),
+                    None => merged.push((client.clone(), object.clone())),
+                }
+            }
+            merged.into_iter().collect()
+        },
     }
 }
 
@@ -1802,6 +1916,73 @@ mod tests {
         );
     }
 
+    const DEFER_ANSWER: &str =
+        r#"{"vendor":{"claude":{"hookSpecificOutput":{"permissionDecision":"defer","permissionDecisionReason":"r"}}}}"#;
+
+    /// Only a gatekeeper may carry a client verdict; an observer's is stripped with one warning.
+    #[test]
+    #[cfg(unix)]
+    fn observer_vendor_verdict_is_stripped() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let rows = [dispatch_entry(
+            "o1",
+            HookTier::Observer,
+            recording_payload(dir.path(), "o1", DEFER_ANSWER),
+            dir.path(),
+        )];
+        let mut diagnostics = Vec::new();
+        let composed = super::compose(
+            &plan_over(&rows),
+            &invocation(&audit_at(dir.path())),
+            PRE_TOOL_USE_RAW,
+            &mut diagnostics,
+        );
+        assert!(
+            composed.response.is_no_opinion("claude"),
+            "{:?}",
+            composed.response.vendor
+        );
+        let warned = diagnostics
+            .iter()
+            .filter(|d| d.level == crate::diag::Level::Warn)
+            .count();
+        assert_eq!(warned, 1, "{diagnostics:?}");
+    }
+
+    /// Among different client-specific verdicts the first hook in run order wins.
+    #[test]
+    #[cfg(unix)]
+    fn first_client_specific_verdict_wins_in_run_order() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let said = |token: &str| {
+            format!(r#"{{"vendor":{{"claude":{{"hookSpecificOutput":{{"permissionDecision":"{token}"}}}}}}}}"#)
+        };
+        let rows = [
+            dispatch_entry(
+                "g1",
+                HookTier::Gatekeeper,
+                recording_payload(dir.path(), "g1", &said("defer")),
+                dir.path(),
+            ),
+            dispatch_entry(
+                "g2",
+                HookTier::Gatekeeper,
+                recording_payload(dir.path(), "g2", &said("foo")),
+                dir.path(),
+            ),
+        ];
+        let composed = super::compose(
+            &plan_over(&rows),
+            &invocation(&audit_at(dir.path())),
+            PRE_TOOL_USE_RAW,
+            &mut Vec::new(),
+        );
+        assert_eq!(
+            composed.response.vendor["claude"]["hookSpecificOutput"]["permissionDecision"],
+            "defer"
+        );
+    }
+
     /// Every failure a payload can produce degrades to
     /// [`CanonicalResponse::no_opinion`] — never to a `deny` assembled by
     /// accident on a failure path (I3).
@@ -2240,6 +2421,33 @@ mod tests {
         assert_eq!(allow.reason, None);
     }
 
+    /// Every hook's vendor objects merge in run order: objects recurse, scalars and arrays
+    /// replace, later wins.
+    #[test]
+    fn vendor_objects_merge_in_run_order_and_the_later_hook_wins() {
+        let with = |tier, json: &str| {
+            let mut hook = outcome(tier, Decision::None);
+            hook.response.vendor = serde_json::from_str(json).unwrap();
+            hook
+        };
+        let response = assemble(
+            &[
+                with(
+                    HookTier::Gatekeeper,
+                    r#"{"claude":{"a":{"x":1,"y":[1]},"s":1},"codex":{"k":1}}"#,
+                ),
+                with(HookTier::Observer, r#"{"claude":{"a":{"y":[2],"z":3},"s":2}}"#),
+            ],
+            None,
+            &[],
+        );
+        assert_eq!(
+            serde_json::to_value(&response.vendor["claude"]).unwrap(),
+            serde_json::json!({"a":{"x":1,"y":[2],"z":3},"s":2})
+        );
+        assert_eq!(response.vendor["codex"]["k"], 1);
+    }
+
     fn saying(tier: HookTier, hook: &str, context: &str) -> HookOutcome {
         let mut said = outcome(tier, Decision::None);
         said.hook = hook.to_string();
@@ -2625,5 +2833,194 @@ mod tests {
         assert_eq!(composed.response.decision, Decision::Deny);
         assert_eq!(composed.withheld, None);
         std::fs::set_permissions(&trail_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    /// A gatekeeper answering only a client-native `vendor` object.
+    fn vendor_gate(hook: &str, decision: Decision, path: &str, token: &str) -> HookOutcome {
+        let mut gate = outcome(HookTier::Gatekeeper, decision);
+        gate.hook = hook.to_string();
+        let mut document = serde_json::Value::Object(serde_json::Map::new());
+        crate::projector::write_at(&mut document, path, serde_json::Value::String(token.to_string()));
+        if let serde_json::Value::Object(map) = document {
+            gate.response.vendor.insert("claude".to_string(), map);
+        }
+        gate
+    }
+
+    fn canonical_gate(hook: &str, decision: Decision) -> HookOutcome {
+        let mut gate = outcome(HookTier::Gatekeeper, decision);
+        gate.hook = hook.to_string();
+        gate
+    }
+
+    /// What the client receives for `outcomes` at `event`, and the warnings.
+    fn client_answer(
+        client: &str,
+        event: CanonicalEvent,
+        mut outcomes: Vec<HookOutcome>,
+    ) -> (serde_json::Value, Vec<Diagnostic>) {
+        let mut diagnostics = Vec::new();
+        settle_vendor_verdicts(client, Some(event), &mut outcomes, &mut diagnostics);
+        let response = assemble(&outcomes, None, &[]);
+        let document = crate::projector::project(client, event, event.as_str(), &response, &mut diagnostics)
+            .unwrap_or_else(|e| panic!("{client}/{event:?} must project: {e}"));
+        (document, diagnostics)
+    }
+
+    const CLAUDE_VERDICT: &str = "hookSpecificOutput.permissionDecision";
+
+    fn claude_verdict(document: &serde_json::Value) -> Option<&str> {
+        document["hookSpecificOutput"]["permissionDecision"].as_str()
+    }
+
+    /// Both run orders of two gatekeepers.
+    fn both_orders(a: &HookOutcome, b: &HookOutcome) -> [Vec<HookOutcome>; 2] {
+        let copy = |o: &HookOutcome| HookOutcome {
+            hook: o.hook.clone(),
+            tier: o.tier,
+            response: o.response.clone(),
+            withheld: None,
+        };
+        [vec![copy(a), copy(b)], vec![copy(b), copy(a)]]
+    }
+
+    #[test]
+    fn a_vendor_deny_beats_a_canonical_allow_in_either_order() {
+        let deny = vendor_gate("g/a", Decision::None, CLAUDE_VERDICT, "deny");
+        let allow = canonical_gate("g/b", Decision::Allow);
+        for outcomes in both_orders(&deny, &allow) {
+            let (document, _) = client_answer("claude", CanonicalEvent::PreToolUse, outcomes);
+            assert_eq!(claude_verdict(&document), Some("deny"), "{document}");
+            assert_eq!(
+                document["hookSpecificOutput"]["permissionDecisionReason"], "denied by grim hook g/a",
+                "{document}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_vendor_deny_is_never_replaced_by_a_vendor_defer_or_allow() {
+        let deny = vendor_gate("g/a", Decision::None, CLAUDE_VERDICT, "deny");
+        for later in ["defer", "allow"] {
+            let other = vendor_gate("g/b", Decision::None, CLAUDE_VERDICT, later);
+            for outcomes in both_orders(&deny, &other) {
+                let (document, _) = client_answer("claude", CanonicalEvent::PreToolUse, outcomes);
+                assert_eq!(claude_verdict(&document), Some("deny"), "{later}: {document}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_lone_codex_block_without_a_reason_gets_the_default_reason() {
+        let mut gate = canonical_gate("g/a", Decision::None);
+        gate.response.vendor.insert(
+            "codex".to_string(),
+            serde_json::from_str(r#"{"decision":"block"}"#).unwrap(),
+        );
+        let (document, _) = client_answer("codex", CanonicalEvent::PreToolUse, vec![gate]);
+        assert_eq!(document["decision"], "block", "{document}");
+        assert_eq!(
+            document["hookSpecificOutput"]["permissionDecision"], "deny",
+            "{document}"
+        );
+        assert_eq!(document["reason"], "denied by grim hook g/a", "{document}");
+    }
+
+    #[test]
+    fn a_vendor_ask_ranks_between_deny_and_allow_in_either_order() {
+        let ask = vendor_gate("g/a", Decision::None, CLAUDE_VERDICT, "ask");
+        let cases = [
+            (canonical_gate("g/b", Decision::Allow), "ask"),
+            (canonical_gate("g/b", Decision::Deny), "deny"),
+            (vendor_gate("g/b", Decision::None, CLAUDE_VERDICT, "deny"), "deny"),
+            (vendor_gate("g/b", Decision::None, CLAUDE_VERDICT, "allow"), "ask"),
+            (vendor_gate("g/b", Decision::None, CLAUDE_VERDICT, "defer"), "ask"),
+        ];
+        for (other, want) in &cases {
+            for outcomes in both_orders(&ask, other) {
+                let (document, _) = client_answer("claude", CanonicalEvent::PreToolUse, outcomes);
+                assert_eq!(claude_verdict(&document), Some(*want), "{document}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_client_specific_verdict_outranks_allow_and_yields_to_deny_and_ask() {
+        let defer = vendor_gate("g/a", Decision::None, CLAUDE_VERDICT, "defer");
+        let cases = [
+            (canonical_gate("g/b", Decision::Allow), "defer"),
+            (vendor_gate("g/b", Decision::None, CLAUDE_VERDICT, "allow"), "defer"),
+            (canonical_gate("g/b", Decision::Ask), "ask"),
+            (canonical_gate("g/b", Decision::Deny), "deny"),
+        ];
+        for (other, want) in &cases {
+            for outcomes in both_orders(&defer, other) {
+                let (document, _) = client_answer("claude", CanonicalEvent::PreToolUse, outcomes);
+                assert_eq!(claude_verdict(&document), Some(*want), "{document}");
+            }
+        }
+    }
+
+    #[test]
+    fn two_different_client_specific_verdicts_keep_the_first_and_warn_naming_both() {
+        let first = vendor_gate("g/a", Decision::None, CLAUDE_VERDICT, "defer");
+        let second = vendor_gate("g/b", Decision::None, CLAUDE_VERDICT, "force_ask");
+        let (document, diagnostics) = client_answer("claude", CanonicalEvent::PreToolUse, vec![first, second]);
+        assert_eq!(claude_verdict(&document), Some("defer"), "{document}");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.message.contains("g/a") && d.message.contains("g/b") && d.message.contains("force_ask")),
+            "{diagnostics:?}"
+        );
+    }
+
+    /// A verdict token of the row, nested at its dotted path.
+    fn vendor_with(row: &crate::ProjectionRow, index: usize, token: &str) -> HookOutcome {
+        vendor_gate("g/a", Decision::None, row.verdict[index], token)
+    }
+
+    #[test]
+    fn every_projection_row_orders_a_vendor_verdict_by_restrictiveness() {
+        let mut checked = 0;
+        for row in crate::RESPONSE_PROJECTION.iter().filter(|row| !row.verdict.is_empty()) {
+            let client = row.client;
+            let doc_for = |outcomes: Vec<HookOutcome>| {
+                let mut diagnostics = Vec::new();
+                let mut outcomes = outcomes;
+                for outcome in &mut outcomes {
+                    if let Some(map) = outcome.response.vendor.remove("claude") {
+                        outcome.response.vendor.insert(client.to_string(), map);
+                    }
+                }
+                settle_vendor_verdicts(client, Some(row.event), &mut outcomes, &mut diagnostics);
+                let response = assemble(&outcomes, None, &[]);
+                crate::projector::project(client, row.event, row.event.as_str(), &response, &mut diagnostics)
+            };
+            let allow = canonical_gate("g/b", Decision::Allow);
+            for (token_of, label) in [
+                (
+                    (|t: &crate::VerdictTokens| t.deny) as fn(&crate::VerdictTokens) -> Option<&'static str>,
+                    "deny",
+                ),
+                (|t: &crate::VerdictTokens| t.ask, "ask"),
+            ] {
+                let Some(index) = row.verdict_tokens.iter().position(|t| token_of(t).is_some()) else {
+                    continue;
+                };
+                let token = token_of(&row.verdict_tokens[index]).unwrap();
+                for outcomes in both_orders(&vendor_with(row, index, token), &allow) {
+                    let document =
+                        doc_for(outcomes).unwrap_or_else(|e| panic!("{client}/{:?} {label}: {e}", row.event));
+                    for (target, tokens) in row.verdict.iter().zip(row.verdict_tokens) {
+                        let want = token_of(tokens).or(tokens.deny);
+                        let got = crate::projector::read_at(&document, target).and_then(serde_json::Value::as_str);
+                        assert_eq!(got, want, "{client}/{:?} {label} at {target}: {document}", row.event);
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0);
     }
 }

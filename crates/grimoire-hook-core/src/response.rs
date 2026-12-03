@@ -98,6 +98,9 @@ pub struct CanonicalResponse {
     /// exists precisely because a silent rewrite is indistinguishable from the
     /// model having asked for the new command.
     pub updated_input: Option<serde_json::Value>,
+    /// Client-specific members, keyed by client name. Each value is an object;
+    /// only the invoking client's object is ever used.
+    pub vendor: std::collections::BTreeMap<String, serde_json::Map<String, serde_json::Value>>,
 }
 
 /// The member a response failed on.
@@ -155,6 +158,17 @@ impl TryFrom<serde_json::Value> for CanonicalResponse {
             },
             Some(_) => return Err(BadMember("decision")),
         };
+        let vendor = match members.remove("vendor") {
+            None | Some(Value::Null) => Default::default(),
+            Some(Value::Object(clients)) => clients
+                .into_iter()
+                .map(|(client, value)| match value {
+                    Value::Object(object) => Ok((client, object)),
+                    _ => Err(BadMember("vendor")),
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => return Err(BadMember("vendor")),
+        };
         Ok(Self {
             decision,
             reason,
@@ -167,7 +181,23 @@ impl TryFrom<serde_json::Value> for CanonicalResponse {
             },
             stop_reason,
             updated_input: members.remove("updated_input").filter(|v| !v.is_null()),
+            vendor,
         })
+    }
+}
+
+/// Merge `src` into `dst`: objects recurse, arrays and scalars replace, `src` wins.
+pub(crate) fn deep_merge(
+    dst: &mut serde_json::Map<String, serde_json::Value>,
+    src: serde_json::Map<String, serde_json::Value>,
+) {
+    for (key, value) in src {
+        match (dst.get_mut(&key), value) {
+            (Some(serde_json::Value::Object(into)), serde_json::Value::Object(from)) => deep_merge(into, from),
+            (_, value) => {
+                dst.insert(key, value);
+            }
+        }
     }
 }
 
@@ -183,6 +213,23 @@ impl CanonicalResponse {
         // on this struct makes `Default` the shape a `{}` answer deserializes to,
         // and that shape must be exactly "no opinion".
         Self::default()
+    }
+
+    /// Whether this equals [`no_opinion`](Self::no_opinion), member by member, for
+    /// the `client` that was invoked: another client's vendor object and an empty
+    /// one are no opinion.
+    ///
+    /// Spelled out rather than `==`: the derived comparison drags map and value
+    /// equality into the launcher for this one call.
+    pub(crate) fn is_no_opinion(&self, client: &str) -> bool {
+        self.decision == Decision::None
+            && !self.stop
+            && self.reason.is_none()
+            && self.context.is_none()
+            && self.user_message.is_none()
+            && self.stop_reason.is_none()
+            && self.updated_input.is_none()
+            && self.vendor.get(client).is_none_or(|object| object.is_empty())
     }
 }
 
@@ -220,6 +267,17 @@ mod tests {
         assert_eq!(response.stop_reason.as_deref(), Some("why"));
         assert_eq!(response.updated_input, Some(serde_json::json!({"a":1})));
         assert!(read(r#"{"stop_reason":3}"#).is_err());
+    }
+
+    #[test]
+    fn vendor_member_must_be_an_object_of_objects() {
+        let response = read(r#"{"vendor":{"claude":{"a":1},"codex":{}}}"#).unwrap();
+        assert_eq!(response.vendor.len(), 2);
+        assert_eq!(response.vendor["claude"]["a"], 1);
+        assert!(read(r#"{}"#).unwrap().vendor.is_empty());
+        for json in [r#"{"vendor":[]}"#, r#"{"vendor":"x"}"#, r#"{"vendor":{"claude":1}}"#] {
+            assert!(read(json).is_err(), "{json}");
+        }
     }
 
     #[test]

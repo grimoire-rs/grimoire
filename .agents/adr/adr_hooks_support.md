@@ -1321,6 +1321,52 @@ verdict or a rewrite changes what the client does. Live: Claude 2.1.335 and
 Codex 0.173.0 `SessionStart` observer context reached the model (2026-12-03).
 Qoder (no login) and Copilot (not installed) are documented, not verified.
 
+**A9 — vendor response passthrough (2026-12-03, #430).** The canonical response
+gains an optional member `vendor`: an object whose keys are client names and
+whose values are objects. A value that is not an object, or a `vendor` that is
+not an object, rejects the whole answer through the existing rejected-response
+path (no opinion, a warning, a gatekeeper withheld). Per invocation only
+`vendor[<invoking client>]` is used. The objects of every hook merge in run
+order: objects recurse, arrays and scalars replace, the later hook wins. The
+merged object is the base of the projected document. Before projection grim
+removes from it every path the row writes or forbids: verdict, reason, context,
+mutation, result-rewrite, event-echo, user-message, stop and stop-reason paths,
+plus the row's `forbidden` set. It warns once per removed path, then writes the
+composed answer over the base. The reason is mechanical: those paths hold the
+answer of several hooks, and one hook's raw write would overwrite the rest or
+skip deny-wins composition. The set is the row's own, so a path is reserved at
+an event only where that event's row for that client names it (Claude and Codex
+reserve the `hookSpecificOutput` verdict, reason, context and `updatedInput`
+paths and the top-level `decision`, `reason`, `continue`, `stopReason`,
+`systemMessage` and `updatedInput`; Copilot its nested verdict, reason,
+`updatedInput` and `additionalContext` plus the top-level `additionalContext`,
+`modifiedResult`, `decision` and `reason`). It is not a trust limit: an author
+reaches every other vendor field. The event echo is still written whenever the
+row has one, so a `vendor` `hookSpecificOutput` object arrives with its
+`hookEventName`. Values are JSON-encoded without sanitising, because some vendor
+fields need control characters; `audit::sanitize` stays on `reason` and
+`context`. One debug audit line, `vendor fields merged: <client>: <paths>`,
+names the sorted key paths and never a value. The only size bound is the 64 KiB
+stdout cap per handler. Live: Claude 2.1.335 applied a `SessionStart` observer's
+`vendor.claude.hookSpecificOutput.sessionTitle` (the transcript holds the title
+as `custom-title` and `agent-name` entries), 2026-12-03. Other clients were not
+run with a vendor field.
+
+*Verdict order (#430).* The client's own verdict path is the one
+reserved path a gatekeeper may write. `settle_vendor_verdicts` runs before
+`assemble`: it lifts each gatekeeper's vendor deny or ask token into its
+canonical decision and reason and consumes the vendor verdict and reason, so
+deny-wins, the default reason and the two-path write apply as for a canonical
+answer. If no hook decided deny or ask, a client-specific token (no canonical
+equivalent, such as Claude `defer` or Antigravity `force_ask`) outranks the row's
+allow and keeps its vendor reason as written, with no default. The order is deny,
+ask, client-specific, allow. Of two different client-specific tokens the first in
+run order is kept and one warning names both hooks and both tokens. A lone vendor
+`allow` passes through. The reason is mechanical: a token with no canonical form
+cannot be composed, so a total order and one kept token keep the answer
+deterministic. Stripping a vendor verdict removes only the verdict and reason
+leaves and the parents that removal emptied.
+
 **C-004 — per-`(vendor, event)` response projection.** The v1 table. `⊘` = the
 canonical field has no equivalent ⇒ dropped with a one-time warning
 (`Degraded`); a tier requiring it is `Declined`, never degraded. The claude
@@ -1877,6 +1923,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#430) | **A9: vendor response passthrough.** Optional `vendor` member, per-client objects merged in run order, paths the row writes or forbids removed with a warning and written over by the composed answer, an audit line of key paths. Claude 2.1.335 `SessionStart` `sessionTitle` applied live 2026-12-03.Verdict order: deny, ask, client-specific token, allow; two different client-specific tokens keep the first and warn. |
 | 2026-12-03 | Hook parity loop (#425) | **C-004 amendment: user-message and stop columns.** `systemMessage` carries a user message on Claude, Codex and Qoder at all four events; `continue` and `stopReason` carry a stop on Claude (all four), Codex (not `PreToolUse`) and Qoder (not `SessionStart`); Copilot carries none. Composition: the user message is the first non-empty from gatekeepers, mutators, observers. Claude 2.1.335 and Codex 0.173.0 live-run 2026-12-03; Qoder and Copilot not run. |
 | 2026-12-03 | Hook parity loop (#422) | **D4 amendment: an observer may add context and a user message**, never a verdict, rewrite or stop; contexts join with `\n` in run order. Risk row 12 and the Copilot `SessionStart` row follow (the flat `additionalContext` now has a delivery path). Claude 2.1.335 and Codex 0.173.0 live-verified 2026-12-03; Qoder (no login) and Copilot (not installed) not run. |
 | 2026-12-03 | Hook parity loop (#426) | **C-002 amendment: seven optional envelope members** (`tool_result`, `tool_call_id`, `transcript_path`, `permission_mode`, `last_assistant_message`, `stop_hook_active`, `session_source`) after `raw`, `null` when the client sent nothing, `schema` stays 1. Claude 2.1.335 `PostToolUse` fill live-verified 2026-12-03; other clients' cells documented, not verified. |

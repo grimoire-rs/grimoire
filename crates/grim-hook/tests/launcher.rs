@@ -192,6 +192,19 @@ fn codex_pre_tool_use(script: &str) -> Value {
 }
 
 #[test]
+fn a_claude_gatekeeper_answering_only_a_vendor_defer_writes_it_with_the_echo() {
+    let f = Fixture::new();
+    let script =
+        r#"cat >/dev/null; printf '%s' '{"vendor":{"claude":{"hookSpecificOutput":{"permissionDecision":"defer"}}}}'"#;
+    f.write_table(&Fixture::table_of(vec![f.row("g", "gatekeeper", script)]));
+    let out = f.run(&["claude", "PreToolUse", ROOT], f.stdin(PAYLOAD.as_bytes()));
+    assert_exit(&out, 0);
+    let doc: Value = serde_json::from_str(&out.stdout).unwrap_or_else(|e| panic!("{e}: {:?}", out.stdout));
+    assert_eq!(doc["hookSpecificOutput"]["permissionDecision"], "defer", "{doc}");
+    assert_eq!(doc["hookSpecificOutput"]["hookEventName"], "PreToolUse", "{doc}");
+}
+
+#[test]
 fn a_codex_deny_carries_its_reason_nested_and_top_level() {
     let doc = codex_pre_tool_use(r#"cat >/dev/null; printf '%s' '{"decision":"deny","reason":"r"}'"#);
     let nested = &doc["hookSpecificOutput"];
@@ -246,6 +259,54 @@ fn an_observers_context_reaches_claude_after_a_gatekeepers_context() {
     let context = doc["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
     let (first, second) = (context.find("from the gatekeeper"), context.find("from the observer"));
     assert!(first.is_some() && second.is_some() && first < second, "{doc}");
+}
+
+#[test]
+fn a_raw_vendor_allow_never_overrides_a_composed_deny() {
+    let f = Fixture::new();
+    let script = r#"cat >/dev/null; printf '%s' '{"decision":"deny","reason":"nope","vendor":{"claude":{"hookSpecificOutput":{"permissionDecision":"allow","extra":1}}}}'"#;
+    f.write_table(&Fixture::table_of(vec![f.row("g", "gatekeeper", script)]));
+    let out = f.fire();
+    assert_exit(&out, 0);
+    let doc: Value = serde_json::from_str(&out.stdout).unwrap_or_else(|e| panic!("{e}: {:?}", out.stdout));
+    assert_eq!(doc["hookSpecificOutput"]["permissionDecision"], "deny", "{doc}");
+    assert_eq!(doc["hookSpecificOutput"]["extra"], 1, "{doc}");
+}
+
+#[test]
+fn a_vendor_deny_beats_a_later_canonical_allow() {
+    let f = Fixture::new();
+    let vendor_deny =
+        r#"cat >/dev/null; printf '%s' '{"vendor":{"claude":{"hookSpecificOutput":{"permissionDecision":"deny"}}}}'"#;
+    f.write_table(&Fixture::table_of(vec![
+        f.row("a", "gatekeeper", vendor_deny),
+        f.row("b", "gatekeeper", ALLOW),
+    ]));
+    let out = f.fire();
+    assert_exit(&out, 0);
+    let doc: Value = serde_json::from_str(&out.stdout).unwrap_or_else(|e| panic!("{e}: {:?}", out.stdout));
+    assert_eq!(doc["hookSpecificOutput"]["permissionDecision"], "deny", "{doc}");
+    assert_eq!(
+        doc["hookSpecificOutput"]["permissionDecisionReason"], "denied by grim hook guard/a",
+        "{doc}"
+    );
+}
+
+#[test]
+fn a_lone_codex_vendor_block_carries_the_fallback_reason() {
+    let doc = codex_pre_tool_use(r#"cat >/dev/null; printf '%s' '{"vendor":{"codex":{"decision":"block"}}}'"#);
+    assert_eq!(doc["decision"], "block", "{doc}");
+    assert_eq!(doc["reason"], "denied by grim hook guard/g", "{doc}");
+}
+
+#[test]
+fn a_vendor_member_that_is_not_an_object_withholds_a_gatekeeper() {
+    let f = Fixture::new();
+    let script = r#"cat >/dev/null; printf '%s' '{"vendor":{"claude":3}}'"#;
+    f.write_table(&Fixture::table_of(vec![f.row("g", "gatekeeper", script)]));
+    let out = f.fire();
+    assert_exit(&out, 1);
+    assert!(out.stdout.is_empty(), "{:?}", out.stdout);
 }
 
 #[test]

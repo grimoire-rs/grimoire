@@ -277,6 +277,7 @@ members are ignored.
 | `user_message` | string | a message for the user, not the model; where each client shows it is in the table below |
 | `stop` | boolean | `true` asks the client to end the run |
 | `stop_reason` | string | the text shown with a stop; grim uses `reason` when this is empty |
+| `vendor` | object of objects | members written as they are into one client's answer, keyed by client name; see [Vendor fields](#handler-vendor) |
 
 `user_message` and `stop` reach a client only where it has a field for them.
 Grim drops one that has no field with a warning.
@@ -318,6 +319,78 @@ client's approval prompt.
 Empty or whitespace-only output from a handler that exited 0 is no opinion.
 Output that does not parse as JSON is no opinion plus a warning, and it
 withholds a gatekeeper. Grim reads at most 64 KiB of stdout.
+
+#### Vendor fields {#handler-vendor}
+
+A client can take response fields that grim's members do not cover. The
+`vendor` member carries them. Its keys are client names, and each value is an
+object. For one invocation grim uses only the object of the invoking client.
+The answers of other clients never see it, and grim ignores it without a
+warning.
+
+```json
+{"vendor": {"claude": {"hookSpecificOutput": {"sessionTitle": "Release triage"}}}}
+```
+
+An observer at `SessionStart` can return this answer. Claude Code 2.1.335
+applied the title in a run on 2026-12-03, and its session transcript held the
+title. A gatekeeper cannot be declared at `SessionStart`, and `grim build`
+refuses it with exit 65.
+
+When several hooks return a `vendor` object for one client, grim merges them in
+run order. Objects merge key by key, arrays and scalars replace, and the later
+hook wins. Grim writes the merged object into the answer as JSON, so a value
+cannot break the answer's framing, and it keeps the value as given. The audit
+trail records one debug line with the sorted key paths and never a value.
+
+Grim first removes every path it writes itself, with one warning per path.
+Then it writes its own answer over the object. The reason is mechanical: those
+paths hold the answer of every hook that ran, and one hook's raw write would
+overwrite the rest. Every other path reaches the client unchanged. A path
+is reserved at an event only where that event's row writes or forbids it.
+
+The client's own verdict path is the one exception. A gatekeeper can write the
+client's own verdict token there, such as `defer` at
+`hookSpecificOutput.permissionDecision` for Claude Code. Its reason path
+travels with it. Grim does not check a token it has no canonical form for, so
+the client decides what that value means.
+
+```json
+{"vendor": {"claude": {"hookSpecificOutput": {"permissionDecision": "defer"}}}}
+```
+
+Grim ranks verdicts from most to least restrictive: `deny`, `ask`, a
+client-specific token, `allow`.
+
+- A vendor `deny` or `ask` token counts as that decision, with its vendor
+  reason as the reason. Deny-wins composition then applies, so it beats another
+  hook's `allow`.
+- A `decision` of `deny` or `ask` beats a client-specific token. Grim removes
+  the vendor verdict with a warning, so `deny` and `defer` together give `deny`.
+- A client-specific token beats `allow`. It keeps its vendor reason as written.
+- A lone vendor `allow` passes through unchanged.
+
+When two hooks write different client-specific tokens, grim keeps the first in
+run order and warns once, naming both hooks and both tokens. A mutator or an
+observer cannot carry a verdict: grim removes it with a warning. On 2026-12-03,
+Claude Code 2.1.335 ended a `-p` run with `tool_deferred` after a gatekeeper
+wrote `defer`, and the command did not run.
+
+| Client | Paths grim owns |
+|---|---|
+| [Claude Code][claude] | `hookSpecificOutput.hookEventName`, `.additionalContext`, `.permissionDecision`, `.permissionDecisionReason`, `.updatedInput`, `.updatedToolOutput`; top level `decision`, `reason`, `continue`, `stopReason`, `systemMessage`, `updatedInput` |
+| [Codex][codex] | the same names, except `.updatedToolOutput`; `hookEventName` is written at every event except `Stop` |
+| [Qoder][qoder] | `hookSpecificOutput.hookEventName`, `.additionalContext`, `.permissionDecision`, `.permissionDecisionReason`, `.updatedToolOutput`; top level `continue`, `stopReason`, `systemMessage`, `decision`, `updatedInput` |
+| [Copilot][copilot] | `hookSpecificOutput.permissionDecision`, `.permissionDecisionReason`, `.updatedInput`, `.additionalContext`; top level `additionalContext`, `modifiedResult`, `decision`, `reason`, `updatedInput` |
+
+The other clients reserve the fields their own rows write, by the same rule.
+The echo of the event name stays unconditional on a row that has one. An answer
+with a `hookSpecificOutput` object from a `vendor` field still gets
+`hookEventName`.
+
+A `vendor` value that is not an object of objects, such as `{"claude": 3}`,
+rejects the whole answer. It counts as no opinion plus a warning, and it
+withholds a gatekeeper.
 
 ### Tiers {#handler-tiers}
 
