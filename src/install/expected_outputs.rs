@@ -483,12 +483,11 @@ mod tests {
 
     /// Codex and Copilot host hooks at global scope only (amendment A1): their
     /// registration file is a tracked repository file. A project-scope pass
-    /// must not report them pending — nothing could clear it. Qoder follows the
-    /// same rule (A8, D-2) now that C-121 passed.
+    /// must not report them pending — nothing could clear it.
     #[test]
     fn the_own_file_hook_clients_are_expected_at_global_scope_only() {
         let dir = tempfile::tempdir().unwrap();
-        for client in [ClientTarget::Codex, ClientTarget::Copilot, ClientTarget::Qoder] {
+        for client in [ClientTarget::Codex, ClientTarget::Copilot] {
             let global = InstallTarget::new(dir.path(), ConfigScope::Global, vec![client]);
             assert_eq!(
                 expected_clients(ArtifactKind::Hook, "shell-guard", &global),
@@ -517,14 +516,14 @@ mod tests {
     }
 
     /// C-103 / C-107 over every client: with all of `ClientTarget::ALL`
-    /// selected, the expected hook targets are exactly claude at project
-    /// scope and claude, codex, copilot and qoder at global scope (C-121
-    /// passed, WP-02).
+    /// selected, the expected hook targets are exactly claude and qoder at
+    /// project scope (qoder arms in its per-clone local settings file) and
+    /// claude, codex, copilot and qoder at global scope (C-121 passed, WP-02).
     #[test]
     fn c107_expected_hook_clients_over_every_client() {
         let dir = tempfile::tempdir().unwrap();
         for (scope, expected) in [
-            (ConfigScope::Project, vec![ClientTarget::Claude]),
+            (ConfigScope::Project, vec![ClientTarget::Claude, ClientTarget::Qoder]),
             (
                 ConfigScope::Global,
                 vec![

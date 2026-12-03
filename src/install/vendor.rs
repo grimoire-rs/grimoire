@@ -720,7 +720,7 @@ pub trait Vendor {
     /// | claude | [`SpliceConfig`](HookSurface::SpliceConfig) | `settings.json` / `settings.local.json`, both scopes |
     /// | codex | [`OwnFile`](HookSurface::OwnFile) | `$CODEX_HOME/hooks.json`, **global only** (A1) |
     /// | copilot | [`OwnFile`](HookSurface::OwnFile) | `~/.copilot/hooks/grim.json`, **global only** (A1) |
-    /// | qoder | [`SpliceConfig`](HookSurface::SpliceConfig) | `$QODER_CONFIG_DIR`/`~/.qoder` `settings.json`, **global only** (A8) |
+    /// | qoder | [`SpliceConfig`](HookSurface::SpliceConfig) | `$QODER_CONFIG_DIR`/`~/.qoder` `settings.json`, or the per-clone `.qoder/settings.local.json` at project scope |
     /// | warp, zed | `None` | **no hook mechanism exists** — the only two of 17 surveyed clients with none |
     /// | agents | `None` | the synthetic zero-detection fallback client; there is no product behind it to register into |
     /// | cursor, gemini, droid, antigravity, junie | `None` | splice-shaped surfaces, deferred to ADR phase 3 |
@@ -1888,8 +1888,6 @@ mod tests {
         // answer is deliberately scope-blind.
         ("codex", ArtifactKind::Hook, ConfigScope::Project),
         ("copilot", ArtifactKind::Hook, ConfigScope::Project),
-        // Qoder (ADR amendment A8, D-2): `.qoder/settings.json` is tracked too.
-        ("qoder", ArtifactKind::Hook, ConfigScope::Project),
     ];
 
     #[test]

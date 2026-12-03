@@ -668,6 +668,58 @@ def test_a_project_hook_arms_with_nothing_armable_in_the_workspace(
     assert not _rows(runner)[0]["payload_dir"].startswith(str(project_dir))
 
 
+def test_a_project_install_puts_no_machine_path_in_a_tracked_file(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    """Every client that arms at project scope writes only files git ignores,
+    so no tracked or trackable file names `$GRIM_HOME`, the launcher or the
+    home directory. Codex and copilot arm at global scope only.
+    """
+    subprocess.run(["git", "init", "-q", str(project_dir)], check=True)
+    hook = _publish_hook(unique_repo)
+    write_config(project_dir, hooks={"shell-guard": hook.fq}, options={"clients": '["claude", "qoder", "codex", "copilot"]'})
+    (project_dir / ".qoder").mkdir(exist_ok=True)
+    runner = grim_at(project_dir)
+    runner.run("config", "set", "options.experimental.hooks", "true")
+    runner.run("lock")
+    runner.run("install", "--trust-hooks")
+    assert {r["client"] for r in _rows(runner)} >= {"claude", "qoder"}, "positive control: both arm"
+
+    listed = subprocess.run(
+        ["git", "-C", str(project_dir), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split("\0")
+    machine = [str(runner.grim_home), runner.env["HOME"]]
+    leaks = [
+        name
+        for name in filter(None, listed)
+        if any(m in (project_dir / name).read_text(encoding="utf-8", errors="replace") for m in machine)
+    ]
+    assert leaks == [], f"a tracked file received a machine path: {leaks}"
+    ignored = (project_dir / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    assert ".claude/settings.local.json" in ignored and ".qoder/settings.local.json" in ignored
+
+
+def test_codex_project_install_writes_nothing_and_status_names_the_tracked_file_reason(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    subprocess.run(["git", "init", "-q", str(project_dir)], check=True)
+    hook = _publish_hook(unique_repo)
+    write_config(project_dir, hooks={"shell-guard": hook.fq}, options={"clients": '["claude", "codex"]'})
+    runner = grim_at(project_dir)
+    runner.run("config", "set", "options.experimental.hooks", "true")
+    runner.run("lock")
+    runner.run("install", "--trust-hooks")
+
+    assert not (project_dir / ".codex").exists()
+    row = next(i for i in runner.json("status")["items"] if i["kind"] == "hook")
+    codex = next(a for a in row["arming"] if a["client"] == "codex")
+    assert codex["cause"] == "client-has-no-hook-surface"
+    assert ".codex/hooks.json" in codex["message"] and "machine path" in codex["message"], codex
+
+
 def test_status_reports_a_trust_hooks_flag_arming_as_armed_not_gated(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:

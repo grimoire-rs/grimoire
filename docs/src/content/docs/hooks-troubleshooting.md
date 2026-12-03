@@ -39,14 +39,16 @@ It answers for that one run. Its alias `--trust-hooks` works too.
 
 ## Warning: a client hosts hooks at global scope only {#global-only}
 
-A project install warns that Codex, Copilot, or Qoder hosts hooks at global
-scope only, and suggests `--global`. The hook arms for Claude and skips that
+A project install warns that Codex or Copilot hosts hooks at global scope only,
+and suggests `--global`. The hook arms for Claude and Qoder and skips that
 client.
 
 This issue occurs when a project declares a hook and a client that keeps its
-project-scope hooks in a tracked repository file is selected. Grim will not
-write an armable file into a repository, so those clients arm only from a global
-declaration.
+project-scope hooks in a tracked repository file is selected. Codex loads hook
+files only from tracked layers, such as `.codex/hooks.json`. Copilot loads them
+from tracked `.github/hooks/*.json` and `.github/copilot/settings.json`. Grim
+will not write an armable file into a repository, so those clients arm only from
+a global declaration.
 
 To arm the hook for that client, turn the feature on globally with
 `grim config set --global options.experimental.hooks true`. Then declare the

@@ -9259,8 +9259,9 @@ mod tests {
         assert_eq!((hosting, declining), (13, 6));
     }
 
-    /// C-103: `Hook` reads the hook surface, never `kind_support`. Qoder is
-    /// global-only (C-121 passed, WP-02): `true` global, `false` project.
+    /// C-103: `Hook` reads the hook surface, never `kind_support`. Codex and
+    /// Copilot are global-only for hooks; Qoder arms in its per-clone
+    /// `.qoder/settings.local.json`.
     #[test]
     fn client_supports_kind_reads_hook_from_the_hook_surface() {
         let ws = Path::new("/ws");
@@ -9287,7 +9288,7 @@ mod tests {
             ws,
             ConfigScope::Global
         ));
-        for client in [ClientTarget::Codex, ClientTarget::Copilot, ClientTarget::Qoder] {
+        for client in [ClientTarget::Codex, ClientTarget::Copilot] {
             assert!(
                 client_supports_kind(client, ArtifactKind::Hook, ws, ConfigScope::Global),
                 "{client}"
@@ -9297,6 +9298,18 @@ mod tests {
                 "{client}'s hook file is a TRACKED repository file (A1, I1)"
             );
         }
+        assert!(client_supports_kind(
+            ClientTarget::Qoder,
+            ArtifactKind::Hook,
+            ws,
+            ConfigScope::Global
+        ));
+        assert!(client_supports_kind(
+            ClientTarget::Qoder,
+            ArtifactKind::Hook,
+            ws,
+            ConfigScope::Project
+        ));
         let armable = [
             ClientTarget::Claude,
             ClientTarget::Codex,

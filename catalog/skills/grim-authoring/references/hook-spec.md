@@ -557,16 +557,18 @@ consumer would refuse should not be publishable in the first place.
 ## Which Clients
 
 Hooks are the narrowest kind grim publishes. Only **Claude**, **Codex**,
-**Copilot**, and **Qoder** name a hook registration surface at all, and
-only Claude hosts one at *project* scope — Codex's and Copilot's
-registration files are tracked repository files, and Qoder is global-scope
-by policy, so grim writes all three at global scope only. Qoder also
-declines a `PreToolUse` `mutator` at every scope. Its hook schema has no
-input rewrite field, so that entry is `declined`, never degraded. A `PostToolUse` result rewrite follows its documentation and was
-not run. Qoder's registration is unverified: no Qoder hook
-has been seen firing from a grim registration yet. Every other client
-declines hooks. Hooks arm on Linux and macOS; on Windows they arm for Claude
-only, and every other client reports `not-armed` with cause
+**Copilot**, and **Qoder** name a hook registration surface at all. Claude and
+Qoder host one at *project* scope, in a local file git ignores
+(`.claude/settings.local.json`, `.qoder/settings.local.json`), and grim adds
+that file to `.git/info/exclude`. Codex's and Copilot's project registration
+files are tracked repository files, so grim writes those two at global scope
+only. Qoder declines a `PreToolUse` `mutator` at every scope. Its hook schema
+has no input rewrite field, so that entry is `declined`, never degraded. A
+`PostToolUse` result rewrite follows its documentation and was not run.
+Qoder's registration is unverified at both scopes: no Qoder hook has been seen
+firing from a grim registration yet. Every
+other client declines hooks. Hooks arm on Linux and macOS. On Windows they arm
+for Claude only, and every other client reports `not-armed` with cause
 `platform-unsupported`.
 
 Copilot's hooks cover `PreToolUse`, `PostToolUse` and `SessionStart` only.
@@ -577,8 +579,7 @@ original command while the rewritten one runs. An input rewrite uses
 `modifiedResult`. GitHub's Copilot **cloud agent** is
 deliberately excluded: it reads `.github/hooks/*.json` from the pushed
 branch, which would put an armable file in the repository, so no hook runs
-there ([why][copilot-cloud]). Codex shows a plain tick in the clients
-matrix, but its arming is still global-scope only
+there ([why][copilot-cloud]). Codex's arming is global-scope only
 ([global-only clients][global-only]). Run `grim hook list` (the JSON
 `arming` array) to see per-client declines instead of guessing. Event
 tables: [Copilot][gap-copilot], [Codex][gap-codex], [Qoder][gap-qoder].

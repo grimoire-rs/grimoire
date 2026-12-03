@@ -3,14 +3,14 @@
 """Qoder hooks (ADR amendment A8), the C-121 pass branch.
 
 C-121 passed on 2026-09-28 against `qodercli` 1.1.64
-(`research_hooks_qoder_copilot_schemas.md` § 5), so Qoder arms hooks at
-**global scope only** (D-2) by splicing marked elements into
-`$QODER_CONFIG_DIR|~/.qoder/settings.json` — the same file grim's Qoder MCP
-entries live in.
+(`research_hooks_qoder_copilot_schemas.md` § 5), so Qoder arms hooks by
+splicing marked elements into `$QODER_CONFIG_DIR|~/.qoder/settings.json` — the
+same file grim's Qoder MCP entries live in — and, at project scope, into the
+per-clone `.qoder/settings.local.json`.
 
 Scenarios: **S-103** (global arming across claude/codex/copilot/qoder, and an
-unparseable surface reading `not-armed` with exit 0), **S-104** (project scope
-skips qoder and points at `--global`), **S-105** / **C-123** (the user's own
+unparseable surface reading `not-armed` with exit 0), **S-1401** to **S-1403** (project scope
+arms qoder in its per-clone file; codex and copilot stay global-only), **S-105** / **C-123** (the user's own
 Qoder hooks, keys and grim's MCP entry survive arm, re-arm and uninstall) and
 **C-124** (a re-converge writes zero bytes to all four surfaces).
 """
@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -246,31 +247,75 @@ def test_unparseable_surface_not_armed(grim, registry: str, unique_repo: str) ->
 
 
 # ---------------------------------------------------------------------------
-# S-104 — qoder is global-only
+# Project scope — qoder arms in its per-clone `settings.local.json`
 # ---------------------------------------------------------------------------
 
 
-def test_project_scope_skips_qoder_and_points_at_global(grim_at, project_dir: Path, registry: str, unique_repo: str) -> None:
-    """**S-104.** A project install with qoder selected skips qoder with a
-    warning that says hooks are global-only there and points at `--global`;
-    `.qoder/settings.json` is a tracked repository file (A1). Claude arms.
-    """
+def _project_install(grim_at, project_dir: Path, unique_repo: str, clients: str = '["qoder"]'):
     hook = _publish_hook(unique_repo)
-    write_config(project_dir, hooks={"shell-guard": hook.fq}, options={"clients": '["claude", "qoder"]'})
-    (project_dir / ".qoder").mkdir()
+    write_config(project_dir, hooks={"shell-guard": hook.fq}, options={"clients": clients})
+    (project_dir / ".qoder").mkdir(exist_ok=True)
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
+    return runner
+
+
+def test_project_scope_arms_qoder_in_its_local_file_and_excludes_it(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    """**S-1401.** A project install with qoder selected writes the launcher
+    element into `.qoder/settings.local.json`, lists that file in
+    `.git/info/exclude`, and leaves the tracked `.qoder/settings.json` alone.
+    """
+    subprocess.run(["git", "init", "-q", str(project_dir)], check=True)
+    runner = _project_install(grim_at, project_dir, unique_repo)
 
     result = runner.run("install", "--trust-hooks", check=False)
     assert result.returncode == 0, result.stderr
-    warning = next(
-        (line for line in result.stderr.splitlines() if "qoder" in line and not line.startswith("clients: ")), ""
-    )
-    assert "shell-guard" in warning and "--global" in warning, result.stderr
-    assert "global-only" in warning, result.stderr
-    assert not (project_dir / ".qoder" / "settings.json").exists(), "nothing armable in a tracked file"
-    assert [r["client"] for r in _rows(runner)] == ["claude"], "POSITIVE CONTROL: claude must arm"
+    local = json.loads((project_dir / ".qoder" / "settings.local.json").read_text(encoding="utf-8"))
+    assert len(_marked(local)) == 1, local
+    assert not (project_dir / ".qoder" / "settings.json").exists()
+    exclude = (project_dir / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
+    assert ".qoder/settings.local.json" in exclude, exclude
+    assert [r["client"] for r in _rows(runner)] == ["qoder"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="creating a directory symlink needs a privilege on Windows")
+def test_project_scope_never_writes_through_a_qoder_dir_linked_out_of_the_workspace(
+    grim_at, project_dir: Path, registry: str, unique_repo: str, tmp_path: Path
+) -> None:
+    """**S-1402.** A `.qoder` link that leaves the workspace takes no write;
+    the run warns `not armed for qoder` and still exits 0.
+    """
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    runner = _project_install(grim_at, project_dir, unique_repo)
+    (project_dir / ".qoder").rmdir()
+    (project_dir / ".qoder").symlink_to(outside, target_is_directory=True)
+
+    result = runner.run("install", "--trust-hooks", check=False)
+    assert result.returncode == 0, result.stderr
+    assert list(outside.iterdir()) == [], "nothing may land behind the link"
+    assert any("not armed for qoder" in line for line in result.stderr.splitlines()), result.stderr
+    assert _rows(runner) == [], "nothing may arm through the link"
+
+
+def test_project_scope_still_skips_codex_and_copilot(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    """**S-1403.** Codex and Copilot stay global-only: a project install writes
+    nothing for them and the warning still points at `--global`; qoder arms.
+    """
+    runner = _project_install(grim_at, project_dir, unique_repo, clients='["qoder", "codex", "copilot"]')
+
+    result = runner.run("install", "--trust-hooks", check=False)
+    assert result.returncode == 0, result.stderr
+    for client in ("codex", "copilot"):
+        warning = next((l for l in result.stderr.splitlines() if client in l and "--global" in l), "")
+        assert "global-only" in warning, result.stderr
+    assert not (project_dir / ".codex").exists() and not (project_dir / ".copilot").exists()
+    assert [r["client"] for r in _rows(runner)] == ["qoder"], "POSITIVE CONTROL: qoder must arm"
 
 
 # ---------------------------------------------------------------------------

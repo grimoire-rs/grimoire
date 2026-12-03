@@ -123,13 +123,13 @@ Both are `state: not-armed`. Do not downgrade either to a warning.
 The client-side registration is a `sync_config` **projection, never a
 recorded `ClientOutput`** — deliberately not built by copying
 `install_mcp`'s record-a-`ClientOutput`-per-registration shape, because that
-shape is the orphaned-registration bug behind issues #54/#55. Claude splices
-`.claude/settings.local.json` at project scope; Codex (`hooks.json`) and
+shape is the orphaned-registration bug behind issues #54/#55. Claude and Qoder splice
+`.claude/settings.local.json` and `.qoder/settings.local.json` at project scope, and grim adds the file it wrote to `.git/info/exclude` (never the tracked `.gitignore`: that would be an unrequested diff in the user's repository); Codex (`hooks.json`) and
 Copilot (`hooks/grim.json`) get a whole file grim writes and deletes — but
 only while its bytes match the SHA-256 grim recorded when it last wrote them
 (`$GRIM_HOME/hooks/owned_files/`). Any other file at that path is the user's:
 never overwritten or deleted, and reported `not-armed` / `surface-user-owned`. **A splice surface that is a symlink is written *through* the link** (dotfiles layouts, issue #117), the link kept; at project scope a surface whose resolved path escapes the workspace — a linked file or a linked parent such as `.claude` — is refused (reported `not-registered`), because a cloned repo can plant one at an armable file (T3). This differs from MCP's `AllowRelocatedFile`, which permits any escape, on purpose. Only three of eighteen clients
-arm at all, and only Claude at project scope — the reason is not scheduling
+arm at all, and only Claude and Qoder at project scope (Qoder's file is a local one the client treats as local, so I1 holds) — the reason for Codex and Copilot is not scheduling
 but that a committed registration makes the *executed binary path*
 environment-derived (CWE-426), which every grim control is downstream of.
 `docs/src/clients.md` `{#gap-hooks}` is the enforced matrix; trust it over
