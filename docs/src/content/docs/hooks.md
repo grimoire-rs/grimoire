@@ -151,6 +151,76 @@ exception. It warns that the hook stays armed, for every hook the edit drops
 from the lock, not only when the removed target is a hook. The next `grim install`
 converges the hooks to what is declared, and disarms it.
 
+## Client overrides {#client-overrides}
+
+A hook can pass fields to one client's registration. Put them in a
+`[hooks.<client>]` table beside the entry in `hook.toml`:
+
+```toml
+[[hooks]]
+id   = "audit"
+event = "PostToolUse"
+tier = "observer"
+argv = ["sh", "${GRIM_HOOK_DIR}/audit.sh"]
+
+[hooks.claude]
+statusMessage = "auditing"
+timeout = 10
+```
+
+Every key of the table except `event` and `handler` goes into that client's
+handler element, after the keys grim writes. No other client sees it. Grim does
+not check a key against the client, so the client decides what it does with a
+field it does not know.
+
+`timeout` is a positive integer number of seconds for every client. Grim
+converts it for Gemini, which counts milliseconds. It replaces the element's
+timeout, and the launcher's own budget for the hook becomes the shorter of the
+entry's `timeout` and the override. A zero, negative or non-integer value is
+refused at `grim build` with exit code 65.
+
+### Keys grim keeps {#client-overrides-reserved}
+
+A key that grim writes itself is refused at `grim build` with exit code 65.
+Each one points the client at grim's launcher or marks the element as grim's.
+A value from the table would replace the launcher or break ownership.
+
+- **Every client:** `type`, `command`, `args`, `exec`, `bash`, `powershell`,
+  `command_windows`, `commandWindows`, `shell`, `matcher`, `hooks` and the
+  ownership marker.
+- **Gemini:** `name`. **Antigravity:** `grimoire`. **Kiro:** `name`, `trigger`,
+  `action` and `enabled`. **Cursor:** `failClosed` on a `gatekeeper`.
+- Droid and Junie keep nothing beyond the first list.
+
+`async` or `asyncRewake` set to `true` on a `gatekeeper` or `mutator` is also
+refused. A background run's output is never read, so its verdict could not
+reach the client. On Claude, an `if` at an event outside the six it honours
+builds with a warning, and the hook never runs there.
+
+### Hooks with different fields {#client-overrides-sharing}
+
+Hooks with no fields for a client share one registered element, as before.
+A hook with fields gets an element of its own, and an element is shared only
+between hooks whose fields are equal. The launcher runs only the hooks of the
+element it was called from, so a hook never runs twice because of another
+hook's fields.
+
+A `mutator` with any field is declined for that client, and `grim status`
+reports it `not-registered`. The client would merge two input rewrites in an
+order grim cannot define. On Codex, only an element that carries fields is a
+new command, so only those hooks ask for approval again.
+
+What a client does with two identical commands is its own rule, and it is
+documented, not verified by a run (2026-12-03). Claude Code documents that the
+same handler in more than one settings file runs once, and says nothing about
+identical entries in one file. Codex appends hooks from every source without
+merging them, so it may run two. Grim writes one element per distinct
+registration, so the case needs a registration that grim did not write.
+
+Claude Code 2.1.335 wrote `statusMessage` into the element in a run on
+2026-12-03. Whether the client shows the text is documented, not verified: a
+`-p` run shows none, and the display needs an interactive session.
+
 ## Handler contract {#handler-contract}
 
 A handler is the program a `[[hooks]]` entry names with `argv` or `command`. It

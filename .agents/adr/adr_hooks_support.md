@@ -1465,6 +1465,48 @@ command hash and asks for approval again. Live: Claude 2.1.335 and Codex 0.173.0
 rewrote `echo one > out.txt` to `echo two > out.txt` on 2026-12-03 and the file
 held `two`. Copilot not run (owner step).
 
+**A12 — registration passthrough, partition roots, reserved keys (2026-12-03, #429).**
+Every key of a hook's `[hooks.<client>]` table except `event` and `handler` is
+that client's passthrough map, written into that client's handler element after
+grim's own keys and into no other client's. No lock or `DispatchEntry` field
+changes. Sharing: a hook with an empty map for a client stays on the base root
+and base element, byte-identical to 0.17.0. A hook with a non-empty map goes to
+a *partition root*, token `mint(key, root ‖ 0x00 ‖ hex16(sha256(canonical JSON
+of the map)))`. Equal maps share one element, differing maps get one each, and
+`same_element` compares the map too. An older launcher treats a partition root
+as any other root, so the right rows run. Converge removes a partition root's
+rows and element once no current hook's map produces it. `status` and `hook
+list` read the base root and every partition root of the scope. The client
+composes across partitions, because each element is one launcher call (deny
+wins, contexts joined). Codex: only an element that carries fields gets a new
+command text and hash, so only those hooks ask for approval again, and every
+new-shape group is written after every base group so a base group's index
+never shifts. A `mutator` with a non-empty map declines `PartitionedMutator`:
+its element would sit beside the base element, and two client-merged input
+rewrites have no defined order. `timeout` in the map replaces the element's
+timeout and is a positive integer in seconds for every client (Gemini's
+millisecond field is converted); the dispatch row's `timeout` becomes
+`min(entry timeout, override)` so the launcher run fits inside the client's.
+Build refuses (exit 65): a reserved key (`VendorFieldReserved`), `async` or
+`asyncRewake` set true on a `gatekeeper` or `mutator` (`AsyncVerdictTier`: a
+background run's stdout is never read, so the verdict cannot reach the client),
+and a zero, negative or non-integer `timeout` (`VendorFieldInvalid`). Claude `if`
+at an event outside its six warns and registers. Reserved keys hold what grim
+must own for the launcher to run and for ownership to hold: `type`, `command`,
+`args`, `exec`, `bash`, `powershell`, `command_windows`, `commandWindows`,
+`shell`, `matcher`, `hooks` and the ownership marker key; plus, per client
+(`VENDOR_RESERVED_REGISTRATION_KEYS`), Gemini `name`, Antigravity `grimoire`
+(its entry key), Kiro `name`, `trigger`, `action` and `enabled`, and Cursor
+`failClosed` on a gatekeeper. Droid and Junie reserve nothing beyond the fixed
+list. Each key has a mechanical reason: it points the client at the launcher or
+marks the element as grim's. A key outside the list reaches the client
+unchecked, so the author can set every vendor field the client reads. The
+response-side reserved paths are A9's. Live: Claude 2.1.335 wrote
+`statusMessage` into the element on 2026-12-03; the status text itself needs an
+interactive run (owner step). The fixture `test/tests/test_old_grim_hooks.py`
+drives the real 0.17.0 against these elements; see the dispatcher ADR changelog
+for what a 0.17.0 install leaves behind.
+
 **C-004 — per-`(vendor, event)` response projection.** The v1 table. `⊘` = the
 canonical field has no equivalent ⇒ dropped with a one-time warning
 (`Degraded`); a tier requiring it is `Declined`, never degraded. The claude
@@ -2021,6 +2063,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#429) | **A12: registration passthrough, partition roots, reserved keys.** `[hooks.<client>]` keys other than `event` and `handler` reach that client's element; non-empty maps get a partition root and element; reserved-key set and per-client list; `timeout` override in seconds; a `mutator` with a map declines. Claude 2.1.335 `statusMessage` element live 2026-12-03; display not run. |
 | 2026-12-03 | Hook parity loop (#427) | **A11: mutator on shell-command tools; Decision K superseded.** `mutator` registers on `Bash` and match-all; rewrite field per client (Claude, Codex, Copilot; Qoder declines); Copilot's transcript shows the original command, documented; a longer mutator timeout lengthens a shared element. Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; Copilot not run. |
 | 2026-12-03 | Hook parity loop (#423) | **C-018 / C-025 amendment: glob matchers.** A `*`/`?` glob registers as the anchored regex `^(?:…)$` on every client that writes a matcher; exact, alternation and match-all are unchanged; an empty `|` branch is refused at build (65). Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; other clients documented, not verified. |
 | 2026-12-03 | Hook parity loop (#428) | **A10: mutator at `PostToolUse`, `updated_result`.** Serial composition with the envelope `tool_result` threaded, a `deny` keeps the rewrite, per-client targets (Claude, Qoder, Copilot, Junie), Codex declines and its matrix Hook cell reads `◐`, and the Claude shape rule for a string over an object with a string `stdout`. Claude 2.1.335 live 2026-12-03; Copilot and Qoder not run. C-004 `PostToolUse` rows updated. |

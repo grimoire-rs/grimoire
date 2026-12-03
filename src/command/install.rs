@@ -548,19 +548,17 @@ fn armed_after_convergence(
     let mut out: std::collections::BTreeMap<String, Vec<crate::api::install_report::ArmedEntry>> =
         std::collections::BTreeMap::new();
     let root = crate::install::hook_registrar::root_scope_for(workspace, scope);
-    let Ok(Some(token)) = hook_dispatch::existing_root_token(grim_home, root) else {
+    let Ok(Some(_)) = hook_dispatch::existing_root_token(grim_home, root) else {
         return out;
     };
     let (table, _degrade) = crate::install::hook_registrar::read_table_logged(grim_home);
-    if let Some(entry) = table.roots.get(&token) {
-        for row in &entry.hooks {
-            out.entry(row.artifact.clone())
-                .or_default()
-                .push(crate::api::install_report::ArmedEntry {
-                    client: row.client.clone(),
-                    tier: row.tier.to_string(),
-                });
-        }
+    for row in hook_dispatch::scope_roots(&table, root).flat_map(|entry| &entry.hooks) {
+        out.entry(row.artifact.clone())
+            .or_default()
+            .push(crate::api::install_report::ArmedEntry {
+                client: row.client.clone(),
+                tier: row.tier.to_string(),
+            });
     }
     // One artifact can arm several clients and several entries per client; sorted
     // and deduped so the row is deterministic and does not repeat a pair once per

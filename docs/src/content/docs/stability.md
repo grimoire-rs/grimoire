@@ -761,6 +761,10 @@ never affects the exit code.
 - After 0.17.0, `grim build` refuses a hook `matcher` with an empty `|` branch, such as `a||b`, with exit code 65. Before, it built.
 - A `mutator` hook registers on shell-command tools such as `Bash`, and on a match-all matcher, on Claude Code, Codex and Copilot. Before, grim declined it there. Qoder still declines a `mutator`. No Hook cell in the [clients matrix](./clients.md) moved because of it. See [Rewrite a shell command](./hooks.md#handler-shell-rewrite).
 - A newly armed `mutator` with a longer `timeout` lengthens the `timeout` of a registered element it shares with another hook on the same matcher. On Codex that element is a new command, so Codex asks for approval again.
+- Every key of a hook's `[hooks.<client>]` table except `event` and `handler` reaches that client's registration after 0.17.0, including `timeout`. Before, an override in an existing manifest was captured and never written. See [Client overrides](./hooks.md#client-overrides).
+- `grim build` refuses, with exit code 65, a `[hooks.<client>]` key that grim writes itself, an `async` or `asyncRewake` set to `true` on a `gatekeeper` or `mutator`, and a `timeout` that is not a positive integer.
+- A hook with a non-empty `[hooks.<client>]` map registers under its own root in `dispatch.json`, and `grim status` and `grim hook list` read every root of the scope. A `mutator` with such a map is declined for that client and reads `not-registered`.
+- A hook with no `[hooks.<client>]` field keeps the registrations and dispatch rows grim 0.17.0 wrote, byte for byte. The one difference is the Claude global exec form in [the Claude hooks note](./upgrading.md#claude-hooks-exec-form), which came from an earlier change.
 
 ## The compatibility promise {#promise}
 

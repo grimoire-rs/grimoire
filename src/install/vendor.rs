@@ -202,6 +202,10 @@ pub enum HookDecline {
     /// The launcher path cannot be written into this client's command without
     /// ambiguity (control character, non-UTF-8, or unquotable under `cmd /C`).
     LauncherPathUnquotable,
+    /// A `mutator` whose `[hooks.<client>]` passthrough map is not empty: its
+    /// element would sit beside the base element, and two client-merged input
+    /// rewrites have no defined order.
+    PartitionedMutator,
 }
 
 impl HookDecline {
@@ -218,6 +222,10 @@ impl HookDecline {
             Self::MatcherNotLossless => "the matcher has no lossless form in this client's matcher dialect",
             Self::MatcherEmpty => "an empty matcher is rejected by at least one client and match-all on another",
             Self::LauncherPathUnquotable => "the launcher path cannot be quoted for this client's shell",
+            Self::PartitionedMutator => {
+                "a 'mutator' with registration fields would run beside the base element, and two client-merged input \
+                 rewrites have no defined order"
+            }
         }
     }
 }
@@ -887,6 +895,14 @@ pub trait Vendor {
         if self.hook_tier_support(entry.tier, event) == KindSupport::Declined {
             return Err(HookDecline::TierUnsupported);
         }
+        let mut fields = entry.passthrough(self.name());
+        // The override replaces the element's own timeout, so it leaves the map
+        // and the writer emits it under the client's timeout key.
+        let timeout_override = fields.remove("timeout").and_then(|t| t.as_u64());
+        // A timeout alone does not partition a mutator, so the check sees what remains.
+        if entry.tier == HookTier::Mutator && !fields.is_empty() {
+            return Err(HookDecline::PartitionedMutator);
+        }
         // C-025. Identity is the only translation any v1 client shares, so a
         // translatable matcher passes through verbatim into the client's own
         // STRUCTURED matcher field — never into the command text.
@@ -912,7 +928,8 @@ pub trait Vendor {
             matcher,
             command: rendered.command,
             shell: rendered.shell,
-            timeout: entry.timeout,
+            timeout: timeout_override.or(entry.timeout),
+            fields,
         })
     }
 
@@ -2814,6 +2831,75 @@ mod tests {
             };
             assert_eq!(build(&plain), build(&hostile), "{client} {scope:?}");
         }
+    }
+
+    fn passthrough_entry(tier: HookTier, table: serde_json::Value) -> HookEntry {
+        let mut entry = glob_entry("Bash");
+        entry.tier = tier;
+        entry.timeout = Some(30);
+        entry.vendor.insert("claude".to_owned(), table);
+        entry
+    }
+
+    fn register_entry(client: &str, entry: &HookEntry) -> Result<HookRegistration, HookDecline> {
+        crate::install::client_target::ClientTarget::ALL
+            .iter()
+            .find(|c| c.vendor().name() == client)
+            .unwrap()
+            .vendor()
+            .hook_registration(
+                entry,
+                CanonicalEvent::PreToolUse,
+                Path::new("/home/u/.grimoire/hooks/grim-hook"),
+                &token(ROOT),
+                HostOs::Unix,
+                ConfigScope::Global,
+            )
+    }
+
+    #[test]
+    fn passthrough_fields_reach_only_their_own_client() {
+        let entry = passthrough_entry(
+            HookTier::Observer,
+            serde_json::json!({"statusMessage": "checking", "event": "PreToolUse"}),
+        );
+        let claude = register_entry("claude", &entry).unwrap();
+        assert_eq!(
+            claude.fields,
+            [("statusMessage".to_owned(), serde_json::json!("checking"))].into()
+        );
+        for other in ["codex", "copilot", "qoder"] {
+            assert!(register_entry(other, &entry).unwrap().fields.is_empty(), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_timeout_override_replaces_the_element_timeout_and_leaves_the_map() {
+        let entry = passthrough_entry(HookTier::Observer, serde_json::json!({"timeout": 10}));
+        let got = register_entry("claude", &entry).unwrap();
+        assert_eq!(got.timeout, Some(10));
+        assert!(got.fields.is_empty());
+    }
+
+    #[test]
+    fn a_mutator_with_only_a_timeout_override_registers() {
+        let only = passthrough_entry(HookTier::Mutator, serde_json::json!({"timeout": 10}));
+        assert_eq!(register_entry("claude", &only).unwrap().timeout, Some(10));
+        let more = passthrough_entry(
+            HookTier::Mutator,
+            serde_json::json!({"timeout": 10, "statusMessage": "x"}),
+        );
+        assert_eq!(register_entry("claude", &more), Err(HookDecline::PartitionedMutator));
+    }
+
+    #[test]
+    fn a_mutator_with_registration_fields_declines_but_an_empty_map_registers() {
+        let with = passthrough_entry(HookTier::Mutator, serde_json::json!({"statusMessage": "x"}));
+        assert_eq!(register_entry("claude", &with), Err(HookDecline::PartitionedMutator));
+        // The map is per client: the same entry still registers where it is empty.
+        assert!(register_entry("codex", &with).is_ok());
+        let without = passthrough_entry(HookTier::Mutator, serde_json::json!({"event": "PreToolUse"}));
+        assert!(register_entry("claude", &without).is_ok());
     }
 
     #[test]

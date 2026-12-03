@@ -417,7 +417,7 @@ pub struct NestedGroupPath<'a> {
 /// Addresses one managed element inside a two-level nested array: a group
 /// under [`NestedGroupPath`] selected by value, then one element inside it
 /// selected by semantic identity.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct NestedHandlerPath<'a> {
     /// Where the group array lives and how its objects are shaped.
     pub group: NestedGroupPath<'a>,
@@ -427,7 +427,7 @@ pub struct NestedHandlerPath<'a> {
     /// element an upsert replaces, a removal cuts and a read reports; it must
     /// not depend on anything grim recomputes between installs, or relocating
     /// the workspace strands the element.
-    pub owned: fn(&serde_json::Value) -> bool,
+    pub owned: &'a dyn Fn(&serde_json::Value) -> bool,
 }
 
 /// Ensure the element `path.owned` accepts exists inside its group under
@@ -2565,7 +2565,7 @@ mod tests {
                 elements_key: "hooks",
             },
             group_value: matcher,
-            owned: marked,
+            owned: &marked,
         }
     }
 
@@ -2849,7 +2849,7 @@ mod tests {
     #[test]
     fn upsert_refuses_a_handler_the_predicate_rejects() {
         let owns_none = NestedHandlerPath {
-            owned: owns_nothing,
+            owned: &owns_nothing,
             ..hook_path("PreToolUse", "Bash")
         };
         let unmarked = json!({"type": "command", "command": "run"});
@@ -3073,7 +3073,7 @@ mod tests {
         // The marker is not special: a predicate that owns by `command` locates
         // an element that carries no marker at all.
         let by_command = NestedHandlerPath {
-            owned: runs_run,
+            owned: &runs_run,
             ..path
         };
         let plain = json!({"type": "command", "command": "run"});

@@ -154,6 +154,29 @@ it shares with other hooks on the same matcher. On Codex that element is a new
 command, so Codex asks you to approve it again. A 0.17.0 grim still declines
 such a hook, so after a downgrade it reads `not-registered`.
 
+### A client override reaches the client {#hooks-client-overrides}
+
+A `[hooks.<client>]` table in an existing `hook.toml`, such as `timeout = 10`,
+was read and never written to the client. After 0.17.0 grim writes every key of
+the table except `event` and `handler` into that client's registration. A hook
+that declared an override starts to use it on the next `grim install`.
+
+Check the tables of the hooks you publish and install. A key grim writes itself,
+such as `command`, fails `grim build` with exit code 65. On Codex, an
+element that carries fields is a new command, so Codex asks for approval again
+for those hooks and no others. Hooks with no override are unchanged. See
+[client overrides](./hooks.md#client-overrides).
+
+### A downgrade runs a hook with fields twice {#hooks-downgrade-partition}
+
+After a downgrade to 0.17.0, an `install` keeps the element and rows of a hook
+that carries fields, and also folds that hook into the base root. The hook then
+runs twice for each event, until the grim you downgraded from runs `grim install`
+again and converges.
+
+Run one grim version per `GRIM_HOME`. The 0.17.0 launcher handles the extra root
+as any other root, so no hook runs wrongly. It runs twice.
+
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 
 After 0.17.0, a `grim publish` run with at least one `pin = true` entry plans

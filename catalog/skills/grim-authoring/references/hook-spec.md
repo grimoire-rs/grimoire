@@ -376,18 +376,38 @@ argv    = ["sh", "${GRIM_HOOK_DIR}/log.sh"]
 
 [hooks.claude]
 timeout = 10
+statusMessage = "checking"
 
 [hooks.codex]
 event = "PermissionRequest"   # a native-only moment, reached natively
 ```
 
+Every key of a `[hooks.<client>]` table except `event` and `handler` is written
+into that client's registration element, and into no other client's. Grim does
+not check a key's name or value against the client. The author can set any
+field the client reads, and the client decides what to do with an unknown one.
+`timeout` is a positive integer in seconds for every client, and replaces the
+element's timeout. Hooks with no fields share one element per matcher. A hook
+with fields gets its own element, so on Codex only that hook asks for approval
+again.
+
+A key that grim writes itself is refused at `grim build` with exit 65. These
+keys point the client at grim's launcher or mark the element as grim's:
+`type`, `command`, `args`, `exec`, `bash`, `powershell`, `command_windows`,
+`commandWindows`, `shell`, `matcher` and `hooks`. Some clients add their own:
+Gemini `name`, Antigravity `grimoire`, Kiro `name`, `trigger`, `action` and
+`enabled`, and Cursor `failClosed` on a gatekeeper. `async` or `asyncRewake`
+set to `true` on a `gatekeeper` or `mutator` is refused too, because a
+background run's output is never read and the verdict cannot reach the client.
+A `mutator` with any field is declined, because two client-merged input
+rewrites have no defined order.
+
 Unknown top-level entry keys are *not* denied — the format has to
 round-trip a `<vendor>.<field>` table and the reserved `policy` key through
 a grim that does not understand them. What closes the hole instead is
 validation: every client name grim supports is a reserved key, and a key
-that is not one fails the build. There is deliberately no free-form escape
-hatch, because a typo'd namespace would otherwise install a hook with none
-of its overrides:
+that is not one fails the build. A typo'd table name would otherwise
+install a hook with none of its overrides:
 
 ```
 $ grim build ./hooks/meta-guard --kind hook

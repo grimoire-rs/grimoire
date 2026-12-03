@@ -383,6 +383,7 @@ impl Vendor for ClaudeVendor {
         if let Some(timeout) = registration.timeout {
             element.insert("timeout".to_string(), serde_json::Value::from(timeout));
         }
+        element.extend(registration.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
         element.insert(
             HOOK_MARKER_KEY.to_string(),
             serde_json::Value::String(HOOK_MARKER_VALUE.to_string()),
@@ -786,6 +787,7 @@ mod tests {
             command,
             shell: None,
             timeout: Some(5),
+            fields: Default::default(),
         };
         let argv = [
             "/h/my dir/grim-hook",
@@ -810,6 +812,30 @@ mod tests {
             ClaudeVendor
                 .hook_spliced_handler(&registration(HookCommand::Argv(Vec::new())))
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn hook_spliced_handler_merges_fields_before_the_marker() {
+        let registration = crate::oci::hook::HookRegistration {
+            event: "PreToolUse".to_owned(),
+            matcher: Some("Bash".to_owned()),
+            command: crate::oci::hook::HookCommand::Argv(vec!["/h/grim-hook".to_owned(), "claude".to_owned()]),
+            shell: None,
+            timeout: Some(5),
+            fields: [("extra".to_owned(), serde_json::json!({"a": 1}))].into(),
+        };
+        let handler = ClaudeVendor.hook_spliced_handler(&registration).unwrap();
+        assert_eq!(
+            handler.element,
+            serde_json::json!({
+                "type": "command",
+                "command": "/h/grim-hook",
+                "args": ["claude"],
+                "timeout": 5,
+                "extra": {"a": 1},
+                "com.grimoire.managed": "hook-dispatcher",
+            })
         );
     }
 

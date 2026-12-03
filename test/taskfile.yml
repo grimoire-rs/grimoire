@@ -95,13 +95,14 @@ tasks:
       GRIM_G1_COMMAND: "{{.G1_COMMAND}}"
 
   old-grim:
-    desc: Run the older-grim interop modules against GRIM_OLD_BIN and GRIM_OLD_BIN_0_16_0; any skip fails the run
+    desc: Run the older-grim interop modules against GRIM_OLD_BIN, GRIM_OLD_BIN_0_16_0 and GRIM_OLD_BIN_0_17_0; any skip fails the run
     summary: |
-      Runs the modules that hand locks, state and caches between grim 0.15.1
-      (GRIM_OLD_BIN, the v0.15.1 release binary), grim 0.16.0
-      (GRIM_OLD_BIN_0_16_0, its release binary) and the current grim
+      Runs the modules that hand locks, state, caches and hook registrations
+      between grim 0.15.1 (GRIM_OLD_BIN, the v0.15.1 release binary), grim
+      0.16.0 (GRIM_OLD_BIN_0_16_0), grim 0.17.0 (GRIM_OLD_BIN_0_17_0, its
+      release binary) and the current grim
       (GRIM_COMMAND, else the built test/bin/grim). A dev build that prints
-      0.15.1 or 0.16.0 fails the run (src/old_grim.py). Writes results/old-grim/junit.xml,
+      0.15.1, 0.16.0 or 0.17.0 fails the run (src/old_grim.py). Writes results/old-grim/junit.xml,
       then fails on any case that did not pass, a skip included, and on a module
       that ran no case.
     vars:
@@ -117,6 +118,7 @@ tasks:
         tests/test_old_grim_version_claims.py
         tests/test_old_grim_record_cache.py
         tests/test_old_grim_auto_status.py
+        tests/test_old_grim_hooks.py
         tests/test_marketplace_stale_remedy.py
         tests/test_catalog_kindless_upgrade.py::test_grim_0_15_1_lists_the_rows_this_grim_cached
         tests/test_goose_kilo_agents.py::test_global_kilo_agent_with_a_token_installed_by_0_15_1_stays_installed
@@ -128,6 +130,8 @@ tasks:
         msg: GRIM_OLD_BIN must name the grim binary from the v0.15.1 release (grimoire-<target>.tar.gz)
       - sh: test -n "$GRIM_OLD_BIN_0_16_0"
         msg: GRIM_OLD_BIN_0_16_0 must name the grim binary from the v0.16.0 release (grimoire-<target>.tar.gz)
+      - sh: test -n "$GRIM_OLD_BIN_0_17_0"
+        msg: GRIM_OLD_BIN_0_17_0 must name the grim binary from the v0.17.0 release (grimoire-<target>.tar.gz)
     cmds:
       - task: build
         vars:

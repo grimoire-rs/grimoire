@@ -286,6 +286,28 @@ pub(crate) fn qoder_root(config_dir: Option<PathBuf>, home: Option<PathBuf>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hook_spliced_handler_merges_fields_before_the_marker() {
+        let registration = crate::oci::hook::HookRegistration {
+            event: "PreToolUse".to_owned(),
+            matcher: Some("Bash".to_owned()),
+            command: crate::oci::hook::HookCommand::Shell("/h/grim-hook qoder".to_owned()),
+            shell: None,
+            timeout: Some(5),
+            fields: [("extra".to_owned(), serde_json::json!({"a": 1}))].into(),
+        };
+        assert_eq!(
+            QoderVendor.hook_spliced_handler(&registration).unwrap().element,
+            serde_json::json!({
+                "type": "command",
+                "command": "/h/grim-hook qoder",
+                "timeout": 5,
+                "extra": {"a": 1},
+                "com.grimoire.managed": "hook-dispatcher",
+            })
+        );
+    }
     use crate::install::vendor::KindSupport;
     use crate::oci::mcp::McpDescriptor;
 
