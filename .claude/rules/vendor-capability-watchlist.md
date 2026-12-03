@@ -42,6 +42,10 @@ this file would load on every edit its globs match.
    anyway → classify the request first (next section). The class decides
    whether it is in scope at all; the tier decides whether it is in scope
    for that client.
+5. A gap that only a live run in the client can close gets a row in the
+   consolidation issue [grimoire-rs/grimoire#447](https://github.com/grimoire-rs/grimoire/issues/447)
+   and in "Uncovered rows" of `.agents/hook_parity_matrix.md`, not an issue of
+   its own. See `workflow-github.md` › "Consolidation issue".
 
 ## Compensation classes and support tiers
 

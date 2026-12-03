@@ -470,7 +470,7 @@ Rows reachable only by the `vendor` object (grim owns no canonical member for th
 
 ## Uncovered rows
 
-Each entry has a follow-up issue under [#417](https://github.com/grimoire-rs/grimoire/issues/417); the behaviours that landed without a client run are tracked in [#447](https://github.com/grimoire-rs/grimoire/issues/447).
+Entries that wait on a live client run or a vendor document are rows of the consolidation issue [#447](https://github.com/grimoire-rs/grimoire/issues/447). Entries with their own issue need a decision or a small change, not a client run. Tracker #417 is closed.
 
 One entry per row no loop issue covers: every row with a mechanical reason a client change could lift, and every row reachable only through the `vendor` object.
 
@@ -478,21 +478,21 @@ Dropped as now reachable: Claude `defer` token, plain-text answer at a native ev
 
 ### Claude: canonical rewrite of MCP-only tool output
 
-Issue: [#435](https://github.com/grimoire-rs/grimoire/issues/435)
+Issue: [#447](https://github.com/grimoire-rs/grimoire/issues/447) (folded from #435)
 
 `updatedMCPToolOutput` is reachable only through the vendor object, outside the mutator composition.
 Grim would need a `result_rewrite` target for MCP-only output, or a statement that the vendor object is the supported path.
 
 ### Codex: write hook trust from grim
 
-Issue: [#436](https://github.com/grimoire-rs/grimoire/issues/436)
+Issue: [#447](https://github.com/grimoire-rs/grimoire/issues/447) (folded from #436)
 
 The trust record is Codex's own approval store, written by the user's approval in Codex; grim reads it and reports `client-trust-pending`.
 Grim would need Codex to accept a record written by another program.
 
 ### Qoder: canonical mutator at PreToolUse
 
-Issue: [#437](https://github.com/grimoire-rs/grimoire/issues/437)
+Issue: [#447](https://github.com/grimoire-rs/grimoire/issues/447) (folded from #437)
 
 `updatedInput` is documented and reachable only through the vendor object; no live run has proved it applies.
 Grim would need a live probe on a logged-in Qoder, then a `mutation` target on the Pre row.
@@ -506,35 +506,35 @@ Grim would need a `result_rewrite` target or a statement that the vendor object 
 
 ### Qoder: Stop gatekeeper verdict
 
-Issue: [#439](https://github.com/grimoire-rs/grimoire/issues/439)
+Issue: [#447](https://github.com/grimoire-rs/grimoire/issues/447) (folded from #439)
 
 The Stop row has no verdict, so a gatekeeper is declined; a block is reachable only from an observer through the vendor object.
 Grim would need a probe of `deny` vs `block` on Qoder 1.1.102 or later, then a verdict target and token on the Stop row.
 
 ### Kiro: PreToolUse gatekeeper verdict
 
-Issue: [#440](https://github.com/grimoire-rs/grimoire/issues/440)
+Issue: [#447](https://github.com/grimoire-rs/grimoire/issues/447) (folded from #440)
 
 Kiro names `permissionDecision` for Pre and documents no value list; its only documented block is an exit code, which the launcher never uses.
 Grim would need a probe on CLI V3.4+ or IDE 1.4.236+ that pins the allow and deny values.
 
 ### Kiro: `agent` hook action
 
-Issue: [#441](https://github.com/grimoire-rs/grimoire/issues/441)
+Issue: [#447](https://github.com/grimoire-rs/grimoire/issues/447) (folded from #441)
 
 Kiro supports an action of type `agent` with a prompt; Kiro documents no action shape for it, so grim has no Kiro handler type.
 Grim would need the documented action shape, then a Kiro entry in the native handler list.
 
 ### Antigravity: PreToolUse `overwrite` rewrite
 
-Issue: [#442](https://github.com/grimoire-rs/grimoire/issues/442)
+Issue: [#447](https://github.com/grimoire-rs/grimoire/issues/447) (folded from #442)
 
 The field exists and its shape is not documented; only the vendor object reaches it.
 Grim would need a vendor doc for `overwrite`, then a `mutation` target.
 
 ### Antigravity: SessionStart `injectSteps` context
 
-Issue: [#443](https://github.com/grimoire-rs/grimoire/issues/443)
+Issue: [#447](https://github.com/grimoire-rs/grimoire/issues/447) (folded from #443)
 
 The only context channel is `injectSteps`, with no documented shape; only the vendor object reaches it.
 Grim would need the documented shape, then a canonical SessionStart row.
@@ -552,6 +552,7 @@ Issue: [#445](https://github.com/grimoire-rs/grimoire/issues/445)
 
 `tool_input` merges into the model's arguments; only the vendor object reaches it, and the canonical rewrite is full-replace.
 Grim would need a merge-rewrite member, or a statement that the vendor object is the path.
+Decided 2026-12-03: the `vendor` object is the path and no common member is added, recorded in `adr_hooks_support.md` and `hooks.md`.
 
 ### Gemini: AfterTool `tailToolCallRequest`
 

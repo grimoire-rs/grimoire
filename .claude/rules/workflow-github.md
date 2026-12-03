@@ -148,6 +148,28 @@ Mermaid diagrams where they clarify relationships or flows. Skip for simple issu
 
 **Titles**: don't prefix with `feat:` / `fix:` / `chore:` — issue type already classify work. Titles describe outcome in plain imperative form.
 
+### Consolidation issue: work that waits on a client run
+
+grim renders for more harnesses than this project can run: there is no login,
+no token budget, or the client is not installed. A gap that only a live run
+inside one client can close does **not** get its own issue. Examples: a verdict
+token to pin, a field to confirm, a behaviour that landed as "documented, not
+verified".
+
+- Add a row to the consolidation issue
+  [grimoire-rs/grimoire#447](https://github.com/grimoire-rs/grimoire/issues/447):
+  the client and version needed, the exact observation, and the change it
+  unlocks.
+- Mirror the row in "Uncovered rows" of `.agents/hook_parity_matrix.md` in the
+  same change. A gap outside hooks gets its own section in the same issue.
+- Open a separate issue only when the work needs no client run: a decision, a
+  docs statement, or code that can land as "documented, not verified". Its
+  later live run is still a row on the list.
+- Dated vendor facts stay in `.agents/upstream-watchlist.md`. The issue lists
+  what to observe; the watchlist records what was verified and when.
+- When a run is recorded, tick the row, update the watchlist date, and make the
+  change in one commit.
+
 ---
 
 ## Pull Requests
