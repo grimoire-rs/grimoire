@@ -243,6 +243,9 @@ pub enum HookArmingCause {
     /// The row serves Claude but Claude reserves the binding name.
     /// Advisory: it never moves the row.
     ModNameReserved,
+    /// The client's own config switches its hook feature off, so it runs no
+    /// registration whatever grim wrote.
+    ClientHooksDisabled,
 }
 
 impl HookArmingCause {
@@ -266,7 +269,8 @@ impl HookArmingCause {
             | Self::GrimHomeShared
             | Self::BindingNameReserved
             | Self::SettingsRootRelative
-            | Self::SettingsRootInWorkspace => ArtifactStatus::NotArmed,
+            | Self::SettingsRootInWorkspace
+            | Self::ClientHooksDisabled => ArtifactStatus::NotArmed,
             Self::ClientTrustPending => ArtifactStatus::Untrusted,
             Self::InsecureTransport => ArtifactStatus::NotArmed,
             Self::FeatureFlagOff
@@ -476,6 +480,12 @@ impl HookArmingCause {
                      in the client, or run {grim} install --force to restore it"
                 )
             }
+            Self::ClientHooksDisabled => {
+                format!(
+                    "the client's config file sets its hooks feature to false, so it runs no hook; set \
+                     features.hooks to true in that file or remove the key, then run {grim} install"
+                )
+            }
             // The two root causes arise only at global scope, whose run is `grim --global`.
             Self::SettingsRootRelative => {
                 format!(
@@ -532,7 +542,8 @@ impl HookArmingCause {
             | Self::ModDisabledInClient
             | Self::ModPluginApiUnsupported
             | Self::ModClientUnsupported
-            | Self::ModNameReserved => false,
+            | Self::ModNameReserved
+            | Self::ClientHooksDisabled => false,
         }
     }
 }
@@ -570,6 +581,7 @@ impl HookArmingCause {
             Self::ModPluginApiUnsupported => "mod-plugin-api-unsupported",
             Self::ModClientUnsupported => "mod-client-unsupported",
             Self::ModNameReserved => "mod-name-reserved",
+            Self::ClientHooksDisabled => "client-hooks-disabled",
         }
     }
 }
@@ -691,7 +703,7 @@ impl std::fmt::Display for InitStatus {
 /// match can express.
 #[cfg(test)]
 impl HookArmingCause {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::GrimHomeRelative,
         Self::GrimHomeInWorkspace,
         Self::LauncherPathControlCharacter,
@@ -721,6 +733,7 @@ impl HookArmingCause {
         Self::ModPluginApiUnsupported,
         Self::ModClientUnsupported,
         Self::ModNameReserved,
+        Self::ClientHooksDisabled,
     ];
 }
 
@@ -898,6 +911,15 @@ mod tests {
         }
     }
 
+    /// The client-config cause is a frozen spelling, appended last.
+    #[test]
+    fn the_client_hooks_disabled_token_is_spelled_as_documented() {
+        let cause = HookArmingCause::ClientHooksDisabled;
+        assert_eq!(cause.to_string(), "client-hooks-disabled");
+        assert_eq!(cause.state(), ArtifactStatus::NotArmed);
+        assert!(!cause.transient());
+    }
+
     /// The mod causes are frozen spellings, appended after the settings causes.
     #[test]
     fn the_mod_cause_tokens_are_spelled_as_documented() {
@@ -928,7 +950,7 @@ mod tests {
             assert_eq!(cause.to_string(), token);
             assert_eq!(serde_json::to_string(&cause).unwrap(), format!("\"{token}\""));
         }
-        assert_eq!(HookArmingCause::ALL.len(), 29);
+        assert_eq!(HookArmingCause::ALL.len(), 30);
     }
 
     /// Only the held dispatch lock is transient. Telling a user to retry a

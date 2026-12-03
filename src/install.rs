@@ -14,6 +14,7 @@ pub mod adoption;
 pub mod claude_config;
 pub mod client_target;
 pub mod cline_lock;
+pub mod codex_trust;
 pub mod content_hash;
 pub mod expected_outputs;
 pub mod hook_command;

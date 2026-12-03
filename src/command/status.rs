@@ -2147,7 +2147,25 @@ pub fn hook_arming(
             // A row answers "grim armed it", not "the client runs it": a client
             // that holds a new registration for approval still reports rule 5.
             if inputs.arms_artifact(&client.to_string(), artifact) {
-                let cause = HookArmingCause::ClientTrustPending;
+                // The feature flag off and a client that switched hooks off both
+                // stop the row running, so each outranks it. Consent is not in
+                // this list: a per-invocation grant records nothing, so the row
+                // itself is the evidence of consent.
+                let cause = if artifact_cause == Some(HookArmingCause::FeatureFlagOff) {
+                    HookArmingCause::FeatureFlagOff
+                } else if inputs.hooks_disabled.contains(client) {
+                    HookArmingCause::ClientHooksDisabled
+                } else {
+                    HookArmingCause::ClientTrustPending
+                };
+                if cause != HookArmingCause::ClientTrustPending {
+                    return Some(HookArming {
+                        client: client.to_string(),
+                        cause,
+                        message: arming_message(cause, inputs, *client),
+                        transient: cause.transient(),
+                    });
+                }
                 return requires_client_approval(*client).then(|| HookArming {
                     client: client.to_string(),
                     cause,
@@ -2179,6 +2197,8 @@ pub fn hook_arming(
                 // Ranks after the flag and consent gates, like the scope-wide platform cause:
                 // on Windows only an admitted client arms.
                 HookArmingCause::PlatformUnsupported
+            } else if inputs.hooks_disabled.contains(client) {
+                HookArmingCause::ClientHooksDisabled
             } else if inputs.unquotable.contains(client) {
                 HookArmingCause::LauncherPathUnquotable
             } else if inputs.user_owned.contains(client) {
@@ -2336,6 +2356,8 @@ pub struct HookArmingInputs {
     /// The clients whose command form cannot carry the launcher's path (Codex's
     /// `cmd /C` on a home with a space), so the registrar refuses them.
     unquotable: Vec<ClientTarget>,
+    /// The clients whose own config file switches their hook feature off.
+    hooks_disabled: Vec<ClientTarget>,
 }
 
 impl HookArmingInputs {
@@ -2399,6 +2421,11 @@ impl HookArmingInputs {
                 )
             })
             .collect();
+        let hooks_disabled = clients
+            .iter()
+            .copied()
+            .filter(|client| client.vendor().hooks_disabled(scope.scope) == Some(true))
+            .collect();
         Ok(Self {
             grim: scope.invocation.clone(),
             feature_enabled: scope.options.experimental.hooks_enabled(),
@@ -2411,6 +2438,7 @@ impl HookArmingInputs {
             armed: armed_rows(ctx.grim_home(), scope),
             user_owned,
             unquotable,
+            hooks_disabled,
         })
     }
 
@@ -2455,6 +2483,58 @@ impl HookArmingInputs {
     pub fn arms_entry(&self, client: &str, artifact: &str, id: &str) -> bool {
         self.armed
             .contains(&(client.to_string(), artifact.to_string(), id.to_string()))
+    }
+}
+
+/// Where a row or element is present, swap a consent cause for the client gate
+/// that stops the client running it (`client-hooks-disabled`, then
+/// `client-trust-pending`); with nothing present the consent cause stands.
+pub fn promote_present_gate(
+    arming: Vec<HookArming>,
+    inputs: &HookArmingInputs,
+    armed: impl Fn(&str) -> bool,
+) -> Vec<HookArming> {
+    arming
+        .into_iter()
+        .map(|v| {
+            let consent = matches!(
+                v.cause,
+                HookArmingCause::WorkspaceNotConsented | HookArmingCause::ConsentDrifted
+            );
+            let Some(client) = v
+                .client
+                .parse::<ClientTarget>()
+                .ok()
+                .filter(|_| consent && armed(&v.client))
+            else {
+                return v;
+            };
+            let cause = if inputs.hooks_disabled.contains(&client) {
+                HookArmingCause::ClientHooksDisabled
+            } else if requires_client_approval(client) {
+                HookArmingCause::ClientTrustPending
+            } else {
+                return v;
+            };
+            HookArming {
+                client: v.client,
+                cause,
+                message: arming_message(cause, inputs, client),
+                transient: cause.transient(),
+            }
+        })
+        .collect()
+}
+
+/// Drop from an install report's `armed` map every client whose row [`hook_arming`]
+/// still gives a verdict for, so the report and `grim status` cannot disagree.
+pub fn retain_running(
+    armed: &mut std::collections::BTreeMap<String, Vec<crate::api::install_report::ArmedEntry>>,
+    inputs: &HookArmingInputs,
+) {
+    for (artifact, entries) in armed.iter_mut() {
+        let gated = hook_arming(ArtifactKind::Hook, artifact, None, Some(inputs));
+        entries.retain(|e| !gated.iter().any(|v| v.client == e.client));
     }
 }
 
@@ -2543,10 +2623,11 @@ fn hook_arming_for_row(
     };
     let installed: std::collections::BTreeSet<String> =
         recorded_clients(record).iter().map(|o| o.client.clone()).collect();
+    let present = |client: &str| inputs.arms_artifact(client, name);
     merge_not_registered(
-        arming,
+        promote_present_gate(arming, inputs, present),
         &installed,
-        |client| inputs.arms_artifact(client, name),
+        present,
         &inputs.grim,
     )
 }
@@ -6774,6 +6855,7 @@ mod tests {
             workspace: std::path::PathBuf::from("/home/dev"),
             user_owned: Vec::new(),
             unquotable: Vec::new(),
+            hooks_disabled: Vec::new(),
             grim: crate::config::scope::Invocation::WALKED,
         };
         let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
@@ -6783,6 +6865,165 @@ mod tests {
                 .map(|v| (v.client.as_str(), v.cause))
                 .collect::<Vec<_>>(),
             [("codex", HookArmingCause::ClientTrustPending)],
+            "{verdicts:?}"
+        );
+    }
+
+    fn codex_inputs(hooks_disabled: Vec<ClientTarget>) -> HookArmingInputs {
+        HookArmingInputs {
+            feature_enabled: true,
+            plain_http_hosts: Vec::new(),
+            consent: Consent::Granted,
+            refusal: None,
+            clients: vec![ClientTarget::Claude, ClientTarget::Codex],
+            armed: std::collections::BTreeSet::new(),
+            scope: ConfigScope::Global,
+            workspace: std::path::PathBuf::from("/home/dev"),
+            user_owned: Vec::new(),
+            unquotable: Vec::new(),
+            hooks_disabled,
+            grim: crate::config::scope::Invocation::GLOBAL,
+        }
+    }
+
+    #[test]
+    fn client_hooks_disabled_marks_only_the_client_whose_config_says_so() {
+        let inputs = codex_inputs(vec![ClientTarget::Codex]);
+        let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
+        assert_eq!(
+            verdicts
+                .iter()
+                .map(|v| (v.client.as_str(), v.cause))
+                .collect::<Vec<_>>(),
+            [("codex", HookArmingCause::ClientHooksDisabled)],
+            "{verdicts:?}"
+        );
+        assert_eq!(verdicts[0].cause.state(), ArtifactStatus::NotArmed);
+    }
+
+    #[test]
+    fn client_hooks_disabled_outranks_a_present_dispatch_row() {
+        let mut inputs = codex_inputs(vec![ClientTarget::Codex]);
+        inputs.armed.insert(("codex".into(), "g".into(), "e".into()));
+        let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
+        let merged = merge_not_registered(
+            verdicts,
+            &installed_on(&["codex"]),
+            |client| inputs.arms_artifact(client, "g"),
+            &inputs.grim,
+        );
+        assert_eq!(
+            merged.iter().map(|v| (v.client.as_str(), v.cause)).collect::<Vec<_>>(),
+            [("codex", HookArmingCause::ClientHooksDisabled)],
+            "{merged:?}"
+        );
+    }
+
+    #[test]
+    fn client_hooks_disabled_outranks_a_present_native_element() {
+        let inputs = codex_inputs(vec![ClientTarget::Codex]);
+        let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
+        let merged = merge_not_registered(verdicts, &installed_on(&["codex"]), |_| true, &inputs.grim);
+        assert_eq!(
+            merged.iter().map(|v| (v.client.as_str(), v.cause)).collect::<Vec<_>>(),
+            [("codex", HookArmingCause::ClientHooksDisabled)],
+            "{merged:?}"
+        );
+    }
+
+    #[test]
+    fn feature_flag_off_outranks_a_present_dispatch_row() {
+        let mut inputs = codex_inputs(Vec::new());
+        inputs.feature_enabled = false;
+        inputs.armed.insert(("claude".into(), "g".into(), "e".into()));
+        let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
+        let merged = merge_not_registered(
+            verdicts,
+            &installed_on(&["claude"]),
+            |client| inputs.arms_artifact(client, "g"),
+            &inputs.grim,
+        );
+        assert_eq!(
+            merged.iter().map(|v| (v.client.as_str(), v.cause)).collect::<Vec<_>>(),
+            [
+                ("claude", HookArmingCause::FeatureFlagOff),
+                ("codex", HookArmingCause::FeatureFlagOff)
+            ],
+            "{merged:?}"
+        );
+    }
+
+    /// A present element hides a consent cause, but a client that will not run
+    /// it still outranks that cause: the verdict names the client's gate.
+    #[test]
+    fn a_disabled_client_outranks_a_consent_cause_over_a_present_element() {
+        let mut inputs = codex_inputs(vec![ClientTarget::Claude]);
+        inputs.consent = Consent::Absent;
+        inputs.scope = ConfigScope::Project;
+        inputs.clients = vec![ClientTarget::Claude];
+        let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
+        let verdicts = promote_present_gate(verdicts, &inputs, |_| true);
+        let merged = merge_not_registered(verdicts, &installed_on(&["claude"]), |_| true, &inputs.grim);
+        assert_eq!(
+            merged.iter().map(|v| v.cause).collect::<Vec<_>>(),
+            [HookArmingCause::ClientHooksDisabled],
+            "{merged:?}"
+        );
+        // Nothing present: a never-installed hook keeps the consent cause.
+        let absent = promote_present_gate(
+            hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs)),
+            &inputs,
+            |_| false,
+        );
+        assert_eq!(absent[0].cause, HookArmingCause::WorkspaceNotConsented, "{absent:?}");
+    }
+
+    #[test]
+    fn the_install_report_drops_a_client_that_will_not_run_the_row() {
+        let entry = |client: &str| crate::api::install_report::ArmedEntry {
+            client: client.into(),
+            tier: "gatekeeper".into(),
+        };
+        let clients_of = |armed: &std::collections::BTreeMap<String, Vec<_>>| -> Vec<String> {
+            armed
+                .get("g")
+                .unwrap()
+                .iter()
+                .map(|e: &crate::api::install_report::ArmedEntry| e.client.clone())
+                .collect()
+        };
+        let rows = || std::collections::BTreeMap::from([("g".to_string(), vec![entry("claude"), entry("codex")])]);
+        let with_rows = |mut inputs: HookArmingInputs| {
+            inputs.armed.insert(("claude".into(), "g".into(), "e".into()));
+            inputs.armed.insert(("codex".into(), "g".into(), "e".into()));
+            inputs
+        };
+
+        // client-hooks-disabled
+        let mut armed = rows();
+        retain_running(&mut armed, &with_rows(codex_inputs(vec![ClientTarget::Codex])));
+        assert_eq!(clients_of(&armed), ["claude"]);
+
+        // client-trust-pending (no approval recorded for Codex)
+        let mut armed = rows();
+        retain_running(&mut armed, &with_rows(codex_inputs(Vec::new())));
+        assert_eq!(clients_of(&armed), ["claude"]);
+
+        // feature flag off
+        let mut armed = rows();
+        let mut inputs = with_rows(codex_inputs(Vec::new()));
+        inputs.feature_enabled = false;
+        retain_running(&mut armed, &inputs);
+        assert!(clients_of(&armed).is_empty());
+    }
+
+    #[test]
+    fn a_client_with_no_disabled_verdict_keeps_its_trust_cause() {
+        let inputs = codex_inputs(Vec::new());
+        let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
+        assert_eq!(
+            verdicts.iter().map(|v| v.cause).collect::<Vec<_>>(),
+            [HookArmingCause::ClientTrustPending],
             "{verdicts:?}"
         );
     }
@@ -6803,6 +7044,7 @@ mod tests {
             workspace: std::path::PathBuf::from("/srv/my team"),
             user_owned: Vec::new(),
             unquotable: Vec::new(),
+            hooks_disabled: Vec::new(),
             grim: grim.clone(),
         };
 
@@ -6833,6 +7075,7 @@ mod tests {
             workspace: std::path::PathBuf::from("/home/dev"),
             user_owned: Vec::new(),
             unquotable: Vec::new(),
+            hooks_disabled: Vec::new(),
             grim: crate::config::scope::Invocation::WALKED,
         };
         let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
@@ -6867,6 +7110,7 @@ mod tests {
             workspace: std::path::PathBuf::from("/home/dev"),
             user_owned: Vec::new(),
             unquotable: Vec::new(),
+            hooks_disabled: Vec::new(),
         };
         hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs))
             .into_iter()

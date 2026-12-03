@@ -249,6 +249,9 @@ I/O shapes, and confirm arming with `grim hook list` after installing.
   ignored: `decision` (`allow`, `deny`, `ask`, `none`; default `none`),
   `reason`, `context`, and `updated_input` (a mutator at `PreToolUse`
   only). `user_message` and `stop` are dropped with a warning.
+- **Codex `Stop` takes no `context`.** Codex fails a `Stop` hook whose answer has
+  any `hookSpecificOutput`, and its context field lives there. Grim drops the
+  `context` with a warning.
 - **`{}` is not `{"decision":"allow"}`.** `{}` is no opinion and the
   client's own approval flow runs. An explicit `allow` approves, and on
   Claude and Copilot skips the approval prompt. Empty or unparseable

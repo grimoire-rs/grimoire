@@ -1044,6 +1044,14 @@ pub trait Vendor {
         None
     }
 
+    /// Whether the client's own config file disables its hook feature at
+    /// `scope`: `Some(true)` when it does (the client then runs no hook),
+    /// `Some(false)` when it explicitly enables it, `None` when the client has
+    /// no such switch or the file is absent, unreadable or silent on it.
+    fn hooks_disabled(&self, _scope: ConfigScope) -> Option<bool> {
+        None
+    }
+
     /// The complete document grim writes into a
     /// [`HookSurface::OwnFile`] client's own hook file for `registrations`.
     ///
@@ -1455,6 +1463,21 @@ mod tests {
             checked.push(vendor.name());
         }
         assert!(checked.contains(&"claude"), "POSITIVE CONTROL: {checked:?}");
+    }
+
+    /// The trait default answers `None`, so no client but the one that overrides
+    /// it can ever report its hooks as switched off.
+    #[test]
+    fn trait_defaults_change_no_client() {
+        for client in crate::install::client_target::ClientTarget::ALL {
+            let vendor = client.vendor();
+            if vendor.name() == "codex" {
+                continue;
+            }
+            for scope in [ConfigScope::Project, ConfigScope::Global] {
+                assert_eq!(vendor.hooks_disabled(scope), None, "{client} at {scope:?}");
+            }
+        }
     }
 
     // ── C3.5: provenance single-line invariant ─────────────────────────────

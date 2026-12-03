@@ -1301,10 +1301,10 @@ summarizer pass had wrongly doubted the PostToolUse/Stop top-level shape
 | claude · PostToolUse | top-level `decision: "block"` + `reason` | `hookSpecificOutput.additionalContext` | ⊘ | `updatedInput` |
 | claude · SessionStart | ⊘ (cannot block ⇒ gatekeeper `Declined`) | `hookSpecificOutput.additionalContext` | ⊘ | `decision`, `updatedInput` |
 | claude · Stop | top-level `decision: "block"` + `reason`, or `continue: false` + `stopReason` | ⊘ | ⊘ | `updatedInput` |
-| codex · PreToolUse | top-level `decision: "block"` + `reason`, **and** `hookSpecificOutput.permissionDecision` + `permissionDecisionReason` (a deny writes the same reason to both; a deny with no handler reason writes `denied by grim hook <artifact>/<id>`, since Codex rejects an empty reason) | `hookSpecificOutput.additionalContext` | `hookSpecificOutput.updatedInput` | — |
+| codex · PreToolUse | top-level `decision: "block"` + `reason`, **and** `hookSpecificOutput.permissionDecision` (`deny`, or `allow` only beside an `updatedInput` rewrite) + `permissionDecisionReason` (a deny writes the same reason to both; a deny with no handler reason writes `denied by grim hook <artifact>/<id>`, since Codex rejects an empty reason) | `hookSpecificOutput.additionalContext` | `hookSpecificOutput.updatedInput` | — |
 | codex · PostToolUse | `decision: "block"` + `reason` | `hookSpecificOutput.additionalContext` | ⊘ (`updatedMCPToolOutput` is a *result* rewrite, not an input rewrite — native-only) | `updatedInput` |
 | codex · SessionStart | ⊘ | `hookSpecificOutput.additionalContext` | ⊘ | `decision`, `updatedInput` |
-| codex · Stop | `decision: "block"` + `reason` (**`reason` is required when blocking** — enforced in Codex's output parser, not its JSON schema) | ⊘ | ⊘ | `updatedInput` |
+| codex · Stop | `decision: "block"` + `reason` (**`reason` is required when blocking** — enforced in Codex's output parser, not its JSON schema); the answer carries no `hookSpecificOutput`, so no `hookEventName` echo | ⊘ (`additionalContext` lives under `hookSpecificOutput`, which Codex 0.173.0 fails on at Stop) | ⊘ | `updatedInput` |
 | codex · PermissionRequest *(native-only)* | `hookSpecificOutput.decision.behavior` + `message` | ⊘ | ⊘ | **`updatedInput`, `updatedPermissions`, `interrupt` — reserved upstream and fail closed if present** |
 | copilot · PreToolUse | `hookSpecificOutput.permissionDecision` + `permissionDecisionReason` | `hookSpecificOutput.additionalContext` | `hookSpecificOutput.updatedInput` — **live-probed on CLI 1.0.88, 2026-09-28** (superseding OQ1's "unverified"; `modifiedArgs` is never emitted, WP-02, `research_hooks_qoder_copilot_schemas.md` §6) | `modifiedArgs` |
 | copilot · PostToolUse | ⊘ | `additionalContext` | ⊘ (`modifiedResult` is a result rewrite — native-only) | `updatedInput` |
@@ -1315,7 +1315,7 @@ Two registration-level rules follow from the table. Grim registers **PascalCase*
 event names on Copilot, because Copilot's stdin payload shape *differs by the
 casing used in config* and the PascalCase path is the Claude-shaped one — one
 fewer dialect to normalize, at no cost. And `hookSpecificOutput.hookEventName`
-must echo the firing event on Claude and Codex, so the projector needs the
+must echo the firing event on Claude and Codex (Codex `Stop` excepted, which takes none), so the projector needs the
 native event name, not only the canonical one: hence `native_event` in C-002.
 
 **C-005 — `Vendor` trait additions.** All defaulted, so 14 vendors need no edit
@@ -1820,6 +1820,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#420) | **C-004 Codex rows re-verified on Codex 0.173.0.** `PreToolUse`: grim never writes `approve` or a bare nested `allow`; an `allow` with no rewrite writes no verdict (one warning), an `allow` beside `updatedInput` writes nested `allow` only, and `ask` is written as the deny form with its reason. `Stop`: the answer carries no `hookSpecificOutput` (Codex fails the hook on any member of it), so a Codex Stop `context` is dropped with a warning. Live-verified 2026-12-03 (allow ran the command, ask blocked it, Stop with `continue:false` reported `Stop Stopped`; with `hookSpecificOutput` it reported `Stop Failed`). |
 | 2026-12-03 | Hook parity loop (#418) | **C-004 codex · PreToolUse reason paths.** A deny writes the composed reason to the nested `permissionDecisionReason` as well as the top-level `reason`; Codex ran a denied call when only the top-level one was present. A deny with no handler reason writes `denied by grim hook <artifact>/<id>`. Live-verified on Codex 0.173.0 and 0.172.0, 2026-12-03. |
 | 2026-12-01 | Fix for [#409](https://github.com/grimoire-rs/grimoire/issues/409) | **Amendment: the marker is no longer the only identity of a spliced element.** Claude Code drops unknown members inside hook entries whenever it rewrites `settings.json` (2.1.332, 2026-11-30, [anthropics/claude-code#88113](https://github.com/anthropics/claude-code/issues/88113)), so every Claude write left an unmarked copy that grim then added to and uninstall never removed. An element is now grim's when it carries the marker, runs the retired shim, or is exactly the dispatcher call `render` emits (`owned_element`, `hook_command::dispatcher_call`); a converge keeps at most one owned element per event and matcher and re-marks it. The marker stays the primary identity. No decided text is rewritten. |
 | 2026-10-25 | Architect (`/hex-architect`, xhigh) | **Supersession banner added** below Metadata. On acceptance, [`adr_hook_native_dispatcher.md`](./adr_hook_native_dispatcher.md) supersedes D9, Decision D / C-008, A5, Decision G (with its I3 consequence and the Availability NFR row), C-007's runtime home, and Open Question 2. The body is not edited. |

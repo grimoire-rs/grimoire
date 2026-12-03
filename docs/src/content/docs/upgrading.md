@@ -38,6 +38,23 @@ brings the old behaviour back.
 A deny with a blank reason (empty or only whitespace) let the command run on
 Codex. It now blocks, with the reason `denied by grim hook <id>`.
 
+### Codex allow, ask and Stop answers changed {#hooks-codex-answers}
+
+Codex 0.173.0 rejects part of what grim 0.17.0 wrote, and grim writes
+different answers after upgrading.
+
+- An `allow` with no `updated_input` writes no verdict and one warning. It no
+  longer writes `approve`, which Codex rejected. The call then follows Codex's
+  own approval flow.
+- An `ask` is written as a deny with the reason. Before, the hook failed and the
+  call ran.
+- A `Stop` answer carries no `hookSpecificOutput`, because Codex fails the hook
+  on any member of it. A `Stop` `context` for Codex is dropped with a warning.
+
+A gatekeeper that asked on Codex blocks the call after the upgrade. Change it to `deny` or
+`allow` if you meant one of those. A new cause, `client-hooks-disabled`, shows
+when Codex's `config.toml` sets `[features] hooks = false`.
+
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 
 After 0.17.0, a `grim publish` run with at least one `pin = true` entry plans

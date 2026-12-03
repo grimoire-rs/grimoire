@@ -262,11 +262,12 @@ async fn assemble(
             // dispatch table is the arming authority and it is keyed per entry,
             // so the refusal is legible here — and only here, because this is the
             // only surface with an entry dimension to put it on.
+            let present = |client: &str| inputs.is_some_and(|i| i.arms_entry(client, &subject.name, &entry.id));
             let arming = match inputs {
                 Some(inputs) => status::merge_not_registered(
-                    subject.arming.clone(),
+                    status::promote_present_gate(subject.arming.clone(), inputs, present),
                     &subject.installed,
-                    |client| inputs.arms_entry(client, &subject.name, &entry.id),
+                    present,
                     &inputs.grim,
                 ),
                 None => subject.arming.clone(),

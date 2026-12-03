@@ -16,8 +16,8 @@ use crate::event::CanonicalEvent;
 /// |---|---|---|---|
 /// | claude·`PreToolUse` `permissionDecision` | `allow` | `deny` | `ask` |
 /// | claude·`PostToolUse` / `Stop` `decision` | ⊘ (absence allows) | `block` | ⊘ |
-/// | codex·`PreToolUse` `decision` | `approve` | `block` | ⊘ |
-/// | codex·`PreToolUse` `permissionDecision` | `allow` | `deny` | `ask` |
+/// | codex·`PreToolUse` `decision` | ⊘ | `block` | ⊘ |
+/// | codex·`PreToolUse` `permissionDecision` | `allow` (with a rewrite) | `deny` | ⊘ |
 /// | copilot·`Stop` `decision` | `allow` | `block` | ⊘ |
 ///
 /// So codex's `PreToolUse` row spells one canonical `deny` as **`block` in one
@@ -132,6 +132,10 @@ pub struct ProjectionRow {
     /// the alternative is the per-client list the runtime used to carry, which is
     /// a second table keyed on a client name (C-021).
     pub event_echo: Option<&'static str>,
+    /// When true, an `allow` token is written only in an answer that also
+    /// rewrites the tool input, and a rewrite writes the row's `allow` token.
+    /// Codex honours an `allow` only alongside `updatedInput`.
+    pub allow_requires_mutation: bool,
 }
 
 impl ProjectionRow {
@@ -147,6 +151,7 @@ impl ProjectionRow {
         forbidden: &[],
         verdict_tokens: &[],
         event_echo: None,
+        allow_requires_mutation: false,
     };
 }
 
@@ -242,17 +247,18 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         mutation: Some("hookSpecificOutput.updatedInput"),
         verdict_tokens: &[
             VerdictTokens {
-                allow: Some("approve"),
+                allow: None,
                 deny: Some("block"),
                 ask: None,
             },
             VerdictTokens {
                 allow: Some("allow"),
                 deny: Some("deny"),
-                ask: Some("ask"),
+                ask: None,
             },
         ],
         event_echo: Some(EVENT_ECHO_FIELD),
+        allow_requires_mutation: true,
         ..BASE
     },
     ProjectionRow {
@@ -288,13 +294,13 @@ pub const RESPONSE_PROJECTION: &[ProjectionRow] = &[
         // its JSON schema, so an omitted `reason` fails **closed** rather than
         // validating. This column is where the projector reads it from.
         reason: &["reason"],
+        // No echo: Codex fails the Stop hook on any `hookSpecificOutput` member.
         forbidden: &["updatedInput"],
         verdict_tokens: &[VerdictTokens {
             allow: None,
             deny: Some("block"),
             ask: None,
         }],
-        event_echo: Some(EVENT_ECHO_FIELD),
         ..BASE
     },
     ProjectionRow {

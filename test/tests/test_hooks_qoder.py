@@ -167,8 +167,14 @@ def test_global_arming_across_clients(grim, registry: str, unique_repo: str) -> 
 
     report = grim.json("install", "--global", "--trust-hooks")
     row = json.dumps(next(item for item in report["items"] if item["kind"] == "hook"))
-    for client in ("claude", "codex", "copilot", "qoder"):
+    for client in ("claude", "copilot", "qoder"):
         assert client in row, f"the install report never names {client}: {row}"
+    # Codex runs the hook only after `/hooks` approval, so `armed` leaves it out and status says why.
+    assert "codex" not in row, f"codex reported armed before approval: {row}"
+    status = grim.json("status", "--global")
+    item = next(i for i in status["items"] if i["kind"] == "hook")
+    causes = [(a["client"], a["cause"]) for a in item.get("arming", [])]
+    assert ("codex", "client-trust-pending") in causes, item
     assert sorted(r["client"] for r in _rows(grim)) == ["claude", "codex", "copilot", "qoder"], _rows(grim)
 
     surfaces = _surfaces(home)

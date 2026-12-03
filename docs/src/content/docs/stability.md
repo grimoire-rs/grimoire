@@ -743,6 +743,11 @@ never affects the exit code.
 
 - A Codex `PreToolUse` deny carries `hookSpecificOutput.permissionDecisionReason` as well as the top-level `reason`. Codex 0.173.0 blocks the call on it.
 - A deny whose handler gave no reason carries the text `denied by grim hook <artifact>/<id>` on every client, because Codex rejects an empty reason.
+- A Codex `PreToolUse` answer never carries `approve` or a bare nested `allow`. An `allow` with no rewrite writes no verdict and one warning. An `allow` beside `updated_input` writes nested `allow` and `updatedInput` only.
+- A Codex `ask` is written as a deny with the reason. Before, it failed the hook and the call ran.
+- The Codex `Stop` answer carries no `hookSpecificOutput`, so it has no `hookEventName` member. A Codex `Stop` `context` is dropped with a warning.
+- A new `cause` token, `client-hooks-disabled`, reports a client whose own config turns hooks off. It joins the closed list in [Hook arming](./json-interface.md#hook-arming).
+- The `armed` list on a `grim install` row omits a client that `grim status` would flag. Causes are a flag that is off, disabled Codex hooks, or a pending Codex approval. An install that arms Codex before `/hooks` approval reports no `codex` in `armed`. If grim cannot resolve the arming inputs during the install, `armed` is not filtered and one warning prints.
 
 ## The compatibility promise {#promise}
 
