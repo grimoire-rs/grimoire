@@ -1272,6 +1272,22 @@ normalization, in Claude's spelling.
   "raw": { "…": "the client's own payload, byte-for-byte" } }
 ```
 
+**C-002 amendment (2026-12-03, #426): optional members.** Seven members follow
+`raw`, in this order: `tool_result`, `tool_call_id`, `transcript_path`,
+`permission_mode`, `last_assistant_message`, `stop_hook_active`,
+`session_source`. Each is always present: the client's value copied verbatim,
+else `null`. A per-client table (`ENVELOPE_SOURCES`) names the top-level `raw`
+key each member reads, and only cells with documentation or source evidence
+exist. Claude and Qoder fill all seven (`tool_response`, `tool_use_id`,
+`transcript_path`, `permission_mode`, `last_assistant_message`,
+`stop_hook_active`, `source`). Codex fills `tool_result`, `transcript_path` and
+`permission_mode`. Copilot (PascalCase dialect) fills `transcript_path`,
+`last_assistant_message`, `stop_hook_active` and `session_source`. Existing
+members keep names, order and meaning, and `schema` stays `1`, because a
+member only ever added is not a break. Live: Claude 2.1.335 `PostToolUse`
+`tool_result` equals the client's `tool_response` object (2026-12-03). The
+Qoder, Codex and Copilot cells are documented, not verified.
+
 Env vars carry flat scalars only, and **must never carry secret-bearing
 content**: `GRIM_HOOK_SCHEMA`, `_EVENT`, `_CLIENT`, `_NAME`, `_TIER`, `_TOOL`,
 `_CWD`, `_DIR` (the artifact's own install directory — Claude's
@@ -1829,6 +1845,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#426) | **C-002 amendment: seven optional envelope members** (`tool_result`, `tool_call_id`, `transcript_path`, `permission_mode`, `last_assistant_message`, `stop_hook_active`, `session_source`) after `raw`, `null` when the client sent nothing, `schema` stays 1. Claude 2.1.335 `PostToolUse` fill live-verified 2026-12-03; other clients' cells documented, not verified. |
 | 2026-12-03 | Hook parity loop (#419) | **D7a note: read-only access to Codex's hook trust record.** `grim status` and `grim hook list` read `[hooks.state."<key>"] trusted_hash` from the user `config.toml` and report an approved Codex hook as armed instead of `client-trust-pending`. Grim still never writes the record. Record format source-read at Codex 0.172.0 and 0.173.0 and confirmed against a running 0.172.0 (`research_hook_parity_loop_r419.md`); no live `/hooks` approval was run (an owner step). |
 | 2026-12-03 | Hook parity loop (#420) | **C-004 Codex rows re-verified on Codex 0.173.0.** `PreToolUse`: grim never writes `approve` or a bare nested `allow`; an `allow` with no rewrite writes no verdict (one warning), an `allow` beside `updatedInput` writes nested `allow` only, and `ask` is written as the deny form with its reason. `Stop`: the answer carries no `hookSpecificOutput` (Codex fails the hook on any member of it), so a Codex Stop `context` is dropped with a warning. Live-verified 2026-12-03 (allow ran the command, ask blocked it, Stop with `continue:false` reported `Stop Stopped`; with `hookSpecificOutput` it reported `Stop Failed`). |
 | 2026-12-03 | Hook parity loop (#418) | **C-004 codex · PreToolUse reason paths.** A deny writes the composed reason to the nested `permissionDecisionReason` as well as the top-level `reason`; Codex ran a denied call when only the top-level one was present. A deny with no handler reason writes `denied by grim hook <artifact>/<id>`. Live-verified on Codex 0.173.0 and 0.172.0, 2026-12-03. |
