@@ -78,7 +78,9 @@ use super::render::{self, RenderError, RenderedDoc};
 use super::vendor::MergeClass::{Scalar, Set};
 use super::vendor::SettingsScopes::GlobalOnly;
 use super::vendor::SettingsValueType as Ty;
-use super::vendor::{SettingsField, Vendor, home_dir, provenance};
+use super::vendor::{HookSpliceShape, SettingsField, SplicedHandler, Vendor, home_dir, provenance};
+use crate::oci::ArtifactKind;
+use crate::oci::hook::{CanonicalEvent, HookCommand, HookRegistration, HookSurface};
 
 /// Google Antigravity: the App and the CLI, which share one config root.
 pub struct AntigravityVendor;
@@ -168,7 +170,90 @@ const KNOWN_NATIVE_EVENTS: &[&str] = &[
     "Stop",
 ];
 
+/// Events whose config value is a flat handler list, with no matcher group.
+const FLAT_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PostInvocation", "Stop"];
+
 impl Vendor for AntigravityVendor {
+    fn hook_surface(&self) -> Option<HookSurface> {
+        Some(HookSurface::SpliceConfig)
+    }
+
+    /// `SessionStart` is native, but its only channel is `injectSteps`, whose
+    /// shape is undocumented, so grim spells no member for it.
+    fn hook_event_name(&self, event: CanonicalEvent) -> Option<&'static str> {
+        match event {
+            CanonicalEvent::SessionStart => None,
+            other => Some(other.as_str()),
+        }
+    }
+
+    fn hook_config_path(&self, _workspace: &Path, scope: ConfigScope) -> Option<PathBuf> {
+        match scope {
+            ConfigScope::Global => antigravity_root(home_dir()).map(|root| root.join("hooks.json")),
+            ConfigScope::Project => None,
+        }
+    }
+
+    fn kind_surface(&self, kind: ArtifactKind, scope: ConfigScope) -> bool {
+        // The project `.agents/hooks.json` is a tracked repository file.
+        !(kind == ArtifactKind::Hook && scope == ConfigScope::Project)
+    }
+
+    /// Grim owns the whole top-level `grimoire` entry: `grimoire.<Event>` holds
+    /// matcher groups for Pre/Post and, for Stop, a flat handler list.
+    fn hook_splice_shape(&self) -> Option<HookSpliceShape> {
+        Some(HookSpliceShape {
+            container: "grimoire",
+            group_key: "matcher",
+            elements_key: "hooks",
+        })
+    }
+
+    fn hook_splice_shape_at(&self, event: CanonicalEvent) -> Option<HookSpliceShape> {
+        self.hook_splice_shape_for(event.as_str())
+    }
+
+    fn hook_splice_shape_for(&self, name: &str) -> Option<HookSpliceShape> {
+        let grouped = self.hook_splice_shape()?;
+        Some(if FLAT_EVENTS.contains(&name) {
+            HookSpliceShape {
+                group_key: "",
+                elements_key: "",
+                ..grouped
+            }
+        } else {
+            grouped
+        })
+    }
+
+    /// The handler is `{type, command, timeout?, ...fields}` with no marker:
+    /// the dispatcher call is the ownership hint, and the client's schema for an
+    /// unknown handler key is unverified.
+    fn hook_spliced_handler(&self, registration: &HookRegistration) -> Option<SplicedHandler> {
+        let HookCommand::Shell(command) = &registration.command else {
+            return None;
+        };
+        let mut element = serde_json::Map::new();
+        element.insert("type".to_owned(), serde_json::Value::String("command".to_owned()));
+        element.insert("command".to_owned(), serde_json::Value::String(command.clone()));
+        if let Some(timeout) = registration.timeout {
+            element.insert("timeout".to_owned(), serde_json::Value::from(timeout));
+        }
+        element.extend(registration.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let shape = self.hook_splice_shape_for(&registration.event)?;
+        let group_value = if shape.group_key.is_empty() {
+            String::new()
+        } else {
+            registration.matcher.clone().unwrap_or_else(|| "*".to_owned())
+        };
+        Some(SplicedHandler {
+            shape,
+            member: registration.event.clone(),
+            group_value,
+            element: serde_json::Value::Object(element),
+        })
+    }
+
     fn known_native_events(&self) -> &'static [&'static str] {
         KNOWN_NATIVE_EVENTS
     }
@@ -1089,5 +1174,149 @@ mod tests {
             AntigravityVendor.settings_config_format(),
             crate::install::vendor::McpConfigFormat::Json
         );
+    }
+}
+
+#[cfg(test)]
+mod hook_tests {
+    use super::*;
+    use crate::install::hook_command::HostOs;
+    use crate::install::vendor::HookDecline;
+    use crate::oci::hook::{CanonicalEvent, HookCommand, HookEntry, HookRegistration, HookTier};
+    use grimoire_hook_core::table::DispatchEvent;
+
+    const ROOT: &str = "0123456789abcdef0123456789abcdef";
+
+    fn entry(tier: HookTier, event: CanonicalEvent, timeout: Option<u64>) -> HookEntry {
+        HookEntry {
+            id: "h".to_owned(),
+            event: Some(event),
+            tier,
+            matcher: None,
+            handler: Some(crate::oci::hook::HookHandler::Command("./g.sh".to_owned())),
+            timeout,
+            payload: None,
+            policy: None,
+            vendor: std::collections::BTreeMap::new(),
+        }
+    }
+
+    fn register(tier: HookTier, event: CanonicalEvent, timeout: Option<u64>) -> Result<HookRegistration, HookDecline> {
+        let root = crate::install::hook_dispatch::RootToken::for_test(ROOT);
+        AntigravityVendor.hook_registration(
+            &entry(tier, event, timeout),
+            DispatchEvent::Canonical(event),
+            Path::new("/h/grim-hook"),
+            &root,
+            HostOs::Unix,
+            ConfigScope::Global,
+        )
+    }
+
+    #[test]
+    fn the_members_are_the_canonical_names_and_session_start_is_unsupported() {
+        let names: Vec<_> = CanonicalEvent::ALL
+            .iter()
+            .map(|e| AntigravityVendor.hook_event_name(*e))
+            .collect();
+        assert_eq!(names, vec![Some("PreToolUse"), Some("PostToolUse"), None, Some("Stop")]);
+        assert_eq!(
+            register(HookTier::Observer, CanonicalEvent::SessionStart, None),
+            Err(HookDecline::EventUnsupported)
+        );
+        let got = register(HookTier::Observer, CanonicalEvent::PreToolUse, Some(5)).unwrap();
+        assert_eq!(
+            got.command,
+            HookCommand::Shell(format!("/h/grim-hook antigravity PreToolUse {ROOT}"))
+        );
+    }
+
+    #[test]
+    fn pre_is_a_matcher_group_with_a_seconds_timeout_under_the_grimoire_entry() {
+        let got = register(HookTier::Observer, CanonicalEvent::PreToolUse, Some(5)).unwrap();
+        let handler = AntigravityVendor.hook_spliced_handler(&got).unwrap();
+        assert_eq!(handler.shape.container, "grimoire");
+        assert_eq!(
+            (handler.shape.group_key, handler.shape.elements_key),
+            ("matcher", "hooks")
+        );
+        assert_eq!(handler.member, "PreToolUse");
+        assert_eq!(handler.group_value, "*");
+        assert_eq!(
+            handler.element,
+            serde_json::json!({
+                "type": "command",
+                "command": format!("/h/grim-hook antigravity PreToolUse {ROOT}"),
+                "timeout": 5,
+            })
+        );
+    }
+
+    #[test]
+    fn stop_is_a_flat_handler_list() {
+        let got = register(HookTier::Observer, CanonicalEvent::Stop, None).unwrap();
+        let handler = AntigravityVendor.hook_spliced_handler(&got).unwrap();
+        assert_eq!(handler.shape.container, "grimoire");
+        assert!(handler.shape.group_key.is_empty() && handler.shape.elements_key.is_empty());
+        assert_eq!(handler.member, "Stop");
+        assert_eq!(
+            handler.element,
+            serde_json::json!({
+                "type": "command",
+                "command": format!("/h/grim-hook antigravity Stop {ROOT}"),
+            })
+        );
+        let pre = AntigravityVendor
+            .hook_splice_shape_at(CanonicalEvent::PreToolUse)
+            .unwrap();
+        let stop = AntigravityVendor.hook_splice_shape_at(CanonicalEvent::Stop).unwrap();
+        assert!(!pre.group_key.is_empty() && stop.group_key.is_empty());
+    }
+
+    #[test]
+    fn invocation_events_are_flat_handler_lists() {
+        for name in ["PreInvocation", "PostInvocation"] {
+            let registration = crate::oci::hook::HookRegistration {
+                event: name.to_owned(),
+                matcher: None,
+                command: HookCommand::Shell(format!("/h/grim-hook antigravity {name} {ROOT}")),
+                shell: None,
+                timeout: None,
+                fields: Default::default(),
+            };
+            let handler = AntigravityVendor.hook_spliced_handler(&registration).expect(name);
+            assert!(
+                handler.shape.group_key.is_empty() && handler.group_value.is_empty(),
+                "{name}"
+            );
+            assert_eq!(handler.member, name);
+        }
+    }
+
+    #[test]
+    fn tiers_follow_the_projection() {
+        assert!(register(HookTier::Gatekeeper, CanonicalEvent::PreToolUse, None).is_ok());
+        assert!(register(HookTier::Gatekeeper, CanonicalEvent::Stop, None).is_ok());
+        for (tier, event) in [
+            (HookTier::Gatekeeper, CanonicalEvent::PostToolUse),
+            (HookTier::Mutator, CanonicalEvent::PreToolUse),
+        ] {
+            assert_eq!(
+                register(tier, event, None),
+                Err(HookDecline::TierUnsupported),
+                "{event:?}"
+            );
+        }
+        assert!(register(HookTier::Observer, CanonicalEvent::PostToolUse, None).is_ok());
+    }
+
+    #[test]
+    fn hooks_are_global_only_in_the_shared_config_root() {
+        let w = Path::new("/w");
+        assert!(!AntigravityVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Project));
+        assert!(AntigravityVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Global));
+        assert_eq!(AntigravityVendor.hook_config_path(w, ConfigScope::Project), None);
+        let global = AntigravityVendor.hook_config_path(w, ConfigScope::Global);
+        assert!(global.is_some_and(|p| p.ends_with(".gemini/config/hooks.json")));
     }
 }

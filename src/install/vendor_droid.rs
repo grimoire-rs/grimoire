@@ -82,7 +82,12 @@ use super::render::{self, NameGrammar, RenderError, RenderedDoc};
 use super::vendor::MergeClass::{Map, Scalar, Set};
 use super::vendor::SettingsScopes::GlobalOnly;
 use super::vendor::SettingsValueType as Ty;
-use super::vendor::{FieldType, KindSupport, KnownField, SettingsField, Vendor, home_dir, provenance};
+use crate::oci::hook::{HookRegistration, HookSurface};
+
+use super::vendor::{
+    FieldType, HookSpliceShape, KindSupport, KnownField, SettingsField, SplicedHandler, Vendor, home_dir, provenance,
+};
+use super::vendor_claude::ClaudeVendor;
 
 /// `droid.*` agent fields → custom-droid frontmatter
 /// (<https://docs.factory.ai/cli/configuration/custom-droids>). Droid ignores
@@ -192,6 +197,29 @@ const KNOWN_NATIVE_EVENTS: &[&str] = &[
 ];
 
 impl Vendor for DroidVendor {
+    fn hook_surface(&self) -> Option<HookSurface> {
+        Some(HookSurface::SpliceConfig)
+    }
+
+    fn hook_config_path(&self, workspace: &Path, scope: ConfigScope) -> Option<PathBuf> {
+        self.settings_config_path(workspace, scope)
+    }
+
+    fn hook_splice_shape(&self) -> Option<HookSpliceShape> {
+        ClaudeVendor.hook_splice_shape()
+    }
+
+    fn kind_surface(&self, kind: ArtifactKind, scope: ConfigScope) -> bool {
+        // The project settings file is a tracked repository file, so a project
+        // registration would put something armable in a repository (I1, T3).
+        !matches!((kind, scope), (ArtifactKind::Hook, ConfigScope::Project))
+    }
+
+    /// Droid reads Claude's element shape and takes `timeout` in seconds.
+    fn hook_spliced_handler(&self, registration: &HookRegistration) -> Option<SplicedHandler> {
+        ClaudeVendor.hook_spliced_handler(registration)
+    }
+
     fn known_native_events(&self) -> &'static [&'static str] {
         KNOWN_NATIVE_EVENTS
     }
@@ -937,5 +965,70 @@ mod tests {
             DroidVendor.settings_config_format(),
             crate::install::vendor::McpConfigFormat::Json
         );
+    }
+}
+
+#[cfg(test)]
+mod hook_tests {
+    use super::*;
+    use crate::install::hook_command::HostOs;
+    use crate::oci::hook::{CanonicalEvent, HookCommand, HookEntry, HookTier};
+    use grimoire_hook_core::table::DispatchEvent;
+
+    const ROOT: &str = "0123456789abcdef0123456789abcdef";
+
+    fn register(tier: HookTier) -> Result<crate::oci::hook::HookRegistration, super::super::vendor::HookDecline> {
+        let entry = HookEntry {
+            id: "h".to_owned(),
+            event: Some(CanonicalEvent::PreToolUse),
+            tier,
+            matcher: Some("Bash".to_owned()),
+            handler: Some(crate::oci::hook::HookHandler::Command("./g.sh".to_owned())),
+            timeout: Some(5),
+            payload: None,
+            policy: None,
+            vendor: std::collections::BTreeMap::new(),
+        };
+        let root = crate::install::hook_dispatch::RootToken::for_test(ROOT);
+        DroidVendor.hook_registration(
+            &entry,
+            DispatchEvent::Canonical(CanonicalEvent::PreToolUse),
+            Path::new("/h/grim-hook"),
+            &root,
+            HostOs::Unix,
+            ConfigScope::Global,
+        )
+    }
+
+    #[test]
+    fn the_element_is_claude_shaped_with_a_seconds_timeout() {
+        let got = register(HookTier::Mutator).unwrap();
+        assert_eq!(
+            got.command,
+            HookCommand::Shell(format!("/h/grim-hook droid PreToolUse {ROOT}"))
+        );
+        let handler = DroidVendor.hook_spliced_handler(&got).unwrap();
+        assert_eq!(handler.member, "PreToolUse");
+        assert_eq!(handler.group_value, "Bash");
+        assert_eq!(
+            handler.element,
+            serde_json::json!({
+                "type": "command",
+                "command": format!("/h/grim-hook droid PreToolUse {ROOT}"),
+                "timeout": 5,
+                "com.grimoire.managed": "hook-dispatcher",
+            })
+        );
+    }
+
+    #[test]
+    fn hooks_are_global_only_in_factory_settings() {
+        let w = Path::new("/w");
+        assert!(!DroidVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Project));
+        assert!(DroidVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Global));
+        assert_eq!(DroidVendor.hook_config_path(w, ConfigScope::Project), None);
+        let global = DroidVendor.hook_config_path(w, ConfigScope::Global);
+        assert_eq!(global, DroidVendor.settings_config_path(w, ConfigScope::Global));
+        assert!(global.is_some_and(|p| p.ends_with(".factory/settings.json")));
     }
 }

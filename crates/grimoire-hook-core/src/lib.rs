@@ -32,7 +32,8 @@ pub use manifest::{
 };
 pub use pipeline::WithheldCause;
 pub use projection::{
-    EVENT_ECHO_FIELD, ProjectionRow, RESPONSE_PROJECTION, ResultTarget, ResultWrap, VerdictTokens, projection_for,
+    EVENT_ECHO_FIELD, ProjectionRow, RESPONSE_PROJECTION, ResponseBody, ResultTarget, ResultWrap, VerdictTokens,
+    projection_for,
 };
 pub use run::{AUDIT_FILE, DispatchOutcome, PayloadFault, dispatch};
 

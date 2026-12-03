@@ -121,26 +121,6 @@ armed its sibling entries. A published artifact that carries one keeps declining
 that entry per client. A 0.17.0 grim declines a glob matcher, so after a
 downgrade the hook reads `not-registered`.
 
-### A hook's message and stop request reach the client {#hooks-message-stop}
-
-A hook can return `user_message` and `stop`. Grim 0.17.0 dropped both with a
-warning. Later versions write `user_message` as `systemMessage`. A `stop` from a
-gatekeeper or a mutator ends the client's run, and `stop_reason` is its text.
-The client must have a field for the answer, as the [response
-members](./hooks.md#handler-response) list.
-
-A hook that already returned these members takes effect after the next
-`grim install`, which rewrites the launcher. Check that none of them stops a run
-you did not mean to stop. An observer's `stop` stays ignored, with a warning.
-Downgrading to 0.17.0 brings the drop back.
-
-### The Codex Hook cell reads degraded {#hooks-codex-cell}
-
-The Codex Hook cell in the [clients matrix](./clients.md) moves from native to
-degraded. Codex has no field for a rewritten tool result, so a `PostToolUse`
-mutator is declined there. Hooks that rewrite only a tool's input are not
-affected.
-
 ### A mutator on a shell command registers {#hooks-shell-mutator}
 
 A `mutator` hook whose matcher selects `Bash`, or matches every tool, used to
@@ -209,6 +189,41 @@ installs again. Run one grim version per `GRIM_HOME`.
 
 Grim keeps a record of those elements in `$GRIM_HOME/hooks/native_elements/`, so
 it still recognises an element after Claude drops grim's marker.
+
+### Hooks arm on six more clients {#hooks-six-clients}
+
+A host with Droid, Cursor, Junie, Antigravity, Gemini CLI or Kiro gets hook
+registrations on the next `grim install`, at global scope. Before, grim declined
+hooks for these clients. A hook you already declared and consented to now arms
+there, and `grim status` and `grim hook list` report the new outputs. These
+clients are documented, not verified: none was installed on the test host. A
+project install writes nothing for them and says the client hosts hooks at
+global scope only. To keep a hook off one of them, leave that client out of
+`[options].clients`.
+
+A downgrade to 0.17.0 leaves those registrations in place. The 0.17.0 launcher
+exits `0` and prints nothing for these six clients, so a gatekeeper on them is
+not enforced while it is installed. Run one grim version per `GRIM_HOME`.
+
+### A hook's message and stop request reach the client {#hooks-message-stop}
+
+A hook can return `user_message` and `stop`. Grim 0.17.0 dropped both with a
+warning. Later versions write `user_message` as `systemMessage`. A `stop` from a
+gatekeeper or a mutator ends the client's run, and `stop_reason` is its text.
+The client must have a field for the answer, as the [response
+members](./hooks.md#handler-response) list.
+
+A hook that already returned these members takes effect after the next
+`grim install`, which rewrites the launcher. Check that none of them stops a run
+you did not mean to stop. An observer's `stop` stays ignored, with a warning.
+Downgrading to 0.17.0 brings the drop back.
+
+### The Codex Hook cell reads degraded {#hooks-codex-cell}
+
+The Codex Hook cell in the [clients matrix](./clients.md) moves from native to
+degraded. Codex has no field for a rewritten tool result, so a `PostToolUse`
+mutator is declined there. Hooks that rewrite only a tool's input are not
+affected.
 
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 

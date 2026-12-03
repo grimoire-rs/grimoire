@@ -45,6 +45,11 @@
 //!   agents it finds in `.claude/agents/`, `.cursor/agents/` and
 //!   `.codex/agents/`; an accepted import is Junie's own copy, not grim's.
 //!
+//! - **Hooks**: global only, spliced into `<junie root>/config.json` under
+//!   `hooks` in Claude's group shape (`{matcher, hooks:[{type, command,
+//!   timeout}]}`, timeout in seconds). The project config is a tracked
+//!   repository file, so project scope declines.
+//!
 //! Junie's per-kind `JUNIE_*_LOCATIONS` env family is **not** honored; it only
 //! adds search paths, so grim's defaults stay read (re-verified 2026-09-27).
 //! `JUNIE_HOME` **is** honored: it replaces `~/.junie` outright for every
@@ -58,7 +63,11 @@ use crate::skill::agent_frontmatter::ParsedAgent;
 use crate::skill::rule_frontmatter::ParsedRule;
 
 use super::render::{self, NameGrammar, RenderError, RenderedDoc};
-use super::vendor::{FieldType, KindSupport, KnownField, Vendor, env_dir, home_dir, provenance};
+use super::vendor::{
+    FieldType, HookSpliceShape, KindSupport, KnownField, SplicedHandler, Vendor, env_dir, home_dir, provenance,
+};
+use super::vendor_claude::ClaudeVendor;
+use crate::oci::hook::{HookRegistration, HookSurface};
 
 /// JetBrains Junie.
 pub struct JunieVendor;
@@ -136,7 +145,33 @@ impl Vendor for JunieVendor {
         // say this — it takes no scope — so a global rule is skipped here
         // instead of being written where nothing reads it. Skills are
         // unaffected and install at both scopes.
-        !(kind == ArtifactKind::Rule && scope == ConfigScope::Global)
+        // Hooks are global-only: the project config file is a tracked
+        // repository file, so a project registration would put something
+        // armable in a repository.
+        !matches!(
+            (kind, scope),
+            (ArtifactKind::Rule, ConfigScope::Global) | (ArtifactKind::Hook, ConfigScope::Project)
+        )
+    }
+
+    fn hook_surface(&self) -> Option<HookSurface> {
+        Some(HookSurface::SpliceConfig)
+    }
+
+    fn hook_config_path(&self, _workspace: &Path, scope: ConfigScope) -> Option<PathBuf> {
+        match scope {
+            ConfigScope::Global => junie_config_path(env_dir("JUNIE_HOME"), home_dir()),
+            ConfigScope::Project => None,
+        }
+    }
+
+    /// Junie reads Claude's group shape under `hooks` in `config.json`.
+    fn hook_splice_shape(&self) -> Option<HookSpliceShape> {
+        ClaudeVendor.hook_splice_shape()
+    }
+
+    fn hook_spliced_handler(&self, registration: &HookRegistration) -> Option<SplicedHandler> {
+        ClaudeVendor.hook_spliced_handler(registration)
     }
 
     fn detect(&self, workspace: &Path, scope: ConfigScope) -> bool {
@@ -353,6 +388,11 @@ fn scope_root(workspace: &Path, scope: ConfigScope) -> PathBuf {
 /// rooted here.
 pub(crate) fn junie_root(junie_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     junie_home.or_else(|| home.map(|h| h.join(".junie")))
+}
+
+/// Junie's user-level `config.json`, under [`junie_root`].
+pub(crate) fn junie_config_path(junie_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    junie_root(junie_home, home).map(|root| root.join("config.json"))
 }
 
 #[cfg(test)]
@@ -701,5 +741,91 @@ mod tests {
         let a = JunieVendor.mcp_entry(ConfigScope::Project, "m", &d).unwrap();
         let b = JunieVendor.mcp_entry(ConfigScope::Project, "m", &d).unwrap();
         assert_eq!(a, b, "regeneration must be byte-identical");
+    }
+}
+
+#[cfg(test)]
+mod hook_tests {
+    use super::*;
+    use crate::install::hook_command::HostOs;
+    use crate::install::vendor::HookDecline;
+    use crate::install::vendor_claude::ClaudeVendor;
+    use crate::oci::hook::{CanonicalEvent, HookCommand, HookEntry, HookRegistration, HookTier};
+    use grimoire_hook_core::table::DispatchEvent;
+
+    const ROOT: &str = "0123456789abcdef0123456789abcdef";
+
+    fn register(tier: HookTier, event: CanonicalEvent) -> Result<HookRegistration, HookDecline> {
+        let entry = HookEntry {
+            id: "h".to_owned(),
+            event: Some(event),
+            tier,
+            matcher: Some("Bash".to_owned()),
+            handler: Some(crate::oci::hook::HookHandler::Command("./g.sh".to_owned())),
+            timeout: Some(5),
+            payload: None,
+            policy: None,
+            vendor: std::collections::BTreeMap::new(),
+        };
+        let root = crate::install::hook_dispatch::RootToken::for_test(ROOT);
+        JunieVendor.hook_registration(
+            &entry,
+            DispatchEvent::Canonical(event),
+            Path::new("/h/grim-hook"),
+            &root,
+            HostOs::Unix,
+            ConfigScope::Global,
+        )
+    }
+
+    #[test]
+    fn the_registration_is_claude_s_group_shape_with_canonical_members() {
+        let got = register(HookTier::Observer, CanonicalEvent::PreToolUse).unwrap();
+        assert_eq!(got.event, "PreToolUse");
+        assert_eq!(
+            got.command,
+            HookCommand::Shell(format!("/h/grim-hook junie PreToolUse {ROOT}"))
+        );
+        let handler = JunieVendor.hook_spliced_handler(&got).unwrap();
+        assert_eq!(handler.shape, ClaudeVendor.hook_splice_shape().unwrap());
+        assert_eq!(handler.group_value, "Bash");
+        assert_eq!(
+            handler.element,
+            serde_json::json!({
+                "type": "command",
+                "command": format!("/h/grim-hook junie PreToolUse {ROOT}"),
+                "timeout": 5,
+                "com.grimoire.managed": "hook-dispatcher",
+            })
+        );
+    }
+
+    #[test]
+    fn tiers_follow_the_row() {
+        use CanonicalEvent::{PostToolUse, PreToolUse, SessionStart, Stop};
+        for event in [PreToolUse, PostToolUse, Stop] {
+            assert!(register(HookTier::Gatekeeper, event).is_ok(), "{event}");
+        }
+        assert!(register(HookTier::Mutator, PreToolUse).is_ok());
+        assert!(register(HookTier::Mutator, PostToolUse).is_ok());
+        assert!(register(HookTier::Observer, SessionStart).is_ok());
+    }
+
+    #[test]
+    fn hooks_are_global_only_in_config_json_and_junie_home_is_honoured() {
+        let w = Path::new("/w");
+        assert!(!JunieVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Project));
+        assert!(JunieVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Global));
+        assert_eq!(JunieVendor.hook_config_path(w, ConfigScope::Project), None);
+        let global = JunieVendor.hook_config_path(w, ConfigScope::Global);
+        assert!(global.is_some_and(|p| p.ends_with(".junie/config.json")));
+        assert_eq!(
+            junie_config_path(Some(PathBuf::from("/j")), Some(PathBuf::from("/h"))),
+            Some(PathBuf::from("/j/config.json"))
+        );
+        assert_eq!(
+            junie_config_path(None, Some(PathBuf::from("/h"))),
+            Some(PathBuf::from("/h/.junie/config.json"))
+        );
     }
 }

@@ -992,6 +992,20 @@ const RESERVED_REGISTRATION_KEYS: &[&str] = &[
     crate::install::vendor::HOOK_MARKER_KEY,
 ];
 
+/// Keys that hold grim's launcher or ownership in one client's own element
+/// shape. Cursor's `failClosed` is also reserved on a gatekeeper (see
+/// [`validate_passthrough`]). Antigravity reserves its entry key and Kiro the
+/// keys of its entry; Droid and Junie have none beyond
+/// [`RESERVED_REGISTRATION_KEYS`].
+const VENDOR_RESERVED_REGISTRATION_KEYS: &[(&str, &str)] = &[
+    ("gemini", "name"),
+    ("antigravity", "grimoire"),
+    ("kiro", "name"),
+    ("kiro", "trigger"),
+    ("kiro", "action"),
+    ("kiro", "enabled"),
+];
+
 /// Claude honours `if` only at these events; elsewhere the hook never runs.
 const CLAUDE_IF_EVENTS: &[&str] = &[
     "PreToolUse",
@@ -1016,7 +1030,13 @@ fn validate_passthrough(entry: &HookEntry) -> Result<(), HookError> {
         }
         let fields = entry.passthrough(client);
         for (key, value) in &fields {
-            if RESERVED_REGISTRATION_KEYS.contains(&key.as_str()) {
+            // A gatekeeper's `failClosed` is the registration's own, not a field.
+            let gatekeeper_fail_closed =
+                client == "cursor" && key == "failClosed" && entry.tier == HookTier::Gatekeeper;
+            if RESERVED_REGISTRATION_KEYS.contains(&key.as_str())
+                || VENDOR_RESERVED_REGISTRATION_KEYS.contains(&(client.as_str(), key.as_str()))
+                || gatekeeper_fail_closed
+            {
                 return Err(HookError::VendorFieldReserved {
                     client: client.clone(),
                     key: key.clone(),
@@ -2165,8 +2185,34 @@ payload = "stdin"
 
     #[test]
     fn projection_table_has_one_row_per_client_and_event() {
-        for client in ["claude", "codex", "copilot", "qoder"] {
+        const NO_SESSION_START: [CanonicalEvent; 3] = [
+            CanonicalEvent::PreToolUse,
+            CanonicalEvent::PostToolUse,
+            CanonicalEvent::Stop,
+        ];
+        let clients = [
+            ("claude", CanonicalEvent::ALL.as_slice()),
+            ("codex", CanonicalEvent::ALL.as_slice()),
+            ("copilot", CanonicalEvent::ALL.as_slice()),
+            ("qoder", CanonicalEvent::ALL.as_slice()),
+            ("droid", CanonicalEvent::ALL.as_slice()),
+            ("cursor", CanonicalEvent::ALL.as_slice()),
+            ("junie", CanonicalEvent::ALL.as_slice()),
+            ("gemini", CanonicalEvent::ALL.as_slice()),
+            ("kiro", CanonicalEvent::ALL.as_slice()),
+            ("antigravity", NO_SESSION_START.as_slice()),
+        ];
+        let mut expected = 0;
+        for (client, events) in clients {
             for event in CanonicalEvent::ALL {
+                if !events.contains(&event) {
+                    assert!(
+                        projection_for(client, event).is_none(),
+                        "unexpected row for {client}/{event}"
+                    );
+                    continue;
+                }
+                expected += 1;
                 let row = projection_for(client, event).unwrap_or_else(|| panic!("no row for {client}/{event}"));
                 assert_eq!((row.client, row.event), (client, event));
                 // A reason with no verdict to explain is not a thing any v1
@@ -2179,10 +2225,24 @@ payload = "stdin"
                 );
             }
         }
-        assert_eq!(RESPONSE_PROJECTION.len(), 16, "one row per (4 clients x 4 events)");
+        assert_eq!(
+            RESPONSE_PROJECTION.len(),
+            expected,
+            "every row belongs to a listed (client, event)"
+        );
+        for (i, a) in RESPONSE_PROJECTION.iter().enumerate() {
+            for b in &RESPONSE_PROJECTION[i + 1..] {
+                assert!(
+                    (a.client, a.event) != (b.client, b.event),
+                    "two rows for {}/{}",
+                    a.client,
+                    a.event
+                );
+            }
+        }
         // A client with no hook surface resolves to None (⇒ Declined), never to
         // another client's row.
-        assert!(projection_for("cursor", CanonicalEvent::PreToolUse).is_none());
+        assert!(projection_for("nowhere", CanonicalEvent::PreToolUse).is_none());
         assert!(projection_for("", CanonicalEvent::Stop).is_none());
     }
 
@@ -2232,11 +2292,11 @@ payload = "stdin"
     /// the point of moving it here was that "which clients require it" stops
     /// being a second table keyed on a client name.
     #[test]
-    fn only_claude_codex_and_qoder_rows_echo_the_firing_event() {
+    fn only_claude_codex_qoder_droid_and_gemini_rows_echo_the_firing_event() {
         for row in RESPONSE_PROJECTION {
             let codex_stop = row.client == "codex" && row.event == CanonicalEvent::Stop;
-            let expected =
-                (matches!(row.client, "claude" | "codex" | "qoder") && !codex_stop).then_some(EVENT_ECHO_FIELD);
+            let expected = (matches!(row.client, "claude" | "codex" | "qoder" | "droid" | "gemini") && !codex_stop)
+                .then_some(EVENT_ECHO_FIELD);
             assert_eq!(
                 row.event_echo, expected,
                 "{}/{}: the echo requirement moved without a decision",
@@ -2428,6 +2488,63 @@ payload = "stdin"
             .unwrap()
             .validate(Path::new("/tmp/h"))
             .err()
+    }
+
+    #[test]
+    fn a_vendor_reserved_key_is_refused_only_for_its_own_client() {
+        let with = |client: &str, key: &str| {
+            build_err(&format!(
+                "id = \"a\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.{client}]\n\"{key}\" = \"x\""
+            ))
+        };
+        assert!(
+            matches!(with("gemini", "name"), Some(HookError::VendorFieldReserved { client, key }) if client == "gemini" && key == "name")
+        );
+        assert!(
+            with("droid", "name").is_none(),
+            "droid has no key beyond the fixed list"
+        );
+        assert!(with("claude", "name").is_none());
+    }
+
+    #[test]
+    fn antigravity_and_kiro_reserve_the_keys_that_hold_the_launcher() {
+        let with = |client: &str, key: &str| {
+            build_err(&format!(
+                "id = \"a\"\nevent = \"Stop\"\ntier = \"observer\"\nargv = [\"sh\"]\n\n[hooks.{client}]\n\"{key}\" = \"x\""
+            ))
+        };
+        for key in ["name", "trigger", "action", "enabled"] {
+            assert!(
+                matches!(with("kiro", key), Some(HookError::VendorFieldReserved { client, .. }) if client == "kiro"),
+                "{key}"
+            );
+        }
+        assert!(matches!(
+            with("antigravity", "grimoire"),
+            Some(HookError::VendorFieldReserved { .. })
+        ));
+        assert!(with("antigravity", "name").is_none());
+        assert!(with("kiro", "grimoire").is_none());
+        assert!(with("gemini", "trigger").is_none());
+    }
+
+    #[test]
+    fn fail_closed_is_reserved_for_cursor_gatekeepers_only() {
+        let with = |client: &str, tier: &str| {
+            build_err(&format!(
+                "id = \"a\"\nevent = \"PreToolUse\"\ntier = \"{tier}\"\nargv = [\"sh\"]\n\n[hooks.{client}]\nfailClosed = false"
+            ))
+        };
+        assert!(
+            matches!(with("cursor", "gatekeeper"), Some(HookError::VendorFieldReserved { client, key }) if client == "cursor" && key == "failClosed")
+        );
+        assert!(
+            with("cursor", "observer").is_none(),
+            "only a gatekeeper carries the key"
+        );
+        assert!(with("claude", "gatekeeper").is_none());
+        assert!(with("junie", "gatekeeper").is_none(), "junie reserves nothing");
     }
 
     #[test]

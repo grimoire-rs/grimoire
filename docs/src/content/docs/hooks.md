@@ -445,8 +445,9 @@ the glob itself and selects the same tools as the client's regex.
 Claude Code 2.1.335 and Codex 0.173.0 fired a `mcp__alpha__*` hook for one MCP
 server's tools only, in a run on 2026-12-03. A second server's tools did not
 fire it. Codex names such a tool `mcp__alpha__grim_status`. The other clients
-get the same regex, and that form is documented, not verified. An empty `|` branch,
-such as `a||b`, is refused at build with exit 65, because a regex client reads it as match-all.
+get the same regex, and that form is documented, not verified. Kiro registers no
+matcher, and the launcher filters. An empty `|` branch, such as `a||b`, is
+refused at build with exit 65, because a regex client reads it as match-all.
 A new matcher on Codex changes the registered hook, so Codex asks for approval
 again.
 
@@ -549,7 +550,9 @@ Grim drops one that has no field with a warning.
 | [Claude Code][claude] | every event | every event |
 | [Codex][codex] | every event | every event except `PreToolUse` |
 | [Qoder][qoder] | every event | every event except `SessionStart` |
+| [Droid][droid] | every event | every event |
 | [Copilot][copilot] | none | none |
+| [Cursor][cursor], [Junie][junie], [Antigravity][antigravity], [Gemini CLI][gemini], [Kiro][kiro] | none | none |
 
 When several hooks answer, the `user_message` is the first non-empty one, from
 a gatekeeper, then a mutator, then an observer. A `stop` from any mutator or
@@ -571,7 +574,9 @@ completed. A `Stop` `stop: true` on Codex 0.173.0 ended the run, reported as
 
 Qoder and Copilot were not run: Qoder had no login, and Copilot
 is not installed on the test host. The Qoder column follows its CLI and SDK
-documentation.
+documentation. The six clients added after 0.17.0 are documented, not verified, because none is
+installed on the test host: Droid, Cursor, Junie, Antigravity, Gemini CLI and
+Kiro.
 
 `{}` and `{"decision": "allow"}` are not the same answer. `{}` has no opinion,
 and the client's own approval flow runs as usual. An explicit `allow` approves
@@ -679,6 +684,12 @@ wrote `defer`, and the command did not run.
 | [Codex][codex] | the same names, except `.updatedToolOutput`; `hookEventName` is written at every event except `Stop` |
 | [Qoder][qoder] | `hookSpecificOutput.hookEventName`, `.additionalContext`, `.permissionDecision`, `.permissionDecisionReason`, `.updatedToolOutput`; top level `continue`, `stopReason`, `systemMessage`, `decision`, `updatedInput` |
 | [Copilot][copilot] | `hookSpecificOutput.permissionDecision`, `.permissionDecisionReason`, `.updatedInput`, `.additionalContext`; top level `additionalContext`, `modifiedResult`, `decision`, `reason`, `updatedInput` |
+| [Droid][droid] | `hookSpecificOutput.hookEventName`, `.additionalContext`, `.permissionDecision`, `.permissionDecisionReason`, `.updatedInput`; top level `decision`, `reason`, `continue`, `stopReason`, `systemMessage`, `updatedInput` |
+| [Cursor][cursor] | `permission`, `agent_message`, `user_message`, `updated_input`, `additional_context` |
+| [Junie][junie] | `decision`, `reason`, `additionalContext`, `updatedInput`, `hookSpecificOutput.additionalContext`, `hookSpecificOutput.updatedToolOutput` |
+| [Antigravity][antigravity] | `decision`, `reason` |
+| [Gemini CLI][gemini] | `hookSpecificOutput.hookEventName`, `.additionalContext`; top level `decision`, `reason` |
+| [Kiro][kiro] | `hookSpecificOutput.updatedInput`; top level `decision`, `reason`; a `SessionStart` answer is plain text, so a `vendor` object has nowhere to go there |
 
 The other clients reserve the fields their own rows write, by the same rule.
 The echo of the event name stays unconditional on a row that has one. An answer
@@ -721,7 +732,12 @@ grim does not parse or quote it.
 | [Claude Code][claude] | `hookSpecificOutput.updatedInput` |
 | [Codex][codex] | `hookSpecificOutput.updatedInput`, beside an `allow`; `Bash` and `apply_patch` need a string `command` |
 | [Copilot][copilot] | `hookSpecificOutput.updatedInput` |
+| [Droid][droid] | `hookSpecificOutput.updatedInput` |
+| [Cursor][cursor] | `updated_input` |
+| [Junie][junie] | `updatedInput` |
+| [Kiro][kiro] | `hookSpecificOutput.updatedInput`, from CLI 3.4.0 and IDE 1.4.236 |
 | [Qoder][qoder] | none, so the hook is declined |
+| [Gemini CLI][gemini], [Antigravity][antigravity] | none, so the hook is declined |
 
 Claude Code 2.1.335 and Codex 0.173.0 ran a rewritten `echo one > out.txt` as
 `echo two > out.txt` in a live run on 2026-12-03. Copilot's transcript shows the
@@ -815,6 +831,12 @@ At `PreToolUse`:
 | [Codex][codex] | `decision` (`block`) and `hookSpecificOutput.permissionDecision` (`deny`, or `allow` beside a rewrite) | `hookSpecificOutput.updatedInput` |
 | [Copilot][copilot] | `hookSpecificOutput.permissionDecision` | `hookSpecificOutput.updatedInput` |
 | [Qoder][qoder] (unverified, no live firing test yet) | `hookSpecificOutput.permissionDecision` | not supported |
+| [Droid][droid] (unverified) | `hookSpecificOutput.permissionDecision` | `hookSpecificOutput.updatedInput` |
+| [Cursor][cursor] (unverified) | `permission` (`allow`, `deny`) | `updated_input` |
+| [Junie][junie] (unverified) | `decision` (`allow`, `ask`, `deny`) | `updatedInput` |
+| [Antigravity][antigravity] (unverified) | `decision` (`allow`, `ask`, `deny`) | not supported |
+| [Gemini CLI][gemini] (unverified) | `decision` (`allow`, `deny`) | not supported |
+| [Kiro][kiro] (unverified) | none, so a gatekeeper is declined | `hookSpecificOutput.updatedInput` |
 
 A `deny` carries its reason in every field the client reads. On Codex that is
 both `reason` and `hookSpecificOutput.permissionDecisionReason`. A `deny` whose
@@ -840,6 +862,23 @@ top-level `additionalContext`. Claude Code 2.1.335 and Codex 0.173.0 passed it
 to the model in a live run on 2026-12-03. The Qoder and Copilot forms are
 documented, not verified: Qoder had no login, and Copilot is not installed on
 the test host.
+
+The six clients added after 0.17.0 take context at `SessionStart` as follows.
+All of it is documented, not verified. [Droid][droid] and [Gemini CLI][gemini] use
+`hookSpecificOutput.additionalContext`, and [Cursor][cursor] uses
+`additional_context`. [Kiro][kiro] takes plain text. The launcher prints the
+composed context as it is, with no JSON and no trailing newline. It prints
+nothing when no hook gave context. [Junie][junie] ignores context at
+`SessionStart`, so only an observer arms there, and [Antigravity][antigravity]
+has no `SessionStart` hook in grim. Every other member of a Kiro answer is
+dropped with a warning.
+
+[Antigravity][antigravity] has no `block` token at `Stop`. It keeps the agent
+running when `decision` is `continue`, and any other value lets the agent stop.
+A `deny` from a gatekeeper at `Stop` is therefore written as `continue`, with the
+reason. [Droid][droid], [Junie][junie] and [Kiro][kiro] take `decision` `block`,
+and [Gemini CLI][gemini] takes `deny`, which makes it retry the turn with the
+reason as its new prompt. Cursor's `Stop` takes no verdict.
 
 [Qoder][qoder] has no verdict at `Stop` in grim's table: its CLI documentation
 names `deny` and its SDK documentation names `block`, and grim writes neither
@@ -868,6 +907,17 @@ clients. `grim status` and `grim install` name the tracked-file reason and point
 at `--global`. Codex loads hook files only from tracked layers. Copilot has a
 `settings.local.json` too. It is a settings file grim does not own for hooks, and
 grim did not probe it.
+
+[Droid][droid], [Cursor][cursor], [Junie][junie], [Antigravity][antigravity],
+[Gemini CLI][gemini] and [Kiro][kiro] arm at global scope only. Grim writes no
+project-scope registration for them. A project declaration skips them, and
+`grim status` says the client hosts hooks at global scope only and points at
+`--global`. Their registrations go in `~/.factory/settings.json`,
+`~/.cursor/hooks.json`, `<junie root>/config.json`, `~/.gemini/config/hooks.json`,
+`<gemini root>/settings.json` and `<kiro root>/hooks/grimoire.json`. A host with
+any of them gets its registration on the next `grim install`. Grim does not
+arm them on Windows. None of the six is installed on the test host, so each is
+documented, not verified.
 
 [Claude Code][claude] and [Qoder][qoder] arm at both scopes. Each has a local
 settings file at project scope that git ignores by convention:
@@ -920,6 +970,50 @@ line in the plugin's README, and a row in the export report, at exit 0. An
 export with nothing but hooks has nothing to render, and exits 65. In a
 marketplace, that applies to each plugin on its own.
 
+## Native parity {#native-parity}
+
+Each client documents more hook capability than the canonical response
+carries. This section states how much of it grim can write, and why the rest
+cannot be reached. It describes the state on 2026-12-03.
+
+A capability is reachable when a hook can use it through one of five routes.
+The routes are a canonical member, a native event, a `[hooks.<client>]` field,
+the `vendor` response object and a [client-run handler][native-handlers]. The shares count
+the capabilities recorded for each client. These are events, registration
+fields, response fields and handler types.
+
+| Client | Reachable | Main mechanical gaps |
+|---|---|---|
+| Claude Code | about 90% | `once` works only in skill frontmatter. `env` and `cwd` are undocumented for handlers. |
+| Codex | about 70% | `updatedMCPToolOutput` and `suppressOutput` fail the hook. Pre-tool `ask` is unsupported. Codex skips `prompt` and `agent` handlers. |
+| Copilot | about 80% | `modifiedPrompt` applies to SDK hooks only. The reference page documents no `once`, `async` or `if`. |
+| Qoder | about 90% | `once` covers session-scoped hooks only. Qoder documents no MCP handler. |
+| Kiro | about 55% | Its pages disagree on which exit codes block. The matcher grammar is not stable, so grim registers matcher-less. |
+| Antigravity | about 65% | Post-tool output is an empty object. Exit codes are undocumented. |
+| Droid | about 70% | Pre-tool context does not reach the model. The client does not read `hooks.json`. |
+| Cursor | about 85% | The client does not enforce `ask` at pre-tool. Post-tool has no verdict. |
+| Junie | about 90% | Session-start context is ignored by the client. |
+| Gemini CLI | about 75% | Its field merges tool input and cannot remove a key. The client rejects plain-text output. |
+
+Four limits apply to every client. A verdict never travels in an exit code,
+because grim writes JSON only. A native-event answer is a JSON object, so a
+client that reads plain stdout at a native event cannot be reached. The three
+plain `context` events above are the exception. A rewrite
+hook carries no registration field, because two client-merged rewrites have no
+defined order. A client-run handler cannot join grim's composed rewrite, so it
+is never a rewrite hook's handler.
+
+A few capabilities are reachable only through the `vendor` object. Examples
+are Qoder's `updatedInput` and its Stop block, Cursor's `followup_message`
+and Gemini's `tool_input`. Grim writes them as given and does not compose
+them with other hooks.
+
+Only Claude Code and Codex were run on 2026-12-03. Qoder 1.1.102 was not
+logged in, and the other six clients were not installed on the test host.
+Their rows are documented, not verified. The full per-row record lives in the
+maintainer notes in the grimoire repository, next to the research it was
+checked against.
+
 ## See also
 
 - [Control agent commands with hooks][guide] installs a published hook and
@@ -935,6 +1029,7 @@ marketplace, that applies to each plugin on its own.
 [guide]: ./guides/agent-hooks.md
 [troubleshooting]: ./hooks-troubleshooting.md
 [consent]: #consent
+[native-handlers]: #native-handlers
 [mods]: ./mods.md
 [settings-consent]: ./settings.md#consent
 [artifacts-hooks]: ./artifacts.md#hooks
@@ -951,3 +1046,9 @@ marketplace, that applies to each plugin on its own.
 [codex]: https://developers.openai.com/codex
 [copilot]: https://github.com/features/copilot
 [qoder]: https://qoder.com
+[droid]: https://factory.ai
+[cursor]: https://cursor.com
+[junie]: https://www.jetbrains.com/junie/
+[antigravity]: https://antigravity.google
+[gemini]: https://geminicli.com
+[kiro]: https://kiro.dev

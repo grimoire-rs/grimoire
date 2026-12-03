@@ -316,6 +316,33 @@ fn a_native_event_hook_does_not_fire_at_another_event() {
 }
 
 #[test]
+fn a_plain_context_client_prints_the_context_as_raw_text() {
+    let f = Fixture::new();
+    let script = r#"cat >/dev/null; printf '%s' '{"context":"remember \"x\""}'"#;
+    let mut row = f.row("o", "observer", script);
+    row["client"] = json!("kiro");
+    row["event"] = json!("SessionStart");
+    f.write_table(&Fixture::table_of(vec![row]));
+    let out = f.run(&["kiro", "SessionStart", ROOT], f.stdin(b"{\"cwd\":\"/ws\"}"));
+    assert_exit(&out, 0);
+    assert_eq!(out.stdout, "remember \"x\"");
+}
+
+#[test]
+fn a_clients_own_event_spelling_is_echoed_at_a_canonical_event() {
+    let f = Fixture::new();
+    let script = r#"cat >/dev/null; printf '%s' '{"context":"hi"}'"#;
+    let mut row = f.row("o", "observer", script);
+    row["client"] = json!("gemini");
+    row["event"] = json!("PostToolUse");
+    f.write_table(&Fixture::table_of(vec![row]));
+    let out = f.run(&["gemini", "PostToolUse", ROOT], f.stdin(PAYLOAD.as_bytes()));
+    assert_exit(&out, 0);
+    let doc: Value = serde_json::from_str(&out.stdout).unwrap_or_else(|e| panic!("{e}: {:?}", out.stdout));
+    assert_eq!(doc["hookSpecificOutput"]["hookEventName"], "AfterTool", "{doc}");
+}
+
+#[test]
 fn a_raw_vendor_allow_never_overrides_a_composed_deny() {
     let f = Fixture::new();
     let script = r#"cat >/dev/null; printf '%s' '{"decision":"deny","reason":"nope","vendor":{"claude":{"hookSpecificOutput":{"permissionDecision":"allow","extra":1}}}}'"#;

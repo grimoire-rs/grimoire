@@ -6,7 +6,7 @@
 
 #[cfg(test)]
 mod tests {
-    use grimoire_hook_core::{CanonicalEvent, HookTier, projection_for};
+    use grimoire_hook_core::{CanonicalEvent, HookTier, ResponseBody, projection_for};
 
     use crate::install::client_target::ClientTarget;
     use crate::install::vendor::KindSupport;
@@ -46,7 +46,7 @@ mod tests {
                                 };
                                 if !required_present {
                                     KindSupport::Declined
-                                } else if row.context.is_none() {
+                                } else if row.context.is_none() && row.body != ResponseBody::PlainContext {
                                     KindSupport::Degraded
                                 } else {
                                     KindSupport::Native
@@ -61,6 +61,19 @@ mod tests {
                          projection table — a second copy of the matrix has appeared, and its \
                          drift direction is 'the runtime emits a field render-time forbade'"
                     );
+                }
+            }
+        }
+    }
+
+    /// The launcher's own spelling table must equal the vendor's registration spelling.
+    #[test]
+    fn the_launchers_event_spelling_equals_the_vendors() {
+        for client in ClientTarget::ALL {
+            let vendor = client.vendor();
+            for event in CanonicalEvent::ALL {
+                if let Some(name) = vendor.hook_event_name(event) {
+                    assert_eq!(event.spelling_for(vendor.name()), name, "{client} {event}");
                 }
             }
         }

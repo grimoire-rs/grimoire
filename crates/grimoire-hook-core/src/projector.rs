@@ -70,7 +70,7 @@ use std::collections::BTreeSet;
 
 use crate::diag::Diagnostic;
 use crate::response::{CanonicalResponse, Decision};
-use crate::{CanonicalEvent, ProjectionRow, ResultWrap, projection_for};
+use crate::{CanonicalEvent, ProjectionRow, ResponseBody, ResultWrap, projection_for};
 
 /// Why a canonical response could not be projected onto a `(client, event)`
 /// pair.
@@ -214,6 +214,24 @@ pub fn project(
         client: client.to_owned(),
         event,
     };
+
+    // A plain-text row has no document: the answer is the context text, or
+    // nothing (`Null`), and every other member is dropped under one warning.
+    if row.body == ResponseBody::PlainContext {
+        if response.decision != Decision::None
+            || response.reason.is_some()
+            || response.user_message.is_some()
+            || response.stop
+            || response.updated_input.is_some()
+            || response.updated_result.is_some()
+            || response.vendor.contains_key(client)
+        {
+            diagnostics.push(Diagnostic::warn(format!(
+                "{client}/{event}: the answer is plain context text, so every other member was dropped"
+            )));
+        }
+        return Ok(plain_context(response));
+    }
 
     // On a row whose `allow` is honoured only with a rewrite, a rewrite alone
     // is the allow, and an `allow` with no rewrite is dropped.
@@ -407,12 +425,15 @@ pub fn project(
         match target.wrap {
             ResultWrap::Verbatim => write_at(&mut document, target.path, result),
             ResultWrap::CopilotTextResult => {
+                // `to_string` here and not `Display`: the same serializer the envelope already links.
                 let text = match result {
                     serde_json::Value::String(text) => text,
-                    other => other.to_string(),
+                    other => serde_json::to_string(&other).unwrap_or_default(),
                 };
-                let object = serde_json::json!({"resultType": "success", "textResultForLlm": text});
-                write_at(&mut document, target.path, object);
+                let mut object = serde_json::Map::new();
+                object.insert("resultType".to_owned(), serde_json::Value::String("success".to_owned()));
+                object.insert("textResultForLlm".to_owned(), serde_json::Value::String(text));
+                write_at(&mut document, target.path, serde_json::Value::Object(object));
             }
         }
     }
@@ -712,6 +733,76 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A plain-text row answers with the composed context as a string, sanitized,
+    /// and drops every other member under one warning.
+    #[test]
+    fn a_plain_context_row_yields_the_sanitized_context_text_and_warns_on_other_members() {
+        let response = CanonicalResponse {
+            context: Some("be\u{1b}[31m careful".to_string()),
+            user_message: Some("hi".to_string()),
+            ..CanonicalResponse::default()
+        };
+        let mut diagnostics = Vec::new();
+        let doc = super::project(
+            "kiro",
+            CanonicalEvent::SessionStart,
+            "agentSpawn",
+            &response,
+            &mut diagnostics,
+        )
+        .expect("projects");
+        let text = doc.as_str().unwrap_or_else(|| panic!("not a string: {doc}"));
+        assert!(text.starts_with("be") && !text.contains('\u{1b}'), "{text:?}");
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    }
+
+    /// With no context the plain answer is nothing at all, not an empty document.
+    #[test]
+    fn a_plain_context_row_without_context_yields_nothing() {
+        let response = CanonicalResponse {
+            decision: Decision::Deny,
+            ..CanonicalResponse::default()
+        };
+        let mut diagnostics = Vec::new();
+        let doc = super::project(
+            "kiro",
+            CanonicalEvent::SessionStart,
+            "agentSpawn",
+            &response,
+            &mut diagnostics,
+        )
+        .expect("projects");
+        assert!(doc.is_null(), "{doc}");
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    }
+
+    /// Antigravity's Stop spells a block as `continue`.
+    #[test]
+    fn an_antigravity_stop_deny_is_written_as_continue_with_the_reason() {
+        let deny = CanonicalResponse {
+            decision: Decision::Deny,
+            reason: Some("keep going".to_string()),
+            ..CanonicalResponse::default()
+        };
+        let doc = project("antigravity", CanonicalEvent::Stop, "Stop", &deny).expect("projects");
+        assert_eq!(doc, serde_json::json!({"decision": "continue", "reason": "keep going"}));
+    }
+
+    /// Cursor cannot spell `ask`: it degrades to its `deny` with the reason at both paths.
+    #[test]
+    fn a_cursor_pre_tool_use_deny_writes_permission_and_both_messages() {
+        let deny = CanonicalResponse {
+            decision: Decision::Deny,
+            reason: Some("no".to_string()),
+            ..CanonicalResponse::default()
+        };
+        let doc = project("cursor", CanonicalEvent::PreToolUse, "preToolUse", &deny).expect("projects");
+        assert_eq!(
+            doc,
+            serde_json::json!({"permission": "deny", "agent_message": "no", "user_message": "no"})
+        );
     }
 
     #[test]
@@ -1551,6 +1642,16 @@ mod tests {
         ));
         let kept = serde_json::Value::Object(vendor["claude"].clone());
         assert_eq!(kept, serde_json::json!({"note": {}, "hookSpecificOutput2": {}}));
+    }
+
+    /// The rule is read from the row, so a token beyond allow/deny/ask passes on Antigravity too.
+    #[test]
+    fn antigravity_pre_vendor_token_is_written() {
+        let response = with_vendor(r#"{"antigravity":{"decision":"force_ask"}}"#);
+        let (document, diagnostics) =
+            project_with_diagnostics("antigravity", CanonicalEvent::PreToolUse, "PreToolUse", &response);
+        assert_eq!(document["decision"], "force_ask");
+        assert_eq!(warnings(&diagnostics), 0, "{diagnostics:?}");
     }
 
     /// A raw value at a path the row forbids is dropped, and the answer is still written.

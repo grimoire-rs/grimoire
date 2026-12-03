@@ -225,7 +225,7 @@ the same tools.
 Claude Code 2.1.335 and Codex 0.173.0 fired a `mcp__alpha__*` hook for one MCP
 server's tools only, in a run on 2026-12-03. Codex names such a tool
 `mcp__alpha__grim_status`. The other clients get the same regex and were not
-run.
+run. Kiro registers no matcher for any form, and the launcher filters instead.
 
 An **empty** matcher is refused at build, because Claude reads it as match-all
 while Copilot rejects it outright. So is an empty `|` branch (`a||b`, or a
@@ -334,9 +334,12 @@ I/O shapes, and confirm arming with `grim hook list` after installing.
   `reason`, `context`, `updated_input` (a mutator at `PreToolUse`
   only), `updated_result` (a mutator at `PostToolUse` only), `user_message`, `stop` and `stop_reason`. Claude Code takes
   `user_message` and `stop` at every event. Codex and Qoder take
-  `user_message` at every event. Codex takes `stop` except at `PreToolUse`,
-  and Qoder except at `SessionStart`. Copilot takes neither. Grim drops a
-  member with no client field, with a warning.
+  `user_message` at every event, and so does Droid, which also takes `stop` at
+  every event. Codex takes `stop` except at `PreToolUse`, and Qoder except at
+  `SessionStart`. Copilot, Cursor, Junie, Antigravity, Gemini CLI and Kiro take
+  neither. Grim drops a member with no client field, with a warning. Kiro
+  answers `SessionStart` with plain text, so the launcher prints `context` as it
+  is, with no trailing newline, and prints nothing without one.
 - **`vendor` passes a client's own fields through.** `{"vendor": {"claude":
   {"hookSpecificOutput": {"sessionTitle": "…"}}}}` writes those fields into
   Claude's answer and no other client's. Objects of several hooks merge in run
@@ -556,8 +559,14 @@ consumer would refuse should not be publishable in the first place.
 
 ## Which Clients
 
-Hooks are the narrowest kind grim publishes. Only **Claude**, **Codex**,
-**Copilot**, and **Qoder** name a hook registration surface at all. Claude and
+Hooks are the narrowest kind grim publishes. Ten of nineteen clients name a
+hook registration surface: **Claude**, **Codex**, **Copilot**, **Qoder**,
+**Droid**, **Cursor**, **Junie**, **Antigravity**, **Gemini CLI** and **Kiro**.
+The last six arm at global scope only, and each is documented, not verified,
+because none is installed on the test host. Antigravity's `Stop` keeps the agent
+running on `decision: "continue"`, so a deny is written as `continue`. A
+launcher failure at Gemini's `AfterAgent` can make the client retry in a loop,
+and Kiro may block a tool when the launcher fails at `PreToolUse`. Only Claude and
 Qoder host one at *project* scope, in a local file git ignores
 (`.claude/settings.local.json`, `.qoder/settings.local.json`), and grim adds
 that file to `.git/info/exclude`. Codex's and Copilot's project registration

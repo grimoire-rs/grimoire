@@ -226,11 +226,16 @@ fn run_matched(
 
     let audit = AuditLog::at(fired.audit_path.to_path_buf());
     let correlation_id = correlation_id();
+    // A canonical operand names the event canonically; the client's own spelling is what its
+    // payload and its answer's event echo carry.
+    let native_event = fired
+        .event
+        .map_or(fired.inv.event.as_str(), |event| event.spelling_for(&fired.inv.client));
     let invocation = Invocation {
         client: &fired.inv.client,
         scope,
         event: fired.event,
-        native_event: &fired.inv.event,
+        native_event,
         // The cwd the **client** reported, never the process cwd — which for a
         // client-spawned run is the workspace (B1).
         cwd: payload.cwd.as_deref().unwrap_or_default(),
@@ -307,7 +312,7 @@ fn run_matched(
         Some(event) => projector::project(
             &fired.inv.client,
             event,
-            &fired.inv.event,
+            native_event,
             &composition.response,
             &mut diagnostics,
         ),
@@ -633,6 +638,56 @@ mod tests {
         assert_eq!(envelope["native_event"], "UserPromptSubmit");
     }
 
+    /// One observer row for `client` at the canonical `event`, running `script`.
+    #[cfg(unix)]
+    fn fire_canonical(dir: &Path, client: &str, event: &str, script: &str) -> DispatchOutcome {
+        let row = serde_json::json!({
+            "artifact": "guard", "id": "g", "client": client, "event": event,
+            "tier": "observer", "matcher": null, "handler": { "argv": ["sh", "-c", script] },
+            "timeout": null, "payload": "stdin", "payload_dir": dir, "resolved_digest": null,
+        });
+        let table = serde_json::to_vec(&serde_json::json!({
+            "schema": 1, "roots": { ROOT: { "root": "/ws", "hooks": [row] } }
+        }))
+        .unwrap();
+        let inv = argv::parse(&[client, event, ROOT].map(std::ffi::OsString::from)).unwrap();
+        let mut stdin: &[u8] = br#"{"cwd":"/ws"}"#;
+        dispatch(&table, &inv, &dir.join("hook_audit.jsonl"), &mut stdin).unwrap()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_plain_context_answer_is_written_raw_and_nothing_when_there_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let said = r#"cat >/dev/null; printf '%s' '{"context":"say \"two\""}'"#;
+        let outcome = fire_canonical(dir.path(), "kiro", "SessionStart", said);
+        assert_eq!(outcome.stdout, b"say \"two\"");
+        let silent = fire_canonical(dir.path(), "kiro", "SessionStart", "cat >/dev/null; printf '%s' '{}'");
+        assert!(silent.stdout.is_empty(), "{:?}", silent.stdout);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_canonical_event_hands_the_hook_the_clients_own_spelling_as_native_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let seen = dir.path().join("seen.json");
+        let script = format!("cat > '{}'; printf '%s' '{{}}'", seen.display());
+        fire_canonical(dir.path(), "gemini", "PreToolUse", &script);
+        let envelope: serde_json::Value = serde_json::from_slice(&std::fs::read(seen).unwrap()).unwrap();
+        assert_eq!(envelope["event"], "PreToolUse");
+        assert_eq!(envelope["native_event"], "BeforeTool");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_event_echo_carries_the_clients_own_spelling() {
+        let dir = tempfile::tempdir().unwrap();
+        let said = r#"cat >/dev/null; printf '%s' '{"context":"hi"}'"#;
+        let outcome = fire_canonical(dir.path(), "gemini", "PostToolUse", said);
+        let doc: serde_json::Value = serde_json::from_slice(&outcome.stdout).unwrap();
+        assert_eq!(doc["hookSpecificOutput"]["hookEventName"], "AfterTool", "{doc}");
+    }
+
     /// The client already filtered, so a payload with no `tool_name` admits a matcher row.
     #[test]
     #[cfg(unix)]
@@ -742,6 +797,21 @@ mod tests {
                 "matcher {matcher:?} against tool {tool:?}: {why}"
             );
         }
+    }
+
+    /// Only the invoking client's non-empty vendor object is an opinion.
+    #[test]
+    #[cfg(unix)]
+    fn a_vendor_value_that_is_not_the_invoking_clients_non_empty_object_says_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        for vendor in [r#"{}"#, r#"{"codex":{}}"#, r#"{"claude":{"systemMessage":"x"}}"#] {
+            let script = format!("cat >/dev/null; printf '%s' '{{\"vendor\":{vendor}}}'");
+            let outcome = fire_canonical(dir.path(), "codex", "SessionStart", &script);
+            assert!(outcome.stdout.is_empty(), "{vendor}: {:?}", outcome.stdout);
+        }
+        let own = r#"cat >/dev/null; printf '%s' '{"vendor":{"codex":{"systemMessage":"x"}}}'"#;
+        let outcome = fire_canonical(dir.path(), "codex", "SessionStart", own);
+        assert!(!outcome.stdout.is_empty());
     }
 
     /// Pin: one hook blocks, another asks for a `hookSpecificOutput` the Codex Stop row forbids.

@@ -967,7 +967,7 @@ fn reaped(write: SurfaceWrite) -> HookSync {
 /// `installer::client_supports_kind`'s `Hook` arm and `path_anchor`'s
 /// `is_declined_global_pair` — and the scope half from `kind_surface`. Neither
 /// is `kind_support`, which defaults to `Native` for every vendor and so answers
-/// `true` for the 15 clients with no hook mechanism at all (D-1's failure mode).
+/// `true` for the 9 clients with no hook mechanism at all (D-1's failure mode).
 ///
 /// This function cannot call `client_supports_kind` directly: it takes no
 /// workspace, and `hook_registrar` does not otherwise depend on `installer`, so
@@ -1753,6 +1753,12 @@ fn converge_splice_holding(
         Err(e) => return Err(e),
     };
     let mut text = original.clone();
+    if original.trim().is_empty()
+        && !registrations.is_empty()
+        && let Some(seed) = vendor.hook_file_seed()
+    {
+        text = seed.to_owned();
+    }
 
     // Add first, so a config grim cannot parse fails the command that is trying
     // to arm rather than silently reaping the elements it can no longer see.
@@ -1805,11 +1811,12 @@ fn converge_splice_holding(
         .into_iter()
         .filter_map(|event| {
             let member = vendor.hook_event_name(event)?;
-            Some((member.to_owned(), shape))
+            Some((member.to_owned(), vendor.hook_splice_shape_at(event).unwrap_or(shape)))
         })
         .collect();
     for member in json_splice::container_members(&text, shape.container) {
         if !members.iter().any(|(known, _)| *known == member) {
+            let shape = vendor.hook_splice_shape_for(&member).unwrap_or(shape);
             members.push((member, shape));
         }
     }
@@ -5344,6 +5351,215 @@ mod tests {
     }
 
     #[test]
+    fn the_six_new_clients_are_hook_clients_at_global_scope_only() {
+        let global = hook_clients(ConfigScope::Global);
+        let project = hook_clients(ConfigScope::Project);
+        for client in [
+            ClientTarget::Droid,
+            ClientTarget::Gemini,
+            ClientTarget::Cursor,
+            ClientTarget::Junie,
+            ClientTarget::Antigravity,
+            ClientTarget::Kiro,
+        ] {
+            assert!(global.contains(&client), "{client}");
+            assert!(!project.contains(&client), "{client}");
+            assert!(!HOOKS_WINDOWS_VERIFIED.contains(&client), "{client}");
+            assert!(!platform_allows(true, HOOKS_WINDOWS_VERIFIED, client), "{client}");
+        }
+    }
+
+    #[test]
+    fn a_flat_surface_seeds_the_version_converges_and_reaps() {
+        use crate::oci::hook::{HookCommand, HookRegistration};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("hooks.json");
+        let root = "0123456789abcdef0123456789abcdef";
+        let command = format!("/h/grim-hook cursor PreToolUse {root}");
+        let registration = HookRegistration {
+            event: "preToolUse".to_owned(),
+            matcher: None,
+            command: HookCommand::Shell(command.clone()),
+            shell: None,
+            timeout: Some(5),
+            fields: std::collections::BTreeMap::new(),
+        };
+        let read = || serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let cursor = ClientTarget::Cursor.vendor();
+
+        assert_eq!(
+            converge_splice_holding(cursor, &file, &[], &[], None).unwrap(),
+            SurfaceWrite::Unchanged
+        );
+        assert!(!file.exists(), "nothing wanted writes no file");
+
+        let wanted = std::slice::from_ref(&registration);
+        assert_eq!(
+            converge_splice_holding(cursor, &file, wanted, &[], None).unwrap(),
+            SurfaceWrite::Changed
+        );
+        let element = serde_json::json!({"command": command, "timeout": 5, (HOOK_MARKER_KEY): HOOK_MARKER_VALUE});
+        assert_eq!(
+            read(),
+            serde_json::json!({"version": 1, "hooks": {"preToolUse": [element]}})
+        );
+        assert_eq!(
+            converge_splice_holding(cursor, &file, wanted, &[], None).unwrap(),
+            SurfaceWrite::Unchanged
+        );
+
+        std::fs::write(
+            &file,
+            r#"{"version": 1, "hooks": {"preToolUse": [{"command": "mine"}, {"command": "/h/grim-hook cursor PreToolUse 0123456789abcdef0123456789abcdef", "com.grimoire.managed": "hook-dispatcher"}]}}"#,
+        )
+        .unwrap();
+        converge_splice_holding(cursor, &file, &[], &[], None).unwrap();
+        assert_eq!(
+            read(),
+            serde_json::json!({"version": 1, "hooks": {"preToolUse": [{"command": "mine"}]}})
+        );
+    }
+
+    fn shell_registration(
+        event: &str,
+        matcher: Option<&str>,
+        client: &str,
+        canonical: &str,
+        timeout: Option<u64>,
+    ) -> crate::oci::hook::HookRegistration {
+        crate::oci::hook::HookRegistration {
+            event: event.to_owned(),
+            matcher: matcher.map(str::to_owned),
+            command: crate::oci::hook::HookCommand::Shell(format!(
+                "/h/grim-hook {client} {canonical} 0123456789abcdef0123456789abcdef"
+            )),
+            shell: None,
+            timeout,
+            fields: std::collections::BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn an_own_entry_surface_is_written_whole_beside_foreign_entries_and_reaped() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("hooks.json");
+        let pre = shell_registration("PreToolUse", None, "antigravity", "PreToolUse", Some(5));
+        let stop = shell_registration("Stop", None, "antigravity", "Stop", None);
+        let both = [pre.clone(), stop.clone()];
+        let read = || serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let cmd = |canonical: &str| format!("/h/grim-hook antigravity {canonical} 0123456789abcdef0123456789abcdef");
+        let want = serde_json::json!({
+            "grimoire": {
+                "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": cmd("PreToolUse"), "timeout": 5}]}],
+                "Stop": [{"type": "command", "command": cmd("Stop")}],
+            }
+        });
+        let antigravity = ClientTarget::Antigravity.vendor();
+
+        std::fs::write(&file, r#"{"mine": {"Stop": [{"command": "x"}]}}"#).unwrap();
+        assert_eq!(
+            converge_splice_holding(antigravity, &file, &both, &[], None).unwrap(),
+            SurfaceWrite::Changed
+        );
+        let mut expected = want.clone();
+        expected["mine"] = serde_json::json!({"Stop": [{"command": "x"}]});
+        assert_eq!(read(), expected);
+        assert_eq!(
+            converge_splice_holding(antigravity, &file, &both, &[], None).unwrap(),
+            SurfaceWrite::Unchanged
+        );
+
+        // Dropping Stop reaps its flat handler and keeps the grouped Pre.
+        converge_splice_holding(antigravity, &file, std::slice::from_ref(&pre), &[], None).unwrap();
+        assert!(read()["grimoire"].get("Stop").is_none(), "{}", read());
+        assert!(read()["grimoire"].get("PreToolUse").is_some());
+
+        converge_splice_holding(antigravity, &file, &[], &[], None).unwrap();
+        assert_eq!(read()["mine"], serde_json::json!({"Stop": [{"command": "x"}]}));
+        assert_eq!(read(), serde_json::json!({"mine": {"Stop": [{"command": "x"}]}}));
+
+        // Reaping the grouped event first and the flat one last empties the
+        // entry the other way round; it goes the same way.
+        converge_splice_holding(antigravity, &file, &both, &[], None).unwrap();
+        converge_splice_holding(antigravity, &file, std::slice::from_ref(&stop), &[], None).unwrap();
+        assert!(read()["grimoire"].get("PreToolUse").is_none(), "{}", read());
+        converge_splice_holding(antigravity, &file, &[], &[], None).unwrap();
+        assert_eq!(read(), serde_json::json!({"mine": {"Stop": [{"command": "x"}]}}));
+    }
+
+    #[test]
+    fn an_own_entry_never_keeps_an_emptied_event_or_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("hooks.json");
+        let pre = shell_registration("PreToolUse", Some("Bash"), "antigravity", "PreToolUse", Some(5));
+        let pre_all = shell_registration("PreToolUse", None, "antigravity", "PreToolUse", None);
+        let post = shell_registration("PostToolUse", None, "antigravity", "PostToolUse", None);
+        let stop = shell_registration("Stop", None, "antigravity", "Stop", None);
+        let all = [pre.clone(), pre_all.clone(), post.clone(), stop.clone()];
+        let read = || serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let antigravity = ClientTarget::Antigravity.vendor();
+        let foreign = serde_json::json!({"mine": {"Stop": [{"command": "x"}]}});
+        let no_husks = |value: &serde_json::Value| match value["grimoire"].as_object() {
+            None => true,
+            Some(entry) => {
+                !entry.is_empty()
+                    && entry
+                        .values()
+                        .all(|event| event.as_array().is_some_and(|handlers| !handlers.is_empty()))
+            }
+        };
+
+        for subset in [
+            vec![pre.clone(), pre_all.clone(), post.clone()],
+            vec![stop.clone()],
+            vec![pre_all.clone(), stop.clone()],
+            vec![pre.clone()],
+            vec![],
+        ] {
+            std::fs::write(&file, serde_json::to_string_pretty(&foreign).unwrap()).unwrap();
+            converge_splice_holding(antigravity, &file, &all, &[], None).unwrap();
+            converge_splice_holding(antigravity, &file, &subset, &[], None).unwrap();
+            assert!(no_husks(&read()), "{}", read());
+            assert_eq!(read()["mine"], foreign["mine"]);
+            if subset.is_empty() {
+                assert_eq!(read(), foreign);
+            }
+        }
+    }
+
+    #[test]
+    fn kiro_arms_an_own_file_that_never_carries_a_zero_timeout() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("hooks").join("grimoire.json");
+        let kiro = ClientTarget::Kiro.vendor();
+        let regs = [
+            shell_registration("PreToolUse", Some("Bash"), "kiro", "PreToolUse", Some(0)),
+            shell_registration("SessionStart", None, "kiro", "SessionStart", None),
+        ];
+        assert_eq!(
+            converge_own_file(kiro, home.path(), &file, &regs).unwrap(),
+            SurfaceWrite::Changed
+        );
+        let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(doc["version"], "v1");
+        assert_eq!(doc["hooks"].as_array().unwrap().len(), 2);
+        assert!(
+            doc["hooks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|h| h.get("timeout").is_none() && h["enabled"] == true)
+        );
+        assert_eq!(
+            converge_own_file(kiro, home.path(), &file, &regs).unwrap(),
+            SurfaceWrite::Unchanged
+        );
+        converge_own_file(kiro, home.path(), &file, &[]).unwrap();
+        assert!(!file.exists());
+    }
+
+    #[test]
     fn the_platform_gate_is_per_client() {
         let claude = ClientTarget::Claude;
         let codex = ClientTarget::Codex;
@@ -7692,58 +7908,6 @@ mod tests {
         assert_eq!(element_root(&legacy), None);
     }
 
-    /// A launcher element registered under a native event name leaves the client
-    /// file exactly as a canonical-event one does once nothing is wanted.
-    #[test]
-    fn uninstall_reaps_a_launcher_element_under_a_native_event() {
-        let mut covered = Vec::new();
-        for client in crate::install::client_target::ClientTarget::ALL {
-            let vendor = client.vendor();
-            if !matches!(vendor.hook_surface(), Some(HookSurface::SpliceConfig)) {
-                continue;
-            }
-            let spelled = |name: &str| {
-                CanonicalEvent::ALL
-                    .into_iter()
-                    .any(|e| vendor.hook_event_name(e) == Some(name))
-            };
-            let registration = |event: &str| crate::oci::hook::HookRegistration {
-                event: event.to_owned(),
-                matcher: None,
-                command: crate::oci::hook::HookCommand::Shell(format!(
-                    "/h/grim-hook {} {event} 0123456789abcdef0123456789abcdef",
-                    vendor.name()
-                )),
-                shell: None,
-                timeout: None,
-                fields: Default::default(),
-            };
-            let roundtrip = |event: &str| {
-                let dir = tempfile::tempdir().unwrap();
-                let surface = dir.path().join("hooks.json");
-                converge_splice(vendor, &surface, &[registration(event)], None).unwrap();
-                assert!(std::fs::read_to_string(&surface).unwrap().contains(event), "{event}");
-                converge_splice(vendor, &surface, &[], None).unwrap();
-                std::fs::read_to_string(&surface).unwrap()
-            };
-            let Some(canonical) = CanonicalEvent::ALL.into_iter().find_map(|e| vendor.hook_event_name(e)) else {
-                continue;
-            };
-            let baseline = roundtrip(canonical);
-            for name in vendor.known_native_events().iter().filter(|n| !spelled(n)) {
-                if vendor.hook_spliced_handler(&registration(name)).is_none() {
-                    continue;
-                }
-                let after = roundtrip(name);
-                assert_eq!(after, baseline, "{} {name}", vendor.name());
-                covered.push(vendor.name());
-            }
-        }
-        covered.dedup();
-        assert!(covered.contains(&"claude"), "{covered:?}");
-        eprintln!("native reap covers {covered:?}");
-    }
-
     /// One `shell-guard` artifact at `schema = 2`: an observer on `Stop` with a
     /// launcher command when `command`, and a Claude `prompt` handler.
     fn handler_manifest(command: bool) -> String {
@@ -7914,5 +8078,110 @@ mod tests {
         let (settings, _) = converge_claude(ws.path(), home.path(), &without);
         assert!(prompts(&settings).is_empty(), "{settings}");
         assert_eq!(stop_elements(&settings).len(), 1);
+    }
+
+    /// Every event a client accepts, canonical or native, yields a written client
+    /// element: no accepted event is armed with nothing written.
+    #[test]
+    fn every_accepted_event_writes_a_client_element() {
+        for client in crate::install::client_target::ClientTarget::ALL {
+            let vendor = client.vendor();
+            let Some(surface_kind) = vendor.hook_surface() else {
+                continue;
+            };
+            let mut names: Vec<&str> = CanonicalEvent::ALL
+                .into_iter()
+                .filter_map(|e| vendor.hook_event_name(e))
+                .collect();
+            names.extend(vendor.known_native_events());
+            for name in names {
+                let registration = crate::oci::hook::HookRegistration {
+                    event: name.to_owned(),
+                    matcher: None,
+                    command: if vendor.name() == "copilot" {
+                        crate::oci::hook::HookCommand::Argv(
+                            ["/h/grim-hook", vendor.name(), name, "0123456789abcdef0123456789abcdef"]
+                                .map(str::to_owned)
+                                .to_vec(),
+                        )
+                    } else {
+                        crate::oci::hook::HookCommand::Shell(format!(
+                            "/h/grim-hook {} {name} 0123456789abcdef0123456789abcdef",
+                            vendor.name()
+                        ))
+                    },
+                    shell: None,
+                    timeout: None,
+                    fields: Default::default(),
+                };
+                let written = match surface_kind {
+                    HookSurface::SpliceConfig => {
+                        let dir = tempfile::tempdir().unwrap();
+                        let surface = dir.path().join("hooks.json");
+                        vendor.hook_spliced_handler(&registration).is_some() && {
+                            converge_splice(vendor, &surface, std::slice::from_ref(&registration), None).unwrap();
+                            std::fs::read_to_string(&surface).unwrap().contains(name)
+                        }
+                    }
+                    HookSurface::OwnFile => vendor
+                        .hook_file_document(std::slice::from_ref(&registration))
+                        .is_some_and(|doc| doc.to_string().contains(name)),
+                    _ => continue,
+                };
+                assert!(written, "{} accepts {name} but writes no element", vendor.name());
+            }
+        }
+    }
+
+    /// A launcher element registered under a native event name leaves the client
+    /// file exactly as a canonical-event one does once nothing is wanted.
+    #[test]
+    fn uninstall_reaps_a_launcher_element_under_a_native_event() {
+        let mut covered = Vec::new();
+        for client in crate::install::client_target::ClientTarget::ALL {
+            let vendor = client.vendor();
+            if !matches!(vendor.hook_surface(), Some(HookSurface::SpliceConfig)) {
+                continue;
+            }
+            let spelled = |name: &str| {
+                CanonicalEvent::ALL
+                    .into_iter()
+                    .any(|e| vendor.hook_event_name(e) == Some(name))
+            };
+            let registration = |event: &str| crate::oci::hook::HookRegistration {
+                event: event.to_owned(),
+                matcher: None,
+                command: crate::oci::hook::HookCommand::Shell(format!(
+                    "/h/grim-hook {} {event} 0123456789abcdef0123456789abcdef",
+                    vendor.name()
+                )),
+                shell: None,
+                timeout: None,
+                fields: Default::default(),
+            };
+            let roundtrip = |event: &str| {
+                let dir = tempfile::tempdir().unwrap();
+                let surface = dir.path().join("hooks.json");
+                converge_splice(vendor, &surface, &[registration(event)], None).unwrap();
+                assert!(std::fs::read_to_string(&surface).unwrap().contains(event), "{event}");
+                converge_splice(vendor, &surface, &[], None).unwrap();
+                std::fs::read_to_string(&surface).unwrap()
+            };
+            let Some(canonical) = CanonicalEvent::ALL.into_iter().find_map(|e| vendor.hook_event_name(e)) else {
+                continue;
+            };
+            let baseline = roundtrip(canonical);
+            for name in vendor.known_native_events().iter().filter(|n| !spelled(n)) {
+                if vendor.hook_spliced_handler(&registration(name)).is_none() {
+                    continue;
+                }
+                let after = roundtrip(name);
+                assert_eq!(after, baseline, "{} {name}", vendor.name());
+                covered.push(vendor.name());
+            }
+        }
+        covered.dedup();
+        assert!(covered.contains(&"claude"), "{covered:?}");
+        eprintln!("native reap covers {covered:?}");
     }
 }

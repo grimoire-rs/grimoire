@@ -251,13 +251,13 @@ server only after you approve it (see [Warp: MCP][clients-warp-mcp]).
 
 ### Install order alongside a hook {#install-order-hooks}
 
-[Qoder][qoder-mcp-docs] is the one client where an MCP entry and a
-[hook](./hooks.md) registration land in the **same** file, at **global
-scope**. Hooks arm on Qoder at global scope only, and hooks are
-experimental. See [Stability](./stability.md#unstable).
-
-Both entries land in Qoder's own `settings.json`, beside the user's own
-hand-written keys.
+[Qoder][qoder-mcp-docs] and [Gemini CLI][gemini-docs] are the clients where
+an MCP entry and a [hook](./hooks.md) registration land in the **same** file,
+at **global scope**. Both entries land in the client's own `settings.json`,
+beside the user's own hand-written keys. At project scope, Qoder hooks go to
+`.qoder/settings.local.json`, apart from the project MCP entries in
+`.qoder/settings.json`. Hooks are experimental. See
+[Stability](./stability.md#unstable).
 
 `grim install` splices both independently of order. Arming a hook touches
 only the marked hook element it owns. An MCP install touches only

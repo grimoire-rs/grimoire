@@ -52,6 +52,7 @@ use super::vendor::MergeClass::{Scalar, Set};
 use super::vendor::SettingsScopes::GlobalOnly;
 use super::vendor::SettingsValueType as Ty;
 use super::vendor::{KindSupport, SettingsField, Vendor, env_dir, home_dir, provenance};
+use crate::oci::hook::{HookCommand, HookRegistration, HookSurface};
 
 /// Kiro (AWS).
 pub struct KiroVendor;
@@ -153,6 +154,77 @@ const KNOWN_NATIVE_EVENTS: &[&str] = &[
 ];
 
 impl Vendor for KiroVendor {
+    fn hook_surface(&self) -> Option<HookSurface> {
+        Some(HookSurface::OwnFile)
+    }
+
+    fn hook_config_path(&self, _workspace: &Path, scope: ConfigScope) -> Option<PathBuf> {
+        match scope {
+            ConfigScope::Global => {
+                kiro_root(env_dir("KIRO_HOME"), home_dir()).map(|r| r.join("hooks").join("grimoire.json"))
+            }
+            ConfigScope::Project => None,
+        }
+    }
+
+    fn kind_surface(&self, kind: ArtifactKind, scope: ConfigScope) -> bool {
+        // The project `.kiro/hooks/` directory is tracked in the repository.
+        !(kind == ArtifactKind::Hook && scope == ConfigScope::Project)
+    }
+
+    /// `{version: "v1", hooks: [...]}`, one entry per registration, matcher-less
+    /// because Kiro's matcher grammar is ambiguous (the launcher filters). A
+    /// timeout of 0 disables Kiro's timeout, so it is omitted, as is an absent
+    /// one (Kiro's default is 60 s).
+    fn hook_file_document(&self, registrations: &[HookRegistration]) -> Option<serde_json::Value> {
+        // Matcher-less, so registrations that differ only by matcher render one entry
+        // (the launcher filters); the larger explicit timeout wins.
+        let mut distinct: Vec<(&HookRegistration, &String)> = Vec::with_capacity(registrations.len());
+        let mut timeouts: Vec<Option<u64>> = Vec::new();
+        for registration in registrations {
+            let HookCommand::Shell(command) = &registration.command else {
+                debug_assert!(false, "kiro takes shell-form commands only");
+                continue;
+            };
+            match distinct
+                .iter()
+                .position(|(held, held_command)| held.event == registration.event && *held_command == command)
+            {
+                Some(at) => timeouts[at] = timeouts[at].max(registration.timeout),
+                None => {
+                    distinct.push((registration, command));
+                    timeouts.push(registration.timeout);
+                }
+            }
+        }
+        let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+        let mut hooks = Vec::with_capacity(distinct.len());
+        for ((registration, command), timeout) in distinct.into_iter().zip(timeouts) {
+            let n = counts.entry(registration.event.as_str()).or_insert(0);
+            *n += 1;
+            let mut entry = serde_json::Map::new();
+            entry.extend(registration.fields.iter().map(|(k, v)| (k.clone(), v.clone())));
+            entry.insert(
+                "name".to_owned(),
+                serde_json::Value::String(format!("grimoire-{}-{n}", registration.event)),
+            );
+            entry.insert(
+                "trigger".to_owned(),
+                serde_json::Value::String(registration.event.clone()),
+            );
+            entry.insert(
+                "action".to_owned(),
+                serde_json::json!({"type": "command", "command": command}),
+            );
+            if let Some(timeout) = timeout.filter(|t| *t > 0) {
+                entry.insert("timeout".to_owned(), serde_json::Value::from(timeout));
+            }
+            entry.insert("enabled".to_owned(), serde_json::Value::Bool(true));
+            hooks.push(serde_json::Value::Object(entry));
+        }
+        Some(serde_json::json!({"version": "v1", "hooks": hooks}))
+    }
+
     fn known_native_events(&self) -> &'static [&'static str] {
         KNOWN_NATIVE_EVENTS
     }
@@ -949,5 +1021,134 @@ mod tests {
             KiroVendor.settings_config_format(),
             crate::install::vendor::McpConfigFormat::Json
         );
+    }
+}
+
+#[cfg(test)]
+mod hook_tests {
+    use super::*;
+    use crate::install::hook_command::HostOs;
+    use crate::install::vendor::HookDecline;
+    use crate::oci::hook::{CanonicalEvent, HookCommand, HookEntry, HookRegistration, HookTier};
+    use grimoire_hook_core::table::DispatchEvent;
+
+    const ROOT: &str = "0123456789abcdef0123456789abcdef";
+
+    fn register(tier: HookTier, event: CanonicalEvent, timeout: Option<u64>) -> Result<HookRegistration, HookDecline> {
+        let entry = HookEntry {
+            id: "h".to_owned(),
+            event: Some(event),
+            tier,
+            matcher: Some("Bash".to_owned()),
+            handler: Some(crate::oci::hook::HookHandler::Command("./g.sh".to_owned())),
+            timeout,
+            payload: None,
+            policy: None,
+            vendor: std::collections::BTreeMap::new(),
+        };
+        let root = crate::install::hook_dispatch::RootToken::for_test(ROOT);
+        KiroVendor.hook_registration(
+            &entry,
+            DispatchEvent::Canonical(event),
+            Path::new("/h/grim-hook"),
+            &root,
+            HostOs::Unix,
+            ConfigScope::Global,
+        )
+    }
+
+    #[test]
+    fn every_event_registers_under_its_canonical_trigger() {
+        for event in CanonicalEvent::ALL {
+            let got = register(HookTier::Observer, event, None).unwrap();
+            assert_eq!(got.event, event.as_str());
+            assert_eq!(
+                got.command,
+                HookCommand::Shell(format!("/h/grim-hook kiro {} {ROOT}", event.as_str()))
+            );
+        }
+    }
+
+    #[test]
+    fn a_gatekeeper_arms_only_at_stop_and_a_mutator_only_at_pre() {
+        assert!(register(HookTier::Gatekeeper, CanonicalEvent::Stop, None).is_ok());
+        for event in [CanonicalEvent::PreToolUse, CanonicalEvent::PostToolUse] {
+            assert_eq!(
+                register(HookTier::Gatekeeper, event, None),
+                Err(HookDecline::TierUnsupported),
+                "{event:?}"
+            );
+        }
+        assert!(register(HookTier::Mutator, CanonicalEvent::PreToolUse, None).is_ok());
+        assert_eq!(
+            register(HookTier::Mutator, CanonicalEvent::Stop, None),
+            Err(HookDecline::TierUnsupported)
+        );
+    }
+
+    #[test]
+    fn the_file_document_is_versioned_matcher_less_and_never_times_out_at_zero() {
+        let mut second = register(HookTier::Observer, CanonicalEvent::PreToolUse, Some(0)).unwrap();
+        // A partition root gives the second entry its own command.
+        second.command = HookCommand::Shell(format!("/h/grim-hook kiro PreToolUse {ROOT}"));
+        let mut first = register(HookTier::Observer, CanonicalEvent::PreToolUse, Some(7)).unwrap();
+        first.command = HookCommand::Shell(format!("/h/grim-hook kiro PreToolUse {ROOT} first"));
+        let regs = [
+            first,
+            second,
+            register(HookTier::Observer, CanonicalEvent::SessionStart, None).unwrap(),
+        ];
+        let doc = KiroVendor.hook_file_document(&regs).unwrap();
+        assert_eq!(
+            doc,
+            serde_json::json!({
+                "version": "v1",
+                "hooks": [
+                    {
+                        "name": "grimoire-PreToolUse-1",
+                        "trigger": "PreToolUse",
+                        "action": {"type": "command", "command": format!("/h/grim-hook kiro PreToolUse {ROOT} first")},
+                        "timeout": 7,
+                        "enabled": true
+                    },
+                    {
+                        "name": "grimoire-PreToolUse-2",
+                        "trigger": "PreToolUse",
+                        "action": {"type": "command", "command": format!("/h/grim-hook kiro PreToolUse {ROOT}")},
+                        "enabled": true
+                    },
+                    {
+                        "name": "grimoire-SessionStart-1",
+                        "trigger": "SessionStart",
+                        "action": {"type": "command", "command": format!("/h/grim-hook kiro SessionStart {ROOT}")},
+                        "enabled": true
+                    }
+                ]
+            })
+        );
+    }
+
+    #[test]
+    fn registrations_that_differ_only_by_matcher_render_one_entry() {
+        let mut a = register(HookTier::Observer, CanonicalEvent::PreToolUse, Some(5)).unwrap();
+        let mut b = a.clone();
+        a.matcher = Some("Bash".to_owned());
+        b.matcher = Some("Edit".to_owned());
+        b.timeout = Some(9);
+        let doc = KiroVendor.hook_file_document(&[a, b]).unwrap();
+        let hooks = doc["hooks"].as_array().unwrap();
+        assert_eq!(hooks.len(), 1);
+        assert_eq!(hooks[0]["timeout"], 9);
+        assert!(hooks[0].get("matcher").is_none());
+    }
+
+    #[test]
+    fn hooks_are_global_only_in_the_kiro_root_hooks_dir() {
+        let w = Path::new("/w");
+        assert!(!KiroVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Project));
+        assert!(KiroVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Global));
+        assert_eq!(KiroVendor.hook_config_path(w, ConfigScope::Project), None);
+        let global = KiroVendor.hook_config_path(w, ConfigScope::Global);
+        assert!(global.is_some_and(|p| p.ends_with(".kiro/hooks/grimoire.json")));
     }
 }

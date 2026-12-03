@@ -118,11 +118,11 @@ the summary below is a planning aid that the next client can age:
   Droid (a literal `client_id`, a `${VAR}` id skips; Copilot also takes
   `scopes`, Droid also takes `authorization_server_issuer`); every other
   client, or a field it cannot carry, skips the descriptor with a warning.
-- **Hooks** are the narrowest kind by far. Only four clients name a hook
-  registration surface at all — Claude, Codex, Copilot, and Qoder — and of
-  those only **Claude** hosts a hook at *project* scope; Codex, Copilot, and
-  Qoder are global-scope-only, Codex's and Copilot's because their
-  registration files are tracked repository files, Qoder's by policy (A1).
+- **Hooks** are the narrowest kind by far. Ten of nineteen clients name a hook
+  registration surface: Claude, Codex, Copilot, Qoder, Droid, Cursor, Junie,
+  Antigravity, Gemini CLI, and Kiro. Only **Claude** and **Qoder** host a hook
+  at *project* scope. The other eight are global-scope-only. The last six are documented, not verified: none is
+  installed on the test host.
   Qoder additionally declines the `mutator` tier outright, at every scope —
   its own hook schema carries no rewrite field, so a `PreToolUse` mutator
   reports declined there whatever the scope. Every other client declines
