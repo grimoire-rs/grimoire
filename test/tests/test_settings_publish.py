@@ -17,7 +17,6 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 import pytest
-
 from src.helpers import (
     SETTINGS_LAYER_MEDIA_TYPE,
     make_artifact,

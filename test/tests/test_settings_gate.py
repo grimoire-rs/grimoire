@@ -18,7 +18,6 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-
 from src.consent_driver import PROMPT, on_a_terminal
 from src.helpers import make_artifact, make_settings, settings_sandbox, write_config
 from src.registry import REGISTRY_HOST, PublishedArtifact, fetch_manifest

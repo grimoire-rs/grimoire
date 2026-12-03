@@ -30,7 +30,6 @@ from pathlib import Path
 from urllib.parse import quote
 
 import pytest
-
 from src.registry import REGISTRY_HOST
 
 INDEX_URL = "https://git.example.test/acme/index.git"
@@ -1195,8 +1194,12 @@ def test_publish_announce_job_token_reaches_git_argv(
 
     lines = log.read_text(encoding="utf-8").splitlines()
     scoped_key = f"credential.https://{INDEX_HOST}.helper="
-    clone_lines = [l for l in lines if "clone" in l.split() and scoped_key in l]
-    push_lines = [l for l in lines if "push" in l.split() and scoped_key in l]
+    clone_lines = [
+        line for line in lines if "clone" in line.split() and scoped_key in line
+    ]
+    push_lines = [
+        line for line in lines if "push" in line.split() and scoped_key in line
+    ]
     assert clone_lines, f"clone must carry the host-scoped credential helper: {lines}"
     assert push_lines, f"push must carry the host-scoped credential helper: {lines}"
     argv_log = log.read_text(encoding="utf-8")

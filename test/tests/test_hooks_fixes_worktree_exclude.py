@@ -17,7 +17,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-
 from src.helpers import PublishedArtifact, make_hook, write_config
 from src.runner import GrimRunner
 

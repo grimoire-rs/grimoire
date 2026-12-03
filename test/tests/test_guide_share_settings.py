@@ -22,10 +22,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-
-from src import runner as grim_runner
 from src.helpers import PROJECT_ROOT
 from src.runner import GrimRunner
+
+from src import runner as grim_runner
 
 pytestmark = pytest.mark.skipif(
     os.name == "nt", reason="the page's fences are POSIX shell"

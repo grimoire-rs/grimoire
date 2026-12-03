@@ -18,7 +18,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, make_mod, mod_sandbox, write_config
 from src.registry import REGISTRY_HOST
 from src.scenarios import allow_insecure, cold_runner

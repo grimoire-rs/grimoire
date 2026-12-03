@@ -15,7 +15,6 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 import pytest
-
 from src.registry import fetch_blob, fetch_manifest, tag_digest
 
 VERSION = "0.1.0"

@@ -16,7 +16,6 @@ import tarfile
 from pathlib import Path
 
 import pytest
-
 from src.registry import fetch_blob, fetch_manifest
 
 MOD_TOML = 'schema = 1\nname = "band"\ndescription = "Build status band"\n'

@@ -13,10 +13,8 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
-
-import pytest
 import tomllib
+from pathlib import Path
 
 from src.helpers import (
     make_artifact,

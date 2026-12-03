@@ -552,10 +552,6 @@ class TestFeatureWorkflow:
         path = CLAUDE_DIR / "rules" / "workflow-feature.md"
         text = path.read_text()
 
-        # Extract numbered list items (N. **Label**)
-        steps = re.findall(r"^(\d+)\.\s+\*\*", text, re.MULTILINE)
-        numbers = [int(s) for s in steps]
-
         # Check first workflow section only (before "## Agent Team")
         agent_team_idx = text.find("## Agent Team")
         first_section = text[:agent_team_idx]
@@ -588,8 +584,8 @@ class TestArtifactPaths:
         correct_refs = re.findall(r"\.agents/", text)
 
         assert not wrong_refs, (
-            f"security-auditor references wrong artifact path './artifacts/' "
-            f"(should be '.agents/')"
+            "security-auditor references wrong artifact path './artifacts/' "
+            "(should be '.agents/')"
         )
         assert correct_refs, "security-auditor should reference .agents/"
 
@@ -756,8 +752,8 @@ class TestRuleCatalog:
                     missing.append((str(md.relative_to(ROOT)), match))
 
         assert not missing, (
-            f"Markdown files reference non-existent `.md` files. Each tuple "
-            f"is (file with broken ref, missing target):\n"
+            "Markdown files reference non-existent `.md` files. Each tuple "
+            "is (file with broken ref, missing target):\n"
             + "\n".join(f"  {src} → {tgt}" for src, tgt in missing)
         )
 

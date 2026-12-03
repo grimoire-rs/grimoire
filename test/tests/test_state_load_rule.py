@@ -14,7 +14,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 
 _DIGEST = "sha256:" + "a" * 64

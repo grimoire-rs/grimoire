@@ -21,7 +21,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.index_fixture import (
     Fault,
     KindedIndex,
@@ -32,7 +31,6 @@ from src.index_fixture import (
     write_stats,
 )
 from src.otlp_fixture import closed_port
-
 
 # ---------------------------------------------------------------------------
 # Helpers / fixtures

@@ -18,13 +18,12 @@ from __future__ import annotations
 
 import json
 import shutil
+import tomllib
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import make_artifact, make_bundle, make_dependent, write_config
 from src.old_grim import OLD_BIN, checked_old_grim
 from src.registry import REGISTRY_BASE, REGISTRY_HOST, PublishedArtifact, retag

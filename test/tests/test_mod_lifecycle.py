@@ -16,7 +16,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-
 from src.helpers import (
     MOD_CLIENTS_ANNOTATION,
     make_artifact,

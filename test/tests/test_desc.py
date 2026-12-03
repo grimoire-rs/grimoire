@@ -25,7 +25,6 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 import pytest
-
 from src.registry import tag_digest
 
 README = "# Repo\n\nWhat this repository ships and how to use it.\n"

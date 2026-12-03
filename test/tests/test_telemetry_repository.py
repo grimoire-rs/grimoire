@@ -18,7 +18,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from src.otlp_fixture import telemetry_payload
 from src.runner import GrimRunner
 

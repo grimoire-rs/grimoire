@@ -33,13 +33,13 @@ import os
 import re
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
+from tools.p9_diff import strip_pinned_tags
 
 from src import registry as reg
-from tools.p9_diff import strip_pinned_tags
 
 FIXTURE = (
     Path(__file__).resolve().parents[1]

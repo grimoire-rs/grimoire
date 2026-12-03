@@ -25,7 +25,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-
 from src.runner import GrimRunner
 
 unix_only = pytest.mark.skipif(

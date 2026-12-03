@@ -9,7 +9,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from src.index_fixture import (
     DEFAULT_GENERATION,
     KindedIndex,

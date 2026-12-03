@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-
 from urllib.error import HTTPError
 
 from src.helpers import publish_release, release_with_grim, write_config

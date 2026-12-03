@@ -39,6 +39,20 @@ tasks:
       - ocx exec -- ruff format --check scripts
       - ocx exec -- uv run --project test pytest scripts/tests -q -p no:cacheprovider
 
+  lint:
+    desc: Lint (ruff check) and format-check (ruff format) the Python trees
+    dir: '{{.ROOT_DIR}}'
+    sources:
+      - ruff.toml
+      - test/**/*.py
+      - .claude/tests/**/*.py
+      - .claude/hooks/**/*.py
+      - exclude: test/.venv/**
+      - exclude: test/data/**
+    cmds:
+      - ocx exec -- ruff check test .claude/tests .claude/hooks
+      - ocx exec -- ruff format --check test .claude/tests .claude/hooks
+
   .index-e2e-indexer:
     internal: true
     preconditions:

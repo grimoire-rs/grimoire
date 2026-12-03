@@ -41,7 +41,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, make_bundle, make_dependent, write_config
 from src.registry import REGISTRY_HOST, retag
 
@@ -845,9 +844,12 @@ def test_transitive_hook_transport_parity(
     assert refused_req == refused_bun == [], "--no-trust-hooks refuses both alike"
 
     assert len(rows_req) == len(rows_bun) == 1
-    keys = lambda r: {
-        k: v for k, v in r[0].items() if k not in ("payload_dir", "resolved_digest")
-    }
+
+    def keys(r):
+        return {
+            k: v for k, v in r[0].items() if k not in ("payload_dir", "resolved_digest")
+        }
+
     assert keys(rows_req) == keys(rows_bun)
     assert "hook 'shared' is required by skill 'carrier'" in err_req, err_req
     assert "hook 'shared' is delivered by bundle" in err_bun, err_bun

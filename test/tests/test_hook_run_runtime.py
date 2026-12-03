@@ -35,7 +35,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from src.hook_launcher import run_launcher
 from src.runner import GrimRunner
 from src.stdio_drivers import HOSTILE_PAYLOAD, ROOT

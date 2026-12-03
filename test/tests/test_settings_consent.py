@@ -18,7 +18,6 @@ import os
 from pathlib import Path
 
 import pytest
-
 from src.consent_driver import PROMPT, on_a_terminal
 from src.helpers import (
     make_artifact,

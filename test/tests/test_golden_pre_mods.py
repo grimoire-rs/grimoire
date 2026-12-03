@@ -38,9 +38,9 @@ from pathlib import Path
 
 import pytest
 from test_golden_pre_dependencies import assert_pins_carry_declared_tags
+from tools.p9_diff import strip_pinned_tags
 
 from src import registry as reg
-from tools.p9_diff import strip_pinned_tags
 
 FIXTURE = Path(__file__).resolve().parents[1] / "data" / "golden" / "pre_mods_1972e3b9"
 GOLDEN = FIXTURE / "golden"

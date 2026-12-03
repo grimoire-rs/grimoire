@@ -23,8 +23,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import held_flock, make_artifact, make_hook, tree_suffix
 from src.runner import GrimRunner
 

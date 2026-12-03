@@ -24,7 +24,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, make_bundle, write_config
 from src.registry import REGISTRY_HOST, PublishedArtifact, retag, tag_digest
 from src.runner import GrimRunner

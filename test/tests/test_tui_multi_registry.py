@@ -34,11 +34,8 @@ import json
 import uuid
 from pathlib import Path
 
-import pytest
-
 from src.helpers import make_artifact
 from src.registry import REGISTRY_HOST
-
 
 # ---------------------------------------------------------------------------
 # Helpers (mirror _two_namespace_config from test_registries.py)

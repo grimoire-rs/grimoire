@@ -39,7 +39,6 @@ from http.server import (
 from pathlib import Path
 
 import pytest
-
 from src.index_fixture import ConformanceKind, Fault, KindedIndex, serve_kind
 
 # ---------------------------------------------------------------------------

@@ -21,7 +21,6 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-
 from src.helpers import make_settings, settings_sandbox, write_config
 from src.registry import PublishedArtifact
 from src.runner import GrimRunner

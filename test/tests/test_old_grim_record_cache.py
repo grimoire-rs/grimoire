@@ -14,11 +14,10 @@ when it is unset.
 from __future__ import annotations
 
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import make_artifact, write_config
 from src.old_grim import OLD_BIN, checked_old_grim
 from src.registry import REGISTRY_HOST

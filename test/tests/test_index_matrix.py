@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from src.helpers import make_artifact
 from src.index_fixture import (
     INDEX_KINDS,

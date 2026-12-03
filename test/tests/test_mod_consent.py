@@ -20,7 +20,6 @@ import os
 from pathlib import Path
 
 import pytest
-
 from src.consent_driver import (
     PROMPT,
     old_record_path,

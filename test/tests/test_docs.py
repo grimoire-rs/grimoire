@@ -27,7 +27,6 @@ import unicodedata
 from pathlib import Path
 
 import pytest
-
 from src.helpers import PROJECT_ROOT
 
 _DOCS_DIR = PROJECT_ROOT / "docs" / "src" / "content" / "docs"

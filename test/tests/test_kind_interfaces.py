@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from http.server import SimpleHTTPRequestHandler
@@ -27,8 +28,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-import tomllib
-
 from src.helpers import make_artifact, mod_sandbox, settings_sandbox
 from src.index_fixture import (
     IndexHandler,

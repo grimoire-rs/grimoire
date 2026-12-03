@@ -17,12 +17,11 @@ import json
 import os
 import shutil
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import held_flock, make_artifact, write_config
 from src.oci_proxy import OciProxy
 from src.registry import REGISTRY_HOST

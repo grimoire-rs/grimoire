@@ -5,9 +5,8 @@ locks, records its clients, and writes nothing to any client root."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import tomllib
+from pathlib import Path
 
 from src.helpers import make_artifact, make_mod, mod_sandbox, write_config
 

@@ -50,9 +50,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from src.helpers import make_artifact, make_bundle, write_config
-from src.registry import REGISTRY_HOST, fetch_manifest
+from src.registry import REGISTRY_HOST, PublishedArtifact, fetch_manifest
 from src.runner import GrimRunner
-
 
 # ---------------------------------------------------------------------------
 # Local helpers
@@ -97,7 +96,7 @@ def _push_agent(
     tools: str = "Bash,Read",
     extra_metadata: str = "",
     tag: str = "v1",
-) -> "src.registry.PublishedArtifact":
+) -> PublishedArtifact:
     """Push a minimal agent artifact and return the published reference."""
     return make_artifact(
         f"{unique_repo}/{name}",

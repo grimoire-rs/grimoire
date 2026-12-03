@@ -18,7 +18,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from src.otlp_fixture import (
     LOGS_PATH,
     OtlpCollector,

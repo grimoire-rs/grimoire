@@ -17,7 +17,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.helpers import printed_argv
 from src.runner import GrimRunner
 

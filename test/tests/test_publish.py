@@ -20,19 +20,15 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
-import uuid
 from pathlib import Path
 
 import pytest
-
 from src.registry import (
     REGISTRY_BASE,
-    REGISTRY_HOST,
     fetch_manifest,
     list_tags,
     tag_digest,
 )
-
 
 # ---------------------------------------------------------------------------
 # Source layout helpers
@@ -969,7 +965,6 @@ def test_publish_bundle_after_member_skill_is_resolvable(
     runner = grim_at(project_dir)
 
     skill_name = f"{prefix}-skill"
-    bundle_name = f"{prefix}-bundle"
     skill_ref = f"{registry}/skills/{skill_name}:0.1.0"
 
     manifest_path = _write_publish_manifest(

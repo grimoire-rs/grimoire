@@ -44,7 +44,7 @@ from pathlib import Path
 
 TEST_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TEST_DIR))
-from src.zot import start_zot
+from src.zot import start_zot  # noqa: E402 - sys.path setup
 
 FIXTURES = Path(__file__).resolve().parent / "p9_fixtures"
 

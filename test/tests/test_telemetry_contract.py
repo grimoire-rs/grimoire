@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 from src.otlp_fixture import LOGS_PATH, OtlpCollector
 from src.runner import GrimRunner

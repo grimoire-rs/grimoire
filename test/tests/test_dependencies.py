@@ -309,7 +309,7 @@ def test_cross_registry_edge(
 def test_resolve_refuses_unknown_feature(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
-    b = _dependent(
+    _dependent(
         unique_repo,
         "b",
         [],

@@ -18,7 +18,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from src.helpers import write_config
 
 ENV_DESCRIPTOR = """\

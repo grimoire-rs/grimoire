@@ -17,7 +17,6 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-
 from src.helpers import (
     SETTINGS_LAYER_MEDIA_TYPE,
     make_artifact,

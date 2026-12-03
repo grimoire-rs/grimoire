@@ -26,7 +26,6 @@ from typing import Any
 from urllib.error import HTTPError
 
 import pytest
-
 from src.assertions import assert_not_exists
 from src.helpers import (
     make_artifact,

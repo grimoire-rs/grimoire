@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import json
 import shutil
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import make_artifact, write_config
 from src.oci_proxy import OciProxy
 from src.runner import GrimRunner

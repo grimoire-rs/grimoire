@@ -66,7 +66,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_mod, mod_sandbox, write_config
 
 CLAUDE_VAR = "GRIM_REAL_CLAUDE_BIN"

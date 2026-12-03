@@ -22,8 +22,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-
-from src import registry as reg
 from src.helpers import (
     _REQUIRES_LAYER_MEDIA_TYPE,
     make_bundle,
@@ -43,6 +41,8 @@ from src.old_grim import (
 )
 from src.registry import REGISTRY_HOST, push_artifact, push_manifest
 from src.runner import GrimRunner
+
+from src import registry as reg
 
 FEATURES_KEY = "com.grimoire.requires-features"
 SKILL = {"s/SKILL.md": "---\nname: s\ndescription: a skill\n---\n# s\n"}

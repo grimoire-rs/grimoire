@@ -11,8 +11,8 @@ import json
 import subprocess
 import sys
 import time
-from pathlib import Path
 from io import StringIO
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -20,16 +20,15 @@ import pytest
 # Insert hooks directory so modules can be imported directly
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
 
-import hook_utils
-from hook_utils import LearningsStore, StateManager
-import pre_tool_use_validator
-import pre_commit_verification
 import conventional_commit_validator
-import pre_push_main_blocker
+import hook_utils
 import post_tool_use_tracker
+import pre_commit_verification
+import pre_push_main_blocker
+import pre_tool_use_validator
 import stop_validator
 import subagent_stop_logger
-
+from hook_utils import LearningsStore, StateManager
 
 # ---------------------------------------------------------------------------
 # TestHookUtils

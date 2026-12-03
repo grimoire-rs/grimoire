@@ -16,9 +16,8 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
-
 import tomllib
+from pathlib import Path
 
 from src.helpers import make_artifact
 from src.registry import push_artifact

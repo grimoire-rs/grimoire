@@ -14,8 +14,6 @@ import re
 from pathlib import Path
 
 import pytest
-
-from src import registry as reg
 from src.helpers import make_artifact, make_dependent, write_config
 
 # Reuses the golden module's replay and environment, not a second copy of them.
@@ -27,6 +25,8 @@ from test_golden_pre_dependencies import (
     _Env,
     _replay_registry,
 )
+
+from src import registry as reg
 
 
 def test_golden_status_fields(grim_binary, grim_at, tmp_path: Path) -> None:

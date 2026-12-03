@@ -37,13 +37,11 @@ from __future__ import annotations
 import json
 import subprocess
 import threading
-from pathlib import Path
-
 import tomllib  # stdlib (Python 3.11+)
+from pathlib import Path
 
 from src.helpers import write_config
 from src.runner import GrimRunner
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1450,12 +1448,9 @@ def test_concurrent_config_set_produces_valid_toml(
     Traces to ADR / F4: concurrency smoke — file-lock prevents partial-write
     corruption; ``ConfigFileLock`` must ensure at-most-one writer at a time.
     """
-    import os
 
     write_config(project_dir)
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
-
-    errors: list[str] = []
 
     # Exit codes: 0 = success, 75 = TempFail (lock contention — expected when
     # the other writer holds the advisory flock). Any other non-zero is a failure.

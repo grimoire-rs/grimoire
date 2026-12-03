@@ -15,7 +15,6 @@ import tomllib
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 
 PLUGIN_KEYS = [

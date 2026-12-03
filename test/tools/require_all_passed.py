@@ -21,7 +21,7 @@ from pathlib import Path
 
 TEST_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TEST_DIR))
-from tools.accept_floor import case_id, outcome
+from tools.accept_floor import case_id, outcome  # noqa: E402 - sys.path setup
 
 
 def module_of(selection: str) -> str:

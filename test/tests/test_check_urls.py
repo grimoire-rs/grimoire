@@ -31,7 +31,6 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-
 from src.helpers import PROJECT_ROOT
 
 _CHECK_URLS = PROJECT_ROOT / "docs" / "check_urls.py"

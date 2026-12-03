@@ -17,7 +17,6 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 import pytest
-
 from src.index_fixture import (
     INDEX_KINDS,
     ConformanceKind,

@@ -17,7 +17,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 from src.old_grim import OLD_BIN, checked_old_grim
 from src.registry import PublishedArtifact

@@ -27,7 +27,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.helpers import PROJECT_ROOT
 
 _RIG_SCRIPTS_DIR = PROJECT_ROOT / "test" / "manual" / "scripts"

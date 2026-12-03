@@ -17,11 +17,10 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import make_artifact, publish_lie, publish_release, write_config
 from src.registry import REGISTRY_HOST, PublishedArtifact, retag
 from src.runner import GrimRunner

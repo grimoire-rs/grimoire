@@ -16,7 +16,6 @@ import os
 from pathlib import Path
 
 import pytest
-
 from src.consent_driver import PROMPT, old_record_path, on_a_terminal, seed_old_record
 from src.helpers import make_artifact, make_settings, settings_sandbox, write_config
 from src.registry import REGISTRY_HOST

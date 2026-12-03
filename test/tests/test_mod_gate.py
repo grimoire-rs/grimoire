@@ -9,7 +9,6 @@ import re
 from pathlib import Path
 
 import pytest
-
 from src.helpers import (
     make_artifact,
     make_bundle,
@@ -150,7 +149,11 @@ def test_claude_reserved_binding_declines_claude_only(
 
     result = runner.run("install", "--trust-workspace", *BOTH)
 
-    lines = [l for l in result.stderr.splitlines() if "not installed for claude" in l]
+    lines = [
+        line
+        for line in result.stderr.splitlines()
+        if "not installed for claude" in line
+    ]
     assert len(lines) == 1, result.stderr
     assert not (project_dir / ".claude" / "mods").exists()
     assert (project_dir / ".opencode" / "plugins" / reserved / "index.ts").is_file(), (

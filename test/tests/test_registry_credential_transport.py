@@ -26,7 +26,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 from src.registry import REGISTRY_HOST
 from src.runner import GrimRunner

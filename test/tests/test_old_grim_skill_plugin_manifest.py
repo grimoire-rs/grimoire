@@ -16,7 +16,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-
 from src.helpers import release_with_grim, write_config
 from src.old_grim import (
     OLD_BIN,

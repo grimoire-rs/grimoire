@@ -23,7 +23,6 @@ from pathlib import Path
 from subprocess import CompletedProcess
 
 import pytest
-
 from src.helpers import (
     make_artifact,
     make_hook,

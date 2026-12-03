@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 
 import pytest
-
 from src.hook_launcher import run_launcher
 from src.stdio_drivers import ROOT
 from src.stdio_drivers import entry as _entry
