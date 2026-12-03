@@ -1689,6 +1689,17 @@ shows a `PreToolUse` `user_message` (`PreToolUse:Bash says: …`) and a `Stop`
 not print it, dropped a `PreToolUse` stop with the launcher warning, and ended
 the run on a `Stop` stop (`Stop Stopped`). Qoder and Copilot not run.
 
+**Note on the Copilot rows (2026-12-03, #433; C-130..C-132).** The rows are
+unchanged. A cell moves only where Copilot's hooks reference and changelog
+agree, and no live run was possible (Copilot is not installed on the test
+host). Kept: the PascalCase names (the 1.0.119 reference documents all four as
+aliases, `Stop` for `agentStop`); `hookSpecificOutput.updatedInput` (changelog
+1.0.24 and the 1.0.88 live probe, against the reference's `modifiedArgs`);
+`additionalContext` at `PreToolUse` (not on the reference page, harmless). A
+Copilot hook timeout fails open even at `PreToolUse`; only a non-zero exit
+fails closed. All of this is documented, not verified; the watchlist rows
+carry the owner steps.
+
 Two registration-level rules follow from the table. Grim registers **PascalCase**
 event names on Copilot, because Copilot's stdin payload shape *differs by the
 casing used in config* and the PascalCase path is the Claude-shaped one — one
@@ -2207,6 +2218,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#433) | **C-004 Copilot rows re-read against the 1.0.119 reference; no cell moved.** PascalCase aliases, `updatedInput`, the `Stop` verdict and `PreToolUse` `additionalContext` stay (documented, not verified: Copilot is not installed on the test host); a Copilot hook timeout fails open even at `PreToolUse`. |
 | 2026-12-03 | Hook parity loop (#432) | **A8 residual: Qoder `Stop` verdict stays empty.** CLI docs say `deny`, SDK docs say `block` (DD-16), so a `gatekeeper` at Qoder `Stop` declines; `updatedToolOutput` and the user-message column land on documentation. `qodercli` 1.1.102, 2026-12-03: not run, no login. |
 | 2026-12-03 | Hook parity loop (#424) | **A1 / A8 amended: Qoder arms at project scope.** `.qoder/settings.local.json` is the project surface and `.git/info/exclude` carries the ignore rule (not `.gitignore`, which is tracked); I1 unchanged; Codex and Copilot stay global-only and `grim status` names their tracked-file reason. Not run: Qoder had no login (1.1.102). |
 | 2026-12-03 | Hook parity loop (#431) | **A14: native non-command handlers, `schema = 2`, identity record; D1 note; threat-model I2 note.** `[hooks.<client>] handler` (`prompt`, `agent`, `http`, `mcp_tool`) adds a client-run element beside the launcher element; `schema = 2` required; per-client support; owned by marker or recorded hash in `$GRIM_HOME/hooks/native_elements/`; five new exit-65 refusals. Claude 2.1.335 prompt handler at `Stop` live 2026-12-03; Codex `mcp_tool`, Copilot, Qoder documented, not verified. |

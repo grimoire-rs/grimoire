@@ -534,4 +534,63 @@ mod tests {
         assert_eq!(target.path, "hookSpecificOutput.updatedToolOutput");
         assert_eq!(target.wrap, ResultWrap::Verbatim);
     }
+
+    /// The four copilot rows cell by cell: nested verdict and `updatedInput`
+    /// at PreToolUse, flat context elsewhere, a text-wrapped result rewrite at
+    /// PostToolUse, and a `block` verdict at Stop. No echo field on any row.
+    #[test]
+    fn copilot_rows_are_pinned_cell_by_cell() {
+        let row = |event| projection_for("copilot", event).expect("row");
+        let pre = row(CanonicalEvent::PreToolUse);
+        assert_eq!(pre.verdict, &["hookSpecificOutput.permissionDecision"]);
+        assert_eq!(pre.reason, &["hookSpecificOutput.permissionDecisionReason"]);
+        assert_eq!(pre.context, Some("hookSpecificOutput.additionalContext"));
+        assert_eq!(pre.mutation, Some("hookSpecificOutput.updatedInput"));
+        assert!(pre.result_rewrite.is_none() && pre.forbidden.is_empty());
+        assert_eq!(
+            pre.verdict_tokens,
+            &[VerdictTokens {
+                allow: Some("allow"),
+                deny: Some("deny"),
+                ask: Some("ask")
+            }]
+        );
+
+        let post = row(CanonicalEvent::PostToolUse);
+        assert!(post.verdict.is_empty() && post.reason.is_empty() && post.mutation.is_none());
+        assert_eq!(post.context, Some("additionalContext"));
+        assert_eq!(post.forbidden, &["updatedInput"]);
+        let target = post.result_rewrite.expect("rewrite target");
+        assert_eq!(target.path, "modifiedResult");
+        assert_eq!(target.wrap, ResultWrap::CopilotTextResult);
+
+        let start = row(CanonicalEvent::SessionStart);
+        assert!(start.verdict.is_empty() && start.mutation.is_none());
+        assert_eq!(start.context, Some("additionalContext"));
+        assert_eq!(start.forbidden, &["decision"]);
+        assert!(start.result_rewrite.is_none());
+
+        let stop = row(CanonicalEvent::Stop);
+        assert_eq!(stop.verdict, &["decision"]);
+        assert_eq!(stop.reason, &["reason"]);
+        assert!(stop.context.is_none() && stop.mutation.is_none() && stop.result_rewrite.is_none());
+        assert_eq!(stop.forbidden, &["updatedInput"]);
+        assert_eq!(
+            stop.verdict_tokens,
+            &[VerdictTokens {
+                allow: Some("allow"),
+                deny: Some("block"),
+                ask: None
+            }]
+        );
+
+        for event in [
+            CanonicalEvent::PreToolUse,
+            CanonicalEvent::PostToolUse,
+            CanonicalEvent::SessionStart,
+            CanonicalEvent::Stop,
+        ] {
+            assert_eq!(row(event).event_echo, None, "{event}");
+        }
+    }
 }

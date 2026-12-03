@@ -264,17 +264,15 @@ impl std::fmt::Display for HookDecline {
     }
 }
 
-/// grim's own `matcher` dialect, classified for translation (C-025).
+/// grim's own `matcher` dialect, classified for translation.
 ///
-/// grim declares its matcher as "an exact tool name or a glob, never a regex".
-/// No v1 client's matcher field is a glob — WP-B executed the matrix
-/// (`research_hooks_launcher_verification.md` § 3): claude is a
-/// **start-anchored case-sensitive regex** (`Ba*` means `B` + zero-or-more `a`,
-/// so `Bash` matches by accident and `Bazz` matches too), codex is the same
-/// regex over a Claude-style tool name, and copilot's PascalCase dialect is
-/// literal-name matching that treats `Ba*` as neither glob nor match-all. So an
-/// exact name or alternation passes through, a glob becomes an anchored regex on
-/// a regex client, and the rest **decline**.
+/// grim declares its matcher as an exact tool name or a glob, never a regex.
+/// An exact name or alternation passes through verbatim. A glob becomes an
+/// anchored regex on a client whose [`Vendor::hook_matcher_is_regex`] is true
+/// (the default, and no shipped vendor overrides it, Copilot included). A client that
+/// says `false` declines a glob. Anything else declines. Only Claude and
+/// Codex are verified to read the matcher as a regex; the rest follow their
+/// documentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatcherForm {
     /// No matcher, or the whole-string `*` — every tool.

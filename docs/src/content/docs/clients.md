@@ -251,8 +251,15 @@ arms on Codex.
 
 ### Copilot: event set, mutator field, and declines {#gap-copilot-hooks}
 
-Copilot projects `PreToolUse`, `PostToolUse`, and `SessionStart`. A
-mutator rewrites the call through `hookSpecificOutput.updatedInput`,
+Copilot projects `PreToolUse`, `PostToolUse`, `SessionStart` and `Stop`. Grim
+registers each under its PascalCase name, which Copilot's reference documents
+as an alias of the camelCase event (`Stop` for `agentStop`). That reference was
+read for CLI 1.0.119 on 2026-12-03 and the aliases were not run, because
+Copilot is not installed on the test host. A `gatekeeper` at `Stop` answers
+with `decision` `block` or `allow`, documented and not run. Copilot reads a
+`matcher` as a regular expression, so a glob registers as the anchored regex
+described in [Glob matchers](./hooks.md#handler-matchers), documented and not
+run. A mutator rewrites the call through `hookSpecificOutput.updatedInput`,
 live-probed against Copilot CLI 1.0.88 on 2026-09-28. The top-level
 `modifiedArgs` spelling some early research expected is never emitted.
 `SessionStart` context reaches Copilot through a flat top-level
@@ -267,6 +274,16 @@ channel there. A `mutator` on Copilot's shell tool registers. Copilot's
 transcript then shows the original command while the rewritten one runs, as
 observed on Copilot CLI 1.0.88 on 2026-08-17. That form was not run again on
 2026-12-03, because Copilot is not installed on the test host.
+
+A Copilot hook fails closed at `PreToolUse` only on a non-zero exit. Its
+documentation says a timed-out hook lets the call proceed, even at
+`PreToolUse`. A gatekeeper that exceeds its `timeout` therefore does not block. That is
+documented, not verified, for the same reason.
+
+The `modifiedArgs` field is Copilot's documented rewrite name. Grim keeps
+`updatedInput`, which the live probe proved and Copilot's changelog lists since
+1.0.24. `additionalContext` at `PreToolUse` is not on Copilot's reference page.
+Grim writes it, and nothing documents what Copilot does with it.
 
 GitHub's **cloud agent** hook mechanism is a different, deliberate
 exclusion. It reads `.github/hooks/*.json` from the pushed branch it was

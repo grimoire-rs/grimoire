@@ -786,7 +786,9 @@ exits `2`, because Claude Code reads that status as a block.
 
 What a non-zero exit does depends on the client, and grim does not change it.
 [Codex][codex] marks the hook as failed and proceeds. [Copilot][copilot] denies
-a `preToolUse` call and lets other events through.
+a `preToolUse` call and lets other events through. A Copilot hook that times
+out lets the call proceed, even at `preToolUse`. Its documentation says so. That
+was not run, because Copilot is not installed on the test host.
 
 [Claude Code][claude] shows a non-blocking error and the action proceeds. The
 exception is a hook that runs through PowerShell on Windows, which blocks. See
