@@ -255,6 +255,14 @@ const KNOWN_NATIVE_EVENTS: &[&str] = &[
 ];
 
 impl Vendor for CopilotVendor {
+    fn native_handler_types(&self) -> &'static [&'static str] {
+        &["http", "prompt"]
+    }
+
+    fn native_handler_at(&self, handler: &str, event_name: &str) -> bool {
+        handler != "prompt" || matches!(event_name, "SessionStart" | "sessionStart")
+    }
+
     fn known_native_events(&self) -> &'static [&'static str] {
         KNOWN_NATIVE_EVENTS
     }
@@ -356,6 +364,17 @@ impl Vendor for CopilotVendor {
     fn hook_file_document(&self, registrations: &[HookRegistration]) -> Option<serde_json::Value> {
         let mut events: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
         for registration in registrations {
+            if let Some(mut native) = registration.native_element("timeoutSec") {
+                if let Some(matcher) = &registration.matcher {
+                    native.insert("matcher".to_string(), serde_json::Value::String(matcher.clone()));
+                }
+                events
+                    .entry(registration.event.clone())
+                    .or_insert_with(|| serde_json::Value::Array(Vec::new()))
+                    .as_array_mut()?
+                    .push(serde_json::Value::Object(native));
+                continue;
+            }
             let HookCommand::Argv(argv) = &registration.command else {
                 debug_assert!(false, "copilot takes exec-form commands only");
                 continue;

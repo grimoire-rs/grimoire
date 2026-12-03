@@ -879,7 +879,7 @@ client with its cause.
 A refused `GRIM_HOME` reads `not-armed` with its own cause, and `outputs` stays
 `[]`. grim believes no settings record or consent record under a home it refused.
 
-For a hook whose dispatch row is present, grim reports the first cause that applies in this order: `binding-name-reserved`, `feature-flag-off`, `client-hooks-disabled`, `client-trust-pending`, then the consent causes. The `armed` list on an `install` row leaves out a client that `grim status` would flag for one of the middle three.
+For a hook whose dispatch row or native element is present, grim reports the first cause that applies in this order: `binding-name-reserved`, `feature-flag-off`, `client-hooks-disabled`, `client-trust-pending`, then the consent causes. The `armed` list on an `install` row leaves out a client that `grim status` would flag for one of the middle three.
 
 New causes may be added in a minor release under the [additive
 policy](#null-policy). Treat an unrecognized `cause` as "not armed, reason

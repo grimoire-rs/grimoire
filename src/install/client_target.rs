@@ -822,7 +822,7 @@ fn hook_cell_probe_entry(tier: HookTier, matcher: Option<&str>) -> HookEntry {
         event: None,
         tier,
         matcher: matcher.map(str::to_string),
-        handler: HookHandler::Command("true".to_string()),
+        handler: Some(HookHandler::Command("true".to_string())),
         timeout: None,
         payload: None,
         policy: None,

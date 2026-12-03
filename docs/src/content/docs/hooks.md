@@ -315,6 +315,80 @@ test host.
 A 0.17.0 launcher does not run a native-event hook. It skips the row until
 `grim install` of a later grim writes the launcher again.
 
+## Client-run handlers {#native-handlers}
+
+Some clients run a hook that is not a command: a prompt for the model, a
+subagent, an HTTP call or an MCP tool. A hook declares one in the client's
+table, with `schema = 2` in `hook.toml`:
+
+```toml
+schema = 2
+name = "stop-review"
+description = "Ask the model to review before it stops"
+
+[[hooks]]
+id   = "review"
+event = "Stop"
+tier = "observer"
+
+[hooks.claude]
+handler = { type = "prompt", prompt = "Check that the tests were run before you stop." }
+```
+
+`type` is one of `prompt`, `agent`, `http` or `mcp_tool`. The rest of the
+table is the client's own shape and is written as you give it. The entry's
+`timeout` goes in as the element's timeout, in the unit the client counts.
+`type = "command"` is refused: a command the client runs gets none of grim's
+payload directory, consent check or arming. Put a command in `argv` or
+`command`.
+
+An entry with `handler` needs `schema = 2`, even when it also has a command. A
+grim that reads only `schema = 1` then refuses the manifest instead of running
+the command alone. `schema = 1` manifests keep their meaning, and grim reads both.
+
+`handler` adds an element beside the entry's command, in the same event group,
+and does not replace it. An entry with a command and a handler runs both. The
+handler runs in the client, so it never enters `dispatch.json`, and grim
+composes nothing from its answer. A `mutator` cannot carry one, because a
+client-run handler cannot join grim's rewrite of the tool input.
+
+| Client | Handler types |
+|---|---|
+| [Claude Code][claude] | `http`, `mcp_tool`, `prompt`, `agent` |
+| [Codex][codex] | `mcp_tool` |
+| [Copilot][copilot] | `http`, `prompt` (`prompt` at `SessionStart` only) |
+| [Qoder][qoder] | `http`, `prompt`, `agent` |
+
+A client that lacks the type declines the hook, and `grim status` shows
+`<client>: <client> has no <type> hook handler`. A hook whose handler names
+other clients only declines the same way, with
+`the hook declares a native handler for other clients only`. A client not in the
+table has no handler type.
+
+Grim arms the element with the gates a launcher entry has: the feature flag,
+workspace consent, the platform and the transport check. It tells its own element
+apart by the marker it writes. Claude drops that marker when it rewrites
+`settings.json`, so grim also records a hash of each element it wrote in
+`$GRIM_HOME/hooks/native_elements/`. An element with the marker, or with a recorded hash,
+is grim's, and install and uninstall keep it in step. A hand-written element
+with the same content counts as grim's. A Codex `mcp_tool` element also needs
+the approval record Codex keeps, like a command does.
+
+A client-run handler is part of the artifact you consented to. Grim lists it in
+`grim status` and `grim hook list` and does not check it again when the client
+runs it. That includes a Copilot `http` or `prompt` handler in Copilot's own hook file.
+
+Claude Code 2.1.335 wrote a `schema = 2` prompt element in a live run on
+2026-12-03. The prompt handler ran at `Stop`, and its block reason reached the
+model. Codex `mcp_tool`, Copilot and Qoder handlers are documented, not
+verified. Codex's approval hash for an `mcp_tool` element is grim's reading of
+the format, with no live check.
+
+A grim 0.17.0 `install` leaves a `schema = 2` hook `not-armed` with a warning and
+exits `0`, and its `grim build` refuses the manifest with exit code 65. A 0.17.0
+`install` also removes native-handler elements. See
+[the upgrade note](./upgrading.md#hooks-native-handlers).
+
 ## Handler contract {#handler-contract}
 
 A handler is the program a `[[hooks]]` entry names with `argv` or `command`. It
@@ -352,6 +426,9 @@ its command, so it never adds a second copy or leaves one behind.
   and `$GRIM_HOOK_DIR` in each element itself.
 - **`command`** runs through `/bin/sh -c` on Linux and macOS. On Windows it
   runs through `cmd /C`.
+- **Types.** `argv` must be an array of strings and `command` a string. Grim
+  refuses a wrong type with exit code 65, for example `'argv' must be an array
+  of strings`, and never reads the entry as native-only.
 - **Working directory** is the hook's own payload directory, so a relative
   path such as `approve.py` resolves to a file the hook ships.
 - **stderr** is discarded.

@@ -35,6 +35,7 @@ pub mod mod_phase;
 pub mod mod_render;
 pub mod mod_store;
 pub mod mod_validate;
+pub mod native_elements;
 pub mod opencode_config;
 pub mod path_anchor;
 pub mod progress;

@@ -707,6 +707,39 @@ def test_status_reports_a_trust_hooks_flag_arming_as_armed_not_gated(
     assert row["arming"] == [], f"an armed hook reports no arming cause\nrow: {row}"
 
 
+NATIVE_TOML = """\
+schema = 2
+name = "shell-guard"
+description = "Asks a model to check a stop."
+
+[[hooks]]
+id = "ask"
+event = "Stop"
+tier = "observer"
+
+[hooks.claude]
+handler = { type = "prompt", prompt = "check it" }
+"""
+
+
+def test_status_reports_a_native_only_handler_as_armed(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    """A native-only entry has no dispatch row, so its element is the arming fact."""
+    hook = make_artifact(
+        f"{unique_repo}/shell-guard", "hook", {"shell-guard/hook.toml": NATIVE_TOML}, tag="1"
+    )
+    _declare(project_dir, hook.fq)
+    runner = grim_at(project_dir)
+    runner.run("config", "set", "options.experimental.hooks", "true")
+    runner.run("lock")
+    runner.run("install", "--trust-hooks")
+
+    assert _rows(runner) == [], "a native handler never enters the dispatch table"
+    row = next(r for r in runner.json("status")["items"] if r["kind"] == "hook")
+    assert row["arming"] == [], row
+
+
 # ---------------------------------------------------------------------------
 # One recorded hook grim cannot read never disarms another
 # ---------------------------------------------------------------------------

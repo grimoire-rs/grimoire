@@ -106,6 +106,11 @@ pub const CONSENT_DIR: &str = "consent";
 /// `SkillName`'s grammar, so no hook can be bound to it.
 pub const OWNED_FILES_DIR: &str = "owned_files";
 
+/// Subdirectory of [`HOOKS_DIR`] holding one record per spliced hook surface:
+/// the hashes of the native handler elements grim wrote there. Not a reserved
+/// binding name, for the reason [`OWNED_FILES_DIR`] is not.
+pub const NATIVE_ELEMENTS_DIR: &str = "native_elements";
+
 /// The machine-local HMAC key file backing [`root_token`].
 ///
 /// Lives beside the table under `$GRIM_HOME`, **never** in a repository: a
@@ -166,8 +171,25 @@ pub fn owned_file_record_path(grim_home: &Path, surface: &Path) -> PathBuf {
 /// Create `$GRIM_HOME/hooks/owned_files`, owner-only on first creation — the
 /// same contract as [`ensure_consent_dir`].
 pub fn ensure_owned_files_dir(grim_home: &Path) -> io::Result<PathBuf> {
+    ensure_hooks_subdir(grim_home, OWNED_FILES_DIR)
+}
+
+/// `$GRIM_HOME/hooks/native_elements/<key>` — the identity record of the
+/// native handler elements grim wrote into the spliced surface at `surface`.
+pub fn native_elements_record_path(grim_home: &Path, surface: &Path) -> PathBuf {
+    hooks_dir(grim_home)
+        .join(NATIVE_ELEMENTS_DIR)
+        .join(workspace_key(surface))
+}
+
+/// Create `$GRIM_HOME/hooks/native_elements`, owner-only on first creation.
+pub fn ensure_native_elements_dir(grim_home: &Path) -> io::Result<PathBuf> {
+    ensure_hooks_subdir(grim_home, NATIVE_ELEMENTS_DIR)
+}
+
+fn ensure_hooks_subdir(grim_home: &Path, name: &str) -> io::Result<PathBuf> {
     ensure_hooks_dir(grim_home)?;
-    let dir = hooks_dir(grim_home).join(OWNED_FILES_DIR);
+    let dir = hooks_dir(grim_home).join(name);
     #[cfg(unix)]
     let existed = dir.exists();
     std::fs::create_dir_all(&dir)?;

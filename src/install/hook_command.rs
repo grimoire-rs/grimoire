@@ -324,7 +324,7 @@ mod tests {
         let rendered = render(form, Path::new(path), "claude", "PreToolUse", ROOT, host_os).unwrap();
         match rendered.command {
             HookCommand::Shell(command) => (command, rendered.shell),
-            HookCommand::Argv(argv) => panic!("expected shell form, got {argv:?}"),
+            other => panic!("expected shell form, got {other:?}"),
         }
     }
 
@@ -590,6 +590,7 @@ mod tests {
                     let element = match r.command {
                         HookCommand::Shell(c) => serde_json::json!({ "command": c }),
                         HookCommand::Argv(a) => serde_json::json!({ "command": a[0], "args": a[1..] }),
+                        HookCommand::Native(_) => unreachable!("render yields a launcher command"),
                     };
                     let got =
                         dispatcher_call(&element).unwrap_or_else(|| panic!("{form:?} {host_os:?} {path}: {element}"));

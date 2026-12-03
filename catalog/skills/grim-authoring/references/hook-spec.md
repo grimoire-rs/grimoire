@@ -69,7 +69,7 @@ four top-level keys:
 
 | Key | Required | Notes |
 |---|---|---|
-| `schema` | yes | The manifest/envelope contract version. `1` today. A different integer fails with an explanatory error, never a bare parse failure |
+| `schema` | yes | The manifest contract version. `1`, or `2` for a manifest with a native `handler` (see [Native handlers](#native-handlers)). `schema = 1` keeps its meaning. A different integer fails with an explanatory error, never a bare parse failure |
 | `name` | yes | Must equal the directory stem |
 | `description` | yes | Becomes `org.opencontainers.image.description` |
 | `[[hooks]]` | array | The declared handlers. Each is one entry; see below |
@@ -97,7 +97,7 @@ every entry in the artifact.
 | `event` | see [Events](#events) | A canonical event name. Omit it only when a `<vendor>.event` override stands alone |
 | `tier` | yes | `observer`, `gatekeeper`, or `mutator` |
 | `matcher` | no | Grim's own glob dialect — never a regex. Absent means every tool |
-| `argv` **or** `command` | yes, exactly one | The program to run. See [The Handler](#the-handler) |
+| `argv` **or** `command` | yes, exactly one, unless a `[hooks.<client>] handler` stands alone | The program to run. See [The Handler](#the-handler) |
 | `timeout` | no | Seconds; **default 30, range 1 to 3600** — `grim build` refuses a value outside it with exit 65. The format names *grim* as the enforcer rather than the vendor, so the value means the same thing on every client and a vendor's own timeout is only a backstop. Hooks sharing a matcher register as one client entry timed at the longest of their timeouts; one tool call runs under the shortest of those entries less 0.5 s, so an observer that shares a gatekeeper's matcher never starves it |
 | `payload` | no | `stdin` (default) or `file` |
 | `policy` | no | Reserved. Stored unparsed and round-tripped, so a future policy vocabulary lands without invalidating your artifact |
@@ -242,7 +242,8 @@ A client whose matcher cannot take the regex form declines the pair with
 
 ## The Handler
 
-Exactly one of `argv` or `command` — and prefer `argv`:
+Exactly one of `argv` or `command`, and prefer `argv`. A client-run handler is
+the one exception: see [Native handlers](#native-handlers).
 
 ```toml
 argv    = ["sh", "${GRIM_HOOK_DIR}/guard.sh"]   # preferred: no shell, no quoting
@@ -264,6 +265,54 @@ hook 'obs' declares both 'argv' and 'command'; exactly one of them is required
 $ grim build ./hooks/meta-guard --kind hook
 hook 'obs' declares no handler: set exactly one of 'argv' or 'command'
 ```
+
+### Native handlers {#native-handlers}
+
+A client can run a hook that is not a command. Declare it in that client's
+table, in a manifest with `schema = 2`:
+
+```toml
+schema = 2
+name   = "stop-review"
+description = "Review before stop"
+
+[[hooks]]
+id    = "review"
+event = "Stop"
+tier  = "observer"
+
+[hooks.claude]
+handler = { type = "prompt", prompt = "Check that the tests ran before you stop." }
+```
+
+`type` is `prompt`, `agent`, `http` or `mcp_tool`. The rest is the client's own
+shape, written as given. The element sits beside the entry's command in the same
+event group and never enters `dispatch.json`.
+
+An entry that uses `handler` needs `schema = 2`, with or without a command. A
+grim that reads only `schema = 1` then refuses it instead of running the command
+alone. `grim build` refuses these with exit 65:
+
+- `type = "command"`, because a client-run command gets no payload directory,
+  consent check or arming. Use `argv` or `command`.
+- A `type` outside the four.
+- A `mutator` with a handler.
+- A handler in a manifest with `schema = 1`.
+
+Types per client: Claude `http`, `mcp_tool`, `prompt`, `agent`. Codex `mcp_tool`.
+Copilot `http` and `prompt`, with `prompt` at `SessionStart` only. Qoder `http`,
+`prompt`, `agent`. Other clients decline the hook with
+`<client> has no <type> hook handler`.
+
+Grim marks its element and records a hash of it in
+`$GRIM_HOME/hooks/native_elements/`, because Claude drops the marker when it
+rewrites its settings. Grim does not re-check a handler when the client runs it.
+The handler is part of the artifact the user consented to.
+
+Claude Code 2.1.335 ran a `schema = 2` prompt handler at `Stop` and passed its
+block reason to the model on 2026-12-03. Codex, Copilot and Qoder handlers are
+documented, not verified. A grim 0.17.0 leaves a `schema = 2` hook `not-armed`
+on `install` and refuses it on `build`.
 
 ## Writing the Handler {#writing-the-handler}
 
@@ -608,6 +657,7 @@ Every row below fails `grim build` with **exit 65**.
 | Two entries sharing an `id` | `duplicate hook id 'obs'` |
 | Both `argv` and `command` | `declares both 'argv' and 'command'; exactly one of them is required` |
 | Neither `argv` nor `command` | `declares no handler: set exactly one of 'argv' or 'command'` |
+| `argv` or `command` of the wrong type | `sets 'argv' to the wrong type: 'argv' must be an array of strings` (or `'command' must be a string`), exit 65 |
 | No `event` and no `<vendor>.event` | `declares no event: set 'event' or a single '<vendor>.event' override` |
 | `mutator` at `SessionStart` or `Stop` | `tier 'mutator' is not valid at event 'Stop'` |
 | `gatekeeper` on a verdictless event | `tier 'gatekeeper' is not valid at event 'SessionStart'` |
@@ -618,7 +668,7 @@ Every row below fails `grim build` with **exit 65**.
 | `matcher = ""` | `an empty matcher is ambiguous across clients; omit 'matcher' to match every tool` |
 | `timeout` outside 1 to 3600 seconds | `hook 'guard' declares timeout = 0; it must be between 1 and 3600 seconds` |
 | Override table named for something that is not a client | `key 'clod' is not a per-client override table` |
-| `schema` grim does not know | `hook manifest schema version 2 is not supported (this grim understands 1)` |
+| `schema` grim does not know | `hook manifest schema version 3 is not supported (this grim understands up to 2)` |
 
 ## Further Reading
 

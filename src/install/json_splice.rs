@@ -741,7 +741,7 @@ pub fn nested_handler_value(
 pub fn owned_nested_handlers(
     text: &str,
     path: &NestedGroupPath<'_>,
-    owned: fn(&serde_json::Value) -> bool,
+    owned: impl Fn(&serde_json::Value) -> bool,
 ) -> Vec<(String, serde_json::Value)> {
     let located = parse_value(text)
         .as_ref()

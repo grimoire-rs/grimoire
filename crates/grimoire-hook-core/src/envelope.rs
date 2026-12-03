@@ -63,15 +63,11 @@ use serde_json::value::RawValue;
 use crate::HookTier;
 use crate::diag::Diagnostic;
 
-/// The envelope's `schema` value — the contract version of the object above,
-/// deliberately the same number as the manifest's
-/// `HOOK_SCHEMA_VERSION`.
+/// The envelope's `schema` value — the contract version of the object above.
 ///
-/// One version for the manifest and the envelope together, because a payload
-/// written against a manifest schema is written against the envelope shape
-/// that schema implies; two numbers would let an author believe those can
-/// move independently.
-pub const ENVELOPE_SCHEMA: u32 = crate::HOOK_SCHEMA_VERSION;
+/// Its own number: a manifest at a higher `schema` never moves the envelope a
+/// handler reads.
+pub const ENVELOPE_SCHEMA: u32 = 1;
 
 /// Every environment variable a hook payload may receive from grim — a closed
 /// allowlist, not a starting point (C-002, I6).

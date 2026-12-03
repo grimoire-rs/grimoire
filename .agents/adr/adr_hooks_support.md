@@ -1547,6 +1547,64 @@ reason shown); Codex 0.173.0 blocked a native `UserPromptSubmit` the same way, a
 `codex exec` printed no reason. Qoder (no login) and Copilot (not installed) not
 run.
 
+**A14 — native non-command handlers, `schema = 2`, identity record (2026-12-03,
+#431).** A hook may declare a handler the client runs itself:
+`[hooks.<client>] handler = { type = "<t>", … }` with `t` one of `prompt`,
+`agent`, `http`, `mcp_tool`. The member is the client's own shape and passes
+verbatim. *Manifest:* an entry that uses `handler` needs `schema = 2` (build 65,
+`SchemaTooLowForHandler`), with or without `argv`/`command`, so a grim that reads
+only `schema = 1` refuses the manifest instead of running its command alone.
+grim reads `schema` 1 and 2, and `schema = 1` keeps its meaning. `handler` adds an
+element for that client; it does not replace the entry's command, which still runs
+through the launcher. An entry with neither a command nor a handler stays refused
+(65, `MissingHandler`, same text as before; it counts a `handler` table as a
+handler). `type = "command"` is refused (65, `NativeCommandHandler`; mechanical: a
+client-run command gets no payload directory, consent check or dispatch-table
+arming, which only the launcher entry gives it). A `type` outside the four, or a
+`handler` that is not a table, is refused (65, `NativeHandlerType`). A `mutator`
+with a handler is refused (65, `NativeHandlerMutator`; mechanical: grim composes
+input rewrites from every hook's answer, and a client-run handler cannot join the
+composition). *Per client* (`native_handler_types`): Claude `http`, `mcp_tool`,
+`prompt`, `agent`; Codex `mcp_tool`; Copilot `http`, `prompt` (`prompt` only at
+`SessionStart`); Qoder `http`, `prompt`, `agent`; the six clients of #434
+none. A type the client lacks declines `HandlerTypeUnsupported`
+("<client> has no <t> hook handler"); an entry with a handler for other clients
+only declines `NativeHandlerOnly`. *Registration:* one element per entry beside
+the launcher element in the same event and matcher group: the `handler` table
+verbatim, the entry's `timeout` in the vendor's key and unit, and the A12 fields.
+It never enters `dispatch.json`. *D1 note:* D1 stands. The dispatcher entry per
+`(client, event)` is still the only launcher registration; a native element is a
+second element in the group, not a second dispatcher, and at run time the client
+runs it without grim. *Identity:* Claude drops unknown members such as the
+ownership marker when it rewrites `settings.json`, so the marker alone loses the
+element. Grim records the SHA-256 of each element it wrote, over its canonical
+JSON without the marker, in `$GRIM_HOME/hooks/native_elements/<workspace key of
+the surface path>` (sorted, one hash per line), written under `dispatch.json.lock`
+after the element is spliced. An element is grim's when the marker is present or
+its hash is recorded, so a crash between the two writes leaves a marked element,
+which is still grim's. Converge removes owned elements no longer desired. A
+hand-written element with identical content counts as grim's, documented. An
+own-file surface (Codex `hooks.json`, Copilot `grim.json`) needs no record: the
+path is the ownership. *Arming* uses the launcher entry's gates (flag, workspace
+consent, platform, insecure transport). `grim status` reads an element as armed
+when it is in the surface and carries the marker or a recorded hash, and a live
+element outranks the gate causes except `client-trust-pending`, as a dispatch row
+already does; with both a command and a handler, either present reads armed.
+A Codex `mcp_tool` element also needs the client's own trust record, and grim
+hashes it as it hashes a command handler, with `timeout: 600` and `async: false`
+filled; that input is unconfirmed against Codex, no live check. *Rejected:*
+`schema = 1` with `handler` (an older grim fails on a handler-less entry with a
+misleading error, and the stability page says an incompatible change ships as a
+new schema); a top-level `[[native_hooks]]` array; marker-only identity (lost at
+the first Claude rewrite, so every install would duplicate the element); a
+sentinel inside `statusMessage` (changes user-visible text). *Reversibility:*
+one-way. *Downgrade:* a 0.17.0 `install` of a `schema = 2` manifest exits 0 with a
+warning and leaves the hook `not-armed`, its `build` refuses it with 65, and its
+`install` reaps native-handler elements. Live: Claude Code 2.1.335 wrote a
+`schema = 2` prompt element, and a prompt handler at `Stop` ran and its block
+reason reached the model (2026-12-03). Codex `mcp_tool`, Copilot and Qoder are
+documented, not verified.
+
 **C-004 — per-`(vendor, event)` response projection.** The v1 table. `⊘` = the
 canonical field has no equivalent ⇒ dropped with a one-time warning
 (`Degraded`); a tier requiring it is `Declined`, never degraded. The claude
@@ -1933,6 +1991,15 @@ likelihood, each row naming the grim control that closes it. Severity per
 | 11 | A registry serves different content for the same tag and an unlocked reference picks up the swap | **Low** | Never resolve a hook payload outside the locked digest path at execution time — the dispatch table carries the approved digest, not a reference | Critical if introduced |
 | 12 | An observer-tier hook — answer limited to context and a user message, "safe" by design — is used as a reconnaissance/exfiltration channel, since it still sees the full tool-call payload | **Low-Medium** | Observer clears the **same** approval gate as gatekeeper and mutator: "cannot change the call" is not "input restricted", and the tier name must not imply a lower bar than the privilege it holds | Medium |
 
+**Note on I2 (2026-12-03, #431, A14).** A client-run handler (`prompt`,
+`agent`, `http`, `mcp_tool`) is consented content like a launcher command: the
+artifact's author wrote it, consent to the artifact is trust in that author, and
+grim does not re-check the element at the moment of use, because the client runs
+it without grim. This is A3's trade applied to a second element kind, not a new
+exception to I2. The control that stays is visibility: the element is listed by
+`grim status` and `grim hook list`, owned by the recorded hash, and removed by
+uninstall. No handler type is limited on distrust of the publisher.
+
 ## Validation
 
 - [ ] **Security review — required handoff to `/security-auditor` before any
@@ -2103,6 +2170,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#431) | **A14: native non-command handlers, `schema = 2`, identity record; D1 note; threat-model I2 note.** `[hooks.<client>] handler` (`prompt`, `agent`, `http`, `mcp_tool`) adds a client-run element beside the launcher element; `schema = 2` required; per-client support; owned by marker or recorded hash in `$GRIM_HOME/hooks/native_elements/`; five new exit-65 refusals. Claude 2.1.335 prompt handler at `Stop` live 2026-12-03; Codex `mcp_tool`, Copilot, Qoder documented, not verified. |
 | 2026-12-03 | Hook parity loop (#421) | **A13: native events are dispatchable; amends D3.** `<client>.event` name rule, addressing and the `EventNotDeclared` decline shown as `<client>: <decline>`, advisory warn-only known names, dispatch row `event` holds the native name, launcher selects native rows, answer is the merged `vendor` object with the last hook winning per field, no mutator. Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; Qoder and Copilot not run. |
 | 2026-12-03 | Hook parity loop (#429) | **A12: registration passthrough, partition roots, reserved keys.** `[hooks.<client>]` keys other than `event` and `handler` reach that client's element; non-empty maps get a partition root and element; reserved-key set and per-client list; `timeout` override in seconds; a `mutator` with a map declines. Claude 2.1.335 `statusMessage` element live 2026-12-03; display not run. |
 | 2026-12-03 | Hook parity loop (#427) | **A11: mutator on shell-command tools; Decision K superseded.** `mutator` registers on `Bash` and match-all; rewrite field per client (Claude, Codex, Copilot; Qoder declines); Copilot's transcript shows the original command, documented; a longer mutator timeout lengthens a shared element. Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; Copilot not run. |

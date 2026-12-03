@@ -264,14 +264,18 @@ async fn assemble(
             // dispatch table is the arming authority and it is keyed per entry,
             // so the refusal is legible here — and only here, because this is the
             // only surface with an entry dimension to put it on.
-            let present = |client: &str| inputs.is_some_and(|i| i.arms_entry(client, &subject.name, &entry.id));
+            let present = |client: &str| {
+                inputs.is_some_and(|i| {
+                    i.arms_entry(client, &subject.name, &entry.id) || i.arms_native_entry(grim_home, client, &entry)
+                })
+            };
             let arming = match inputs {
                 Some(inputs) => status::merge_not_registered(
                     status::promote_present_gate(subject.arming.clone(), inputs, present),
                     &subject.installed,
                     present,
                     &inputs.grim,
-                    |client| event_decline(client, &entry),
+                    |client| entry_decline(client, &entry),
                 ),
                 None => subject.arming.clone(),
             };
@@ -331,14 +335,21 @@ async fn read_manifest(grim_home: &std::path::Path, root: RootScope<'_>, name: &
 /// Never empty in practice: `grim build` rejects an entry that names no moment
 /// at all. It is not asserted here, because a report command must render what
 /// is on disk rather than argue with it.
-/// Why `client` registers none of `entry`, when the cause is that the entry
-/// names an event for other clients only.
-fn event_decline(client: &str, entry: &HookEntry) -> Option<HookDecline> {
+/// Why `client` registers none of `entry`, when the cause is one the entry's own
+/// declaration fixes: an event named for other clients only, a handler type the
+/// client does not run, or a handler-only entry with no handler for this client.
+fn entry_decline(client: &str, entry: &HookEntry) -> Option<HookDecline> {
     let vendor = client.parse::<ClientTarget>().ok()?.vendor();
-    vendor
-        .resolve_hook_event(entry)
-        .is_none()
-        .then_some(HookDecline::EventNotDeclared)
+    let Some(event) = vendor.resolve_hook_event(entry) else {
+        return Some(HookDecline::EventNotDeclared);
+    };
+    if entry.native_handler(client).is_none() {
+        return entry.handler.is_none().then_some(HookDecline::NativeHandlerOnly);
+    }
+    match vendor.native_hook_registration(entry, event) {
+        Err(unsupported @ HookDecline::HandlerTypeUnsupported { .. }) => Some(unsupported),
+        _ => None,
+    }
 }
 
 /// Why `client` registers none of `name`'s entries, for the `grim status` row, which has
@@ -358,7 +369,7 @@ pub fn artifact_decline(
         .ok()?
         .hooks;
     entries.sort_by(|a, b| a.id.cmp(&b.id));
-    let mut declines = entries.iter().map(|entry| event_decline(client, entry));
+    let mut declines = entries.iter().map(|entry| entry_decline(client, entry));
     let first = declines.next()??;
     declines.all(|decline| decline.is_some()).then_some(first)
 }
@@ -594,9 +605,9 @@ claude = { event = "UserPromptSubmit" }
         .unwrap();
         let entry = &manifest.hooks[0];
 
-        assert_eq!(event_decline("claude", entry), None);
-        assert_eq!(event_decline("codex", entry), Some(HookDecline::EventNotDeclared));
-        assert_eq!(event_decline("no-such-client", entry), None);
+        assert_eq!(entry_decline("claude", entry), None);
+        assert_eq!(entry_decline("codex", entry), Some(HookDecline::EventNotDeclared));
+        assert_eq!(entry_decline("no-such-client", entry), None);
     }
 
     /// `grim status` names the decline per artifact: every entry must decline for the
@@ -631,6 +642,42 @@ claude = { event = "UserPromptSubmit" }
             artifact_decline(home.path(), RootScope::Global, "shell-guard", "codex"),
             None
         );
+    }
+
+    /// A native handler a client cannot run, and a handler-only entry on a client with no
+    /// handler table, are listed by their own declines.
+    #[test]
+    fn a_native_handler_the_client_cannot_run_lists_its_decline() {
+        let manifest = HookManifest::from_toml_str(
+            r#"
+schema = 2
+name = "shell-guard"
+description = "d"
+
+[[hooks]]
+id = "ask"
+tier = "observer"
+event = "Stop"
+
+[hooks.claude]
+handler = { type = "prompt", prompt = "x" }
+
+[hooks.codex]
+handler = { type = "prompt", prompt = "x" }
+"#,
+        )
+        .unwrap();
+        let entry = &manifest.hooks[0];
+
+        assert_eq!(entry_decline("claude", entry), None);
+        assert_eq!(
+            entry_decline("codex", entry),
+            Some(HookDecline::HandlerTypeUnsupported {
+                client: "codex",
+                handler: "prompt"
+            })
+        );
+        assert_eq!(entry_decline("qoder", entry), Some(HookDecline::NativeHandlerOnly));
     }
 
     /// A `<vendor>.event` native moment is listed beside the canonical one, and
