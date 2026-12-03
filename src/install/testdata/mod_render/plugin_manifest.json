@@ -1,0 +1,12 @@
+{
+  "description": "Warns on long sessions",
+  "name": "status-band",
+  "types": "./src/types/index.d.ts",
+  "userConfig": {
+    "warn_tokens": {
+      "default": 120000,
+      "title": "Warn threshold",
+      "type": "number"
+    }
+  }
+}

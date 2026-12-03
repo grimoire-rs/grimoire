@@ -17,7 +17,7 @@ use std::path::Path;
 use crate::oci::annotations::{MOD_CLIENTS_ANNOTATION, mod_clients_from_annotations};
 use crate::oci::mod_manifest::{
     InstalledMod, KNOWN_HARNESSES, MAX_MOD_DEPTH, MAX_MOD_FILES, MAX_MOD_LAYER_BYTES, case_insensitive_collision,
-    code_extension, code_stem, is_opencode_entry, segment_refusal,
+    code_extension, code_stem, is_opencode_entry, parse_claude_manifest, segment_refusal,
 };
 use crate::path_safety::{contain, path_segment_refusal};
 
@@ -31,6 +31,8 @@ pub struct ValidatedMod {
     pub harnesses: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
     /// Whether the Claude tree holds `types/index.d.ts`.
     pub claude_types: bool,
+    /// The parsed Claude manifest sidecar `mod.toml` names, kept out of `harnesses`.
+    pub claude_manifest: Option<serde_json::Map<String, serde_json::Value>>,
     /// Harness names this grim does not know (directories and tables), sorted;
     /// one warning each, never written.
     pub unknown_harnesses: Vec<String>,
@@ -300,6 +302,7 @@ pub fn validate_layer(
     // Segment rule in every harness directory (known or not); code extension
     // only in known ones.
     let mut harnesses: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
+    let mut sidecar: Option<&[u8]> = None;
     let mut unknown: BTreeSet<String> = manifest.unknown_harnesses.iter().cloned().collect();
     for (segs, is_dir, bytes) in &below {
         if segs.len() == 1 && !is_dir && segs[0] == "mod.toml" {
@@ -322,6 +325,11 @@ pub fn validate_layer(
             continue;
         }
         let rel = segs[1..].join("/");
+        // The one non-code file: the sidecar `mod.toml` names, at the top of claude/.
+        if harness == "claude" && segs.len() == 2 && manifest.claude_manifest.as_deref() == Some(segs[1]) {
+            sidecar = Some(bytes);
+            continue;
+        }
         if code_extension(segs[segs.len() - 1]).is_none() {
             return refuse(
                 "extension",
@@ -333,6 +341,7 @@ pub fn validate_layer(
             .or_default()
             .insert(rel, bytes.to_vec());
     }
+    let claude_manifest = read_sidecar(manifest.claude_manifest.as_deref(), sidecar)?;
     // A known directory holding no file still counts as served.
     for d in &known_dirs {
         harnesses.entry(d.clone()).or_default();
@@ -359,8 +368,29 @@ pub fn validate_layer(
         manifest,
         harnesses,
         claude_types,
+        claude_manifest,
         unknown_harnesses: unknown.into_iter().collect(),
     })
+}
+
+/// Parse the sidecar `mod.toml` names; refuse a named file the layer lacks.
+fn read_sidecar(
+    name: Option<&str>,
+    bytes: Option<&[u8]>,
+) -> Result<Option<serde_json::Map<String, serde_json::Value>>, ModInvalid> {
+    let Some(name) = name else { return Ok(None) };
+    let Some(bytes) = bytes else {
+        return refuse(
+            "manifest",
+            format!(
+                "mod.toml names the Claude manifest '{}' but claude/ holds no such file",
+                shown(name)
+            ),
+        );
+    };
+    parse_claude_manifest(bytes)
+        .map(Some)
+        .or_else(|why| refuse("manifest", format!("claude/{} {why}", shown(name))))
 }
 
 fn check_entry(harness: &str, entry: &str, files: &BTreeMap<String, Vec<u8>>) -> Result<(), ModInvalid> {
@@ -501,6 +531,61 @@ pub(crate) mod tests {
         assert_eq!(v.files("claude").unwrap().len(), 3);
         assert_eq!(v.files("opencode").unwrap().len(), 2);
         assert!(v.unknown_harnesses.is_empty());
+    }
+
+    fn with_sidecar<'a>(name: &'a str, body: &'a [u8]) -> Vec<E<'a>> {
+        let toml = TOML_BOTH.replace(
+            "entry = \"register.tsx\"",
+            &format!("entry = \"register.tsx\"\nmanifest = \"{name}\""),
+        );
+        let mut layer = base();
+        layer[0] = file("status-band/mod.toml", toml.leak().as_bytes());
+        layer.push(file(
+            Box::leak(format!("status-band/claude/{name}").into_boxed_str()),
+            body,
+        ));
+        layer
+    }
+
+    #[test]
+    fn a_named_sidecar_validates_is_parsed_and_stays_out_of_the_file_map() {
+        let v = run(&with_sidecar("plugin.json", br#"{"userConfig":{}}"#)).expect("named sidecar");
+        assert!(v.claude_manifest.as_ref().unwrap().contains_key("userConfig"));
+        assert!(!v.files("claude").unwrap().contains_key("plugin.json"));
+        assert_eq!(v.files("claude").unwrap().len(), 3);
+    }
+
+    #[test]
+    fn an_unnamed_json_file_still_fails_the_extension_rule() {
+        assert_eq!(
+            rule_of(&plus(file("status-band/claude/plugin.json", b"{}"))),
+            "extension"
+        );
+        // Named, but nested below claude/: not the sidecar.
+        let mut layer = with_sidecar("plugin.json", b"{}");
+        layer.push(file("status-band/claude/lib/plugin.json", b"{}"));
+        assert_eq!(rule_of(&layer), "extension");
+    }
+
+    #[test]
+    fn a_named_but_missing_sidecar_fails_the_manifest_rule() {
+        let mut layer = with_sidecar("plugin.json", b"{}");
+        layer.pop();
+        assert_eq!(rule_of(&layer), "manifest");
+    }
+
+    #[test]
+    fn a_bad_sidecar_fails_the_manifest_rule() {
+        for body in [&br#"{"hooks":{}}"#[..], b"[]", b"{"] {
+            assert_eq!(rule_of(&with_sidecar("plugin.json", body)), "manifest");
+        }
+    }
+
+    #[test]
+    fn a_json_file_under_opencode_still_fails_even_when_named_for_claude() {
+        let mut layer = with_sidecar("plugin.json", b"{}");
+        layer.push(file("status-band/opencode/plugin.json", b"{}"));
+        assert_eq!(rule_of(&layer), "extension");
     }
 
     #[test]

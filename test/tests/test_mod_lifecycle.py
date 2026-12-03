@@ -807,3 +807,44 @@ def test_offline_install_of_an_installed_mod_changes_nothing(
 
     assert result.returncode == 0, result.stderr
     assert (_snapshot(project_dir), [p.read_bytes() for p in store]) == before
+
+
+def test_update_that_adds_a_sidecar_rewrites_the_manifest_in_place(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    repo = f"{unique_repo}/status-band"
+    mod = make_mod(repo, "1")
+    runner = _project(project_dir, tmp_path, unique_repo, {"status-band": mod}, grim_at)
+    runner.run("install", "--trust-workspace")
+    manifest = project_dir / CLAUDE_TREE / ".claude-plugin" / "plugin.json"
+    assert _read_json(manifest) == {"name": "status-band"}, "positive control: v1"
+
+    toml = (
+        'schema = 1\nname = "status-band"\ndescription = "d"\n\n'
+        '[claude]\nentry = "index.js"\nmanifest = "plugin.json"\n\n'
+        '[opencode]\nentry = "index.ts"\n'
+    )
+    make_mod(
+        repo,
+        "1",
+        {"claude/plugin.json": '{"userConfig": {"n": {"type": "number"}}}\n'},
+        mod_toml=toml,
+    )
+    runner.run("update", "--trust-workspace")
+
+    assert _read_json(manifest) == {
+        "name": "status-band",
+        "userConfig": {"n": {"type": "number"}},
+    }
+    status = runner.run("status", format="json")
+    assert status.returncode == 0, status.stderr
+    assert "modified" not in status.stdout, status.stdout
+
+    before = _snapshot(project_dir)
+    again = runner.run("install", "--trust-workspace", format="json")
+    assert _snapshot(project_dir) == before, "a second install writes nothing"
+    assert not [
+        i
+        for i in json.loads(again.stdout)["items"]
+        if i.get("name") == "status-band" and "installed" in json.dumps(i)
+    ], again.stdout

@@ -76,12 +76,17 @@ pub fn render_claude(validated: &ValidatedMod, binding: &str) -> Option<Rendered
     for (rel, bytes) in files {
         out.files.insert(PathBuf::from("src").join(rel), bytes.clone());
     }
-    let mut plugin = json!({ "name": binding });
+    // The sidecar's keys first; the two grim writes replace any it carries.
+    let mut plugin = validated.claude_manifest.clone().unwrap_or_default();
+    plugin.remove("types");
+    plugin.insert("name".to_string(), json!(binding));
     if validated.claude_types {
-        plugin["types"] = json!("./src/types/index.d.ts");
+        plugin.insert("types".to_string(), json!("./src/types/index.d.ts"));
     }
-    out.files
-        .insert(PathBuf::from(".claude-plugin/plugin.json"), pretty(&plugin));
+    out.files.insert(
+        PathBuf::from(".claude-plugin/plugin.json"),
+        pretty(&Value::Object(plugin)),
+    );
     let hooks = json!({ "modules": [format!("../src/{entry}")] });
     out.files.insert(PathBuf::from("hooks/hooks.json"), pretty(&hooks));
     Some(out)
@@ -166,6 +171,7 @@ mod tests {
                 ),
             ]),
             claude_types: types,
+            claude_manifest: None,
             unknown_harnesses: Vec::new(),
         }
     }
@@ -200,6 +206,31 @@ mod tests {
         );
         let v: Value = serde_json::from_str(&file(&r, ".claude-plugin/plugin.json")).unwrap();
         assert!(v.get("types").is_none());
+    }
+
+    #[test]
+    fn a_sidecar_adds_its_keys_and_grim_replaces_name_and_types() {
+        let mut v = validated(true);
+        let Value::Object(map) = json!({
+            "name": "author-name",
+            "types": "./elsewhere.d.ts",
+            "description": "Warns on long sessions",
+            "userConfig": { "warn_tokens": { "type": "number", "title": "Warn threshold", "default": 120000 } },
+        }) else {
+            unreachable!("a json! object literal")
+        };
+        v.claude_manifest = Some(map);
+        let r = render_claude(&v, "status-band").unwrap();
+        assert_eq!(
+            file(&r, ".claude-plugin/plugin.json"),
+            include_str!("testdata/mod_render/plugin_manifest.json")
+        );
+        // Without a types file the sidecar's own `types` is dropped, not kept.
+        let mut v = validated(false);
+        v.claude_manifest = Some(serde_json::Map::from_iter([("types".to_string(), json!("./x.d.ts"))]));
+        let r = render_claude(&v, "status-band").unwrap();
+        let out: Value = serde_json::from_str(&file(&r, ".claude-plugin/plugin.json")).unwrap();
+        assert!(out.get("types").is_none());
     }
 
     #[test]

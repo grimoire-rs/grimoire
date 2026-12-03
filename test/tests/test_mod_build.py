@@ -155,3 +155,80 @@ def test_default_entry_needs_exactly_one_candidate(grim_at, project_dir: Path) -
         )
         assert refused.returncode == 65, refused.stderr
         assert "entry" in refused.stderr or "named band" in refused.stderr
+
+
+MANIFEST_TOML = MOD_TOML + '[claude]\nmanifest = "plugin.json"\n'
+SIDECAR = '{"name": "band", "userConfig": {"n": {"type": "number", "title": "N"}}}\n'
+
+
+def test_manifest_sidecar_packs_and_stamps_the_feature_token(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    source = _mod(
+        project_dir,
+        {"claude/band.tsx": "a\n", "claude/plugin.json": SIDECAR},
+        MANIFEST_TOML,
+    )
+    runner = grim_at(project_dir)
+
+    assert runner.json("build", str(source))["kind"] == "mod"
+    repo_path = f"{unique_repo}/band"
+    runner.json("release", str(source), f"{registry}/{repo_path}:1.0.0")
+    manifest = fetch_manifest(repo_path, "1.0.0")
+    assert (
+        manifest["annotations"]["com.grimoire.requires-features"]
+        == "mod-claude-manifest"
+    )
+    files = _tar(fetch_blob(repo_path, manifest["layers"][0]["digest"]))
+    assert files["band/claude/plugin.json"] == SIDECAR
+    assert 'manifest = "plugin.json"' in files["band/mod.toml"]
+
+    # Positive control: the same mod without the key carries no token.
+    plain = _mod(project_dir / "p", {"claude/band.tsx": "a\n"})
+    runner.json("release", str(plain), f"{registry}/{repo_path}-plain:1.0.0")
+    plain_manifest = fetch_manifest(f"{repo_path}-plain", "1.0.0")
+    assert "com.grimoire.requires-features" not in plain_manifest["annotations"]
+
+
+@pytest.mark.parametrize(
+    ("sidecar", "rule"),
+    [
+        pytest.param('{"hooks": {}}\n', "manifest", id="hooks-key"),
+        pytest.param("[1]\n", "manifest", id="not-an-object"),
+        pytest.param("{nope\n", "manifest", id="invalid-json"),
+    ],
+)
+def test_bad_manifest_sidecar_refuses(
+    grim_at, project_dir: Path, sidecar: str, rule: str
+) -> None:
+    runner = grim_at(project_dir)
+    good = _mod(
+        project_dir / "g",
+        {"claude/band.tsx": "a\n", "claude/plugin.json": SIDECAR},
+        MANIFEST_TOML,
+    )
+    assert runner.json("build", str(good))["kind"] == "mod", "positive control"
+
+    bad = _mod(
+        project_dir / "b",
+        {"claude/band.tsx": "a\n", "claude/plugin.json": sidecar},
+        MANIFEST_TOML,
+    )
+    refused = runner.run("build", str(bad), check=False)
+    assert refused.returncode == 65, refused.stderr
+    assert rule in refused.stderr, refused.stderr
+
+
+def test_json_file_mod_toml_does_not_name_refuses(grim_at, project_dir: Path) -> None:
+    runner = grim_at(project_dir)
+    source = _mod(
+        project_dir,
+        {"claude/band.tsx": "a\n", "claude/plugin.json": SIDECAR},
+        MANIFEST_TOML,
+    )
+    assert runner.json("build", str(source))["kind"] == "mod", "positive control"
+
+    _write(source / "claude" / "extra.json", "{}\n")
+    refused = runner.run("build", str(source), check=False)
+    assert refused.returncode == 65, refused.stderr
+    assert "extra.json" in refused.stderr or "extension" in refused.stderr

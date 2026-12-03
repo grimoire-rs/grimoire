@@ -344,3 +344,54 @@ def test_export_refuses_an_invalid_mod_and_writes_nothing(
     assert result.returncode == 65, result.stderr
     assert json.loads(result.stdout)["error"]["reason"] == "invalid-mod"
     assert not (proj / "dist").exists()
+
+
+def test_one_mod_with_a_sidecar_exports_its_keys_after_the_plugins_own(
+    grim_at, tmp_path: Path, registry: str, unique_repo: str
+) -> None:
+    proj = tmp_path / "proj"
+    toml = _mod_toml("m").replace(
+        'entry = "index.js"\n', 'entry = "index.js"\nmanifest = "plugin.json"\n'
+    )
+    sidecar = {
+        "name": "author-name",
+        "description": "the mod's own words",
+        "userConfig": {"n": {"type": "number", "title": "N"}},
+    }
+    make_mod(
+        f"{unique_repo}/m",
+        "1",
+        {"claude/plugin.json": json.dumps(sidecar)},
+        mod_toml=toml,
+    )
+    make_artifact(f"{unique_repo}/a", "skill", {"a/SKILL.md": SKILL}, tag="1")
+    proj.mkdir(parents=True)
+    write_config(
+        proj,
+        skills={"a": f"{registry}/{unique_repo}/a:1"},
+        mods={"m": f"{registry}/{unique_repo}/m:1"},
+        experimental_mods=True,
+    )
+    config = proj / "grimoire.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + '\n[plugin]\nname = "team"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    runner = grim_at(proj)
+    runner.run("lock")
+
+    result = _export(runner)
+
+    assert result.returncode == 0, result.stderr
+    root = proj / "dist" / "team.claude"
+    manifest = json.loads(
+        (root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
+    )
+    assert manifest["name"] == "team", "the plugin keeps its own name"
+    assert manifest["description"] != sidecar["description"], "the export's value wins"
+    assert manifest["userConfig"] == sidecar["userConfig"]
+    assert list(manifest)[-1] == "userConfig", "sidecar keys follow the export's own"
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert '"description"' in readme, "the replaced key is named in the README"
+    assert (root / "skills" / "a" / "SKILL.md").is_file(), "positive control"

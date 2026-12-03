@@ -129,6 +129,14 @@ pub enum ModError {
         /// The annotation value, escaped.
         value: String,
     },
+    /// `[claude] manifest` is not one `.json` file name at the top of `claude/`.
+    #[error("mod.toml [claude] manifest '{value}' is invalid: {reason}")]
+    InvalidManifestName {
+        /// The authored value.
+        value: String,
+        /// Why it fails.
+        reason: String,
+    },
     /// The packed document could not be serialized.
     #[error("cannot serialize mod.toml: {0}")]
     Serialize(#[source] Box<toml::ser::Error>),
@@ -145,6 +153,18 @@ pub struct HarnessTable {
     /// The entry file, relative to the harness directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
+}
+
+/// The `[claude]` table: a harness table plus the manifest sidecar.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClaudeTable {
+    /// The entry file, relative to the harness directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+    /// A JSON file at the top of `claude/` whose top-level keys grim copies into the generated plugin manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<String>,
 }
 
 /// The author's `mod.toml`.
@@ -166,7 +186,7 @@ pub struct ModManifest {
     pub keywords: Option<String>,
     /// The `[claude]` table, when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub claude: Option<HarnessTable>,
+    pub claude: Option<ClaudeTable>,
     /// The `[opencode]` table, when present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opencode: Option<HarnessTable>,
@@ -196,6 +216,9 @@ impl ModManifest {
         }
         let manifest: Self = toml::from_str(source).map_err(|e| ModError::Toml(Box::new(e)))?;
         check_head(manifest.schema, &manifest.name, &manifest.description)?;
+        if let Some(value) = manifest.claude.as_ref().and_then(|c| c.manifest.as_deref()) {
+            check_manifest_name(value)?;
+        }
         if manifest.name != stem {
             return Err(ModError::NameMismatch {
                 name: manifest.name,
@@ -230,10 +253,13 @@ impl ModManifest {
                 harness: harness.clone(),
             });
         }
-        let table = |h: &str| entries.get(h).map(|e| HarnessTable { entry: Some(e.clone()) });
+        let sidecar = self.claude.as_ref().and_then(|c| c.manifest.clone());
         let packed = Self {
-            claude: table("claude"),
-            opencode: table("opencode"),
+            claude: entries.get("claude").map(|e| ClaudeTable {
+                entry: Some(e.clone()),
+                manifest: sidecar,
+            }),
+            opencode: entries.get("opencode").map(|e| HarnessTable { entry: Some(e.clone()) }),
             ..self.clone()
         };
         toml::to_string(&packed).map_err(|e| ModError::Serialize(Box::new(e)))
@@ -249,6 +275,8 @@ pub struct InstalledMod {
     pub description: String,
     /// Known harness name to its packed entry; one row per served harness.
     pub served: BTreeMap<String, String>,
+    /// The `[claude] manifest` file name, when the packed file names one.
+    pub claude_manifest: Option<String>,
     /// Top-level tables naming harnesses this grim does not know, sorted.
     pub unknown_harnesses: Vec<String>,
     /// `[requires.<table>]`, accepted and ignored: the resolver reads the
@@ -286,10 +314,21 @@ impl InstalledMod {
         check_size(source)?;
         let mut table: toml::Table = toml::from_str(source).map_err(|e| ModError::Toml(Box::new(e)))?;
         let mut served = BTreeMap::new();
+        let mut claude_manifest = None;
         for harness in KNOWN_HARNESSES {
             if let Some(value) = table.remove(harness) {
-                let parsed: HarnessTable = value.try_into().map_err(|e| ModError::Toml(Box::new(e)))?;
-                let entry = parsed.entry.ok_or_else(|| ModError::MissingEntry {
+                let (entry, manifest) = if harness == "claude" {
+                    let t: ClaudeTable = value.try_into().map_err(|e| ModError::Toml(Box::new(e)))?;
+                    (t.entry, t.manifest)
+                } else {
+                    let t: HarnessTable = value.try_into().map_err(|e| ModError::Toml(Box::new(e)))?;
+                    (t.entry, None)
+                };
+                if let Some(value) = &manifest {
+                    check_manifest_name(value)?;
+                    claude_manifest = manifest;
+                }
+                let entry = entry.ok_or_else(|| ModError::MissingEntry {
                     harness: harness.to_string(),
                 })?;
                 served.insert(harness.to_string(), entry);
@@ -312,6 +351,7 @@ impl InstalledMod {
             name: head.name,
             description: head.description,
             served,
+            claude_manifest,
             unknown_harnesses,
             requires: head.requires,
         })
@@ -343,6 +383,43 @@ fn check_head(schema: u32, name: &str, description: &str) -> Result<(), ModError
         return Err(ModError::EmptyDescription);
     }
     Ok(())
+}
+
+/// Refuse a `[claude] manifest` value that is not one `.json` file name.
+fn check_manifest_name(value: &str) -> Result<(), ModError> {
+    let reason = if value.contains('/') || value.contains('\\') {
+        Some("it must be one file name at the top of claude/, with no path separator")
+    } else if let Some(why) = segment_refusal(value) {
+        Some(why)
+    } else if !value.ends_with(".json") {
+        Some("it must end in .json")
+    } else {
+        None
+    };
+    match reason {
+        Some(reason) => Err(ModError::InvalidManifestName {
+            value: value.escape_debug().to_string(),
+            reason: reason.to_string(),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Parse the Claude manifest sidecar: one JSON object, with no key grim
+/// reserves for itself. Build and install share this one rule.
+///
+/// # Errors
+///
+/// The reason the bytes are refused, as a lowercase clause.
+pub fn parse_claude_manifest(bytes: &[u8]) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("is not valid JSON: {e}"))?;
+    let serde_json::Value::Object(map) = value else {
+        return Err("must hold one JSON object".to_string());
+    };
+    if map.contains_key("hooks") {
+        return Err("must not set hooks; grim writes the hooks registration itself".to_string());
+    }
+    Ok(map)
 }
 
 fn declared_requires(
@@ -621,6 +698,83 @@ mod tests {
             packed,
             "schema = 1\nname = \"status-band\"\ndescription = \"d\"\n\n[claude]\nentry = \"a.ts\"\n"
         );
+    }
+
+    // The Claude manifest sidecar key.
+
+    #[test]
+    fn build_accepts_a_claude_manifest_key() {
+        let m = build("[claude]\nmanifest = \"plugin.json\"\n").unwrap();
+        assert_eq!(m.claude.unwrap().manifest.as_deref(), Some("plugin.json"));
+    }
+
+    #[test]
+    fn build_refuses_a_manifest_key_under_opencode() {
+        assert!(matches!(
+            build("[opencode]\nmanifest = \"plugin.json\"\n"),
+            Err(ModError::Toml(_))
+        ));
+    }
+
+    #[test]
+    fn build_refuses_a_manifest_value_that_is_not_one_json_file_name() {
+        for bad in [
+            "sub/plugin.json",
+            "sub\\\\plugin.json",
+            "plugin.txt",
+            ".plugin.json",
+            "plugin.JSON",
+            "json",
+        ] {
+            assert!(
+                matches!(
+                    build(&format!("[claude]\nmanifest = \"{bad}\"\n")),
+                    Err(ModError::InvalidManifestName { .. })
+                ),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn packed_toml_carries_the_manifest_key_and_is_byte_stable() {
+        let m = build("[claude]\nentry = \"a.ts\"\nmanifest = \"plugin.json\"\n").unwrap();
+        let e = entries(&[("claude", "a.ts")]);
+        let packed = m.to_packed_toml(&e).unwrap();
+        assert_eq!(
+            packed,
+            "schema = 1\nname = \"status-band\"\ndescription = \"d\"\n\n[claude]\nentry = \"a.ts\"\nmanifest = \"plugin.json\"\n"
+        );
+        let back = InstalledMod::from_installed_toml(&packed).unwrap();
+        assert_eq!(back.claude_manifest.as_deref(), Some("plugin.json"));
+        assert_eq!(m.to_packed_toml(&e).unwrap(), packed);
+    }
+
+    #[test]
+    fn install_mode_reads_the_manifest_key_and_refuses_a_bad_value() {
+        let m = installed("[claude]\nentry = \"r.tsx\"\nmanifest = \"plugin.json\"\n").unwrap();
+        assert_eq!(m.claude_manifest.as_deref(), Some("plugin.json"));
+        assert_eq!(
+            installed("[claude]\nentry = \"r.tsx\"\n").unwrap().claude_manifest,
+            None
+        );
+        assert!(matches!(
+            installed("[claude]\nentry = \"r.tsx\"\nmanifest = \"../x.json\"\n"),
+            Err(ModError::InvalidManifestName { .. })
+        ));
+        assert!(matches!(
+            installed("[opencode]\nentry = \"a.ts\"\nmanifest = \"plugin.json\"\n"),
+            Err(ModError::Toml(_))
+        ));
+    }
+
+    #[test]
+    fn the_sidecar_parser_takes_an_object_and_refuses_the_rest() {
+        let map = parse_claude_manifest(br#"{"userConfig":{"a":1}}"#).unwrap();
+        assert!(map.contains_key("userConfig"));
+        assert!(parse_claude_manifest(b"{").unwrap_err().contains("not valid JSON"));
+        assert!(parse_claude_manifest(b"[]").unwrap_err().contains("one JSON object"));
+        assert!(parse_claude_manifest(br#"{"hooks":{}}"#).unwrap_err().contains("hooks"));
     }
 
     // Install mode.

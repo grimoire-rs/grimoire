@@ -63,6 +63,8 @@ def _without_manifest() -> list[tuple[str, bytes | tuple[str, str]]]:
     return _base()[1:]
 
 
+MANIFEST_KEY = b'manifest = "plugin.json"\n'
+
 # class -> (tar entries, clients annotation, the rule the validator names)
 HOSTILE: dict[str, tuple[list, str, str]] = {
     "entry-type": (
@@ -91,6 +93,29 @@ HOSTILE: dict[str, tuple[list, str, str]] = {
     "two-roots": (_base() + [("other/x.js", b"1\n")], "claude", "layout"),
     "clients-mismatch": (_base(), "claude,opencode", "clients"),
     "entry-missing": (_base("gone.js"), "claude", "entry"),
+    "manifest-missing": (
+        [
+            (
+                "hostile/mod.toml",
+                MANIFEST.format(entry="index.js").encode() + MANIFEST_KEY,
+            ),
+            ("hostile/claude/index.js", b"export default {};\n"),
+        ],
+        "claude",
+        "manifest",
+    ),
+    "manifest-hooks": (
+        [
+            (
+                "hostile/mod.toml",
+                MANIFEST.format(entry="index.js").encode() + MANIFEST_KEY,
+            ),
+            ("hostile/claude/index.js", b"export default {};\n"),
+            ("hostile/claude/plugin.json", b'{"hooks": {}}\n'),
+        ],
+        "claude",
+        "manifest",
+    ),
 }
 
 
@@ -396,6 +421,56 @@ def _golden_mod(repo: str):
     )
 
 
+SIDECAR = {
+    "name": "author-name",
+    "types": "./elsewhere.d.ts",
+    "description": "Warns on long sessions",
+    "userConfig": {
+        "warn_tokens": {"type": "number", "title": "Warn threshold", "default": 120000}
+    },
+}
+SIDECAR_TOML = GOLDEN_TOML.replace(
+    '[claude]\nentry = "register.tsx"\n',
+    '[claude]\nentry = "register.tsx"\nmanifest = "plugin.json"\n',
+)
+
+
+def _sidecar_mod(repo: str):
+    """The golden mod plus a type file and a sidecar, the inputs of ``plugin_manifest.json``."""
+    return make_mod(
+        f"{repo}/status-band",
+        "1",
+        {
+            "claude/register.tsx": ENTRY_SRC,
+            "opencode/status-band.ts": ENTRY_SRC,
+            "claude/types/index.d.ts": "export {};\n",
+            "claude/plugin.json": json.dumps(SIDECAR),
+        },
+        mod_toml=SIDECAR_TOML,
+        clients="claude,opencode",
+    )
+
+
+def test_install_with_a_sidecar_matches_the_golden(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
+    mod = _sidecar_mod(unique_repo)
+    runner = _project(project_dir, tmp_path, unique_repo, {"status-band": mod}, grim_at)
+
+    runner.run("install", "--trust-workspace")
+
+    plugin = project_dir / ".claude" / "mods" / "status-band"
+    assert (plugin / ".claude-plugin" / "plugin.json").read_bytes() == (
+        GOLDENS / "plugin_manifest.json"
+    ).read_bytes()
+    assert (plugin / "src" / "register.tsx").is_file(), (
+        "positive control: src is written"
+    )
+    assert not list((plugin / "src").rglob("plugin.json")), (
+        "the sidecar is consumed, not copied into src"
+    )
+
+
 def _project_both(project_dir, tmp_path, repo, mods, grim_at):
     return _project(project_dir, tmp_path, repo, mods, grim_at, vendors=OPENCODE_V2)
 
@@ -656,7 +731,12 @@ def test_opencode_with_plugin_api_v1_declines_with_one_warning(
 ) -> None:
     mod = _golden_mod(unique_repo)
     runner = _project(
-        project_dir, tmp_path, unique_repo, {"status-band": mod}, grim_at, vendors=OPENCODE_V1
+        project_dir,
+        tmp_path,
+        unique_repo,
+        {"status-band": mod},
+        grim_at,
+        vendors=OPENCODE_V1,
     )
 
     result = runner.run("install", "--trust-workspace", *BOTH)
@@ -1109,17 +1189,23 @@ def test_plugin_api_is_read_from_the_scope_being_installed(
     global_oc = roots["opencode"] / "plugins" / "status-band" / "index.ts"
     declines = {
         "project": [
-            l for l in in_project.stderr.splitlines() if "not installed for opencode" in l
+            l
+            for l in in_project.stderr.splitlines()
+            if "not installed for opencode" in l
         ],
         "global": [
-            l for l in in_global.stderr.splitlines() if "not installed for opencode" in l
+            l
+            for l in in_global.stderr.splitlines()
+            if "not installed for opencode" in l
         ],
     }
     hosted, declined = ("project", "global") if project_api else ("global", "project")
     assert {"project": project_oc, "global": global_oc}[hosted].is_file()
     assert not {"project": project_oc, "global": global_oc}[declined].exists()
     assert declines[hosted] == [], declines
-    assert len(declines[declined]) == 1 and "plugin_api" in declines[declined][0], declines
+    assert len(declines[declined]) == 1 and "plugin_api" in declines[declined][0], (
+        declines
+    )
     assert (project_dir / ".claude" / "mods" / "status-band" / "src").is_dir()
     assert (roots["claude"] / "mods" / "status-band" / "src").is_dir()
 

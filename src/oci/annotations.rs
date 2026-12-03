@@ -991,6 +991,9 @@ pub fn annotations_for_mod(
     if let Some(keywords) = &manifest.keywords {
         a.insert(KEYWORDS_ANNOTATION.to_string(), keywords.clone());
     }
+    if manifest.claude.as_ref().is_some_and(|c| c.manifest.is_some()) {
+        crate::oci::features::add_feature(&mut a, crate::oci::features::MOD_CLAUDE_MANIFEST_FEATURE);
+    }
     a
 }
 
@@ -1090,6 +1093,32 @@ mod tests {
         let without = annotate("");
         assert!(!without.contains_key(SUMMARY_ANNOTATION));
         assert!(!without.contains_key(KEYWORDS_ANNOTATION));
+    }
+
+    #[test]
+    fn mod_annotations_stamp_the_manifest_token_only_with_the_key() {
+        let annotate = |extra: &str| {
+            let manifest = crate::oci::mod_manifest::ModManifest::from_build_toml(
+                &format!("schema = 1\nname = \"band\"\ndescription = \"d\"\n{extra}"),
+                "band",
+            )
+            .unwrap();
+            annotations_for_mod(
+                &manifest,
+                &["claude".to_string()],
+                "1.0.0",
+                None,
+                None,
+                &MetadataDefaults::default(),
+            )
+        };
+        let key = crate::oci::features::REQUIRES_FEATURES_ANNOTATION;
+        assert_eq!(
+            annotate("[claude]\nmanifest = \"plugin.json\"\n")[key],
+            "mod-claude-manifest"
+        );
+        assert!(!annotate("[claude]\nentry = \"band.ts\"\n").contains_key(key));
+        assert!(!annotate("").contains_key(key));
     }
 
     #[test]
