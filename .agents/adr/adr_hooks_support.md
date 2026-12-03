@@ -1127,6 +1127,15 @@ rather than executable.
   never writes into a consent mechanism it does not own. The same rule covers
   Gemini's `trustedFolders.json`. Grim's own digest-pinned approval is grim's
   gate; the vendor's review is the vendor's, and the user clears it.
+  **D7a note (read-only access, 2026-12-03, #419):** grim **reads** the same
+  `config.toml` record, and only to report it. `grim status` and
+  `grim hook list` compare Codex's `trusted_hash` for each registered handler
+  with the hash grim computes for it, and report `armed` when they match. Grim
+  never writes, repairs or deletes a record, and from `hooks.state` reads only
+  the records for its own registrations (it also reads `features.hooks`). A record in a form grim cannot read keeps
+  `client-trust-pending` and logs one `warn` line per run. Reading the record
+  adds no consent grim could forge, because a match only reports what the
+  user already approved.
 - **Re-prompt habituation** — the canonical TOFU critique is that users trained
   to click through routine "trust changed" prompts have habituated by the time a
   real attack arrives → the dispatcher design collapses vendor-side prompts to
@@ -1820,6 +1829,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#419) | **D7a note: read-only access to Codex's hook trust record.** `grim status` and `grim hook list` read `[hooks.state."<key>"] trusted_hash` from the user `config.toml` and report an approved Codex hook as armed instead of `client-trust-pending`. Grim still never writes the record. Record format source-read at Codex 0.172.0 and 0.173.0 and confirmed against a running 0.172.0 (`research_hook_parity_loop_r419.md`); no live `/hooks` approval was run (an owner step). |
 | 2026-12-03 | Hook parity loop (#420) | **C-004 Codex rows re-verified on Codex 0.173.0.** `PreToolUse`: grim never writes `approve` or a bare nested `allow`; an `allow` with no rewrite writes no verdict (one warning), an `allow` beside `updatedInput` writes nested `allow` only, and `ask` is written as the deny form with its reason. `Stop`: the answer carries no `hookSpecificOutput` (Codex fails the hook on any member of it), so a Codex Stop `context` is dropped with a warning. Live-verified 2026-12-03 (allow ran the command, ask blocked it, Stop with `continue:false` reported `Stop Stopped`; with `hookSpecificOutput` it reported `Stop Failed`). |
 | 2026-12-03 | Hook parity loop (#418) | **C-004 codex · PreToolUse reason paths.** A deny writes the composed reason to the nested `permissionDecisionReason` as well as the top-level `reason`; Codex ran a denied call when only the top-level one was present. A deny with no handler reason writes `denied by grim hook <artifact>/<id>`. Live-verified on Codex 0.173.0 and 0.172.0, 2026-12-03. |
 | 2026-12-01 | Fix for [#409](https://github.com/grimoire-rs/grimoire/issues/409) | **Amendment: the marker is no longer the only identity of a spliced element.** Claude Code drops unknown members inside hook entries whenever it rewrites `settings.json` (2.1.332, 2026-11-30, [anthropics/claude-code#88113](https://github.com/anthropics/claude-code/issues/88113)), so every Claude write left an unmarked copy that grim then added to and uninstall never removed. An element is now grim's when it carries the marker, runs the retired shim, or is exactly the dispatcher call `render` emits (`owned_element`, `hook_command::dispatcher_call`); a converge keeps at most one owned element per event and matcher and re-marks it. The marker stays the primary identity. No decided text is rewritten. |

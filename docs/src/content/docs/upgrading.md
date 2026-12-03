@@ -51,9 +51,21 @@ different answers after upgrading.
 - A `Stop` answer carries no `hookSpecificOutput`, because Codex fails the hook
   on any member of it. A `Stop` `context` for Codex is dropped with a warning.
 
-A gatekeeper that asked on Codex blocks the call after the upgrade. Change it to `deny` or
-`allow` if you meant one of those. A new cause, `client-hooks-disabled`, shows
+A gatekeeper that asked on Codex blocks the call after the upgrade. Change it
+to `deny` or `allow` if you meant one of those. A new cause, `client-hooks-disabled`, shows
 when Codex's `config.toml` sets `[features] hooks = false`.
+
+### An approved Codex hook reads as armed {#hooks-codex-approval-read}
+
+`grim hook list` and `grim status` showed every Codex hook as `untrusted` with
+cause `client-trust-pending`, even after you approved it in `/hooks`. Grim
+reads Codex's approval record in `$CODEX_HOME/config.toml` and shows no cause
+for a hook Codex approved.
+
+A hook you approved before upgrading changes its report on the first command
+after the upgrade. A hook whose command changed since the approval still reads
+`client-trust-pending`. If grim cannot read the record, the cause stays and one
+warning prints per run. Grim never writes the record.
 
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 

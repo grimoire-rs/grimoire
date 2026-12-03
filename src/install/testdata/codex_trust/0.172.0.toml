@@ -1,0 +1,3 @@
+# Source-derived from codex rust-v0.172.0 (hash recomputed from codex-rs source and confirmed via app-server hooks/list); not client-written.
+[hooks.state."/codex-home/hooks.json:pre_tool_use:0:0"]
+trusted_hash = "sha256:5188b542f44315777beed58713280759c1ac861acbc4d4313d0678254f44251c"

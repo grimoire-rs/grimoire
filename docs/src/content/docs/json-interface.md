@@ -822,7 +822,7 @@ after the table says.
 |---------|---------|---------|
 | `gated` | `feature-flag-off` | `[options.experimental] hooks` is not enabled for this scope, or `settings` on a settings row. |
 | `gated` | `client-has-no-hook-surface` | This client has no hook surface at this scope at all — the declined path, not a failure. |
-| `untrusted` | `client-trust-pending` | Armed, but the client has not approved the registration yet. Codex requires an interactive `/hooks` approval and skips an unapproved hook silently. |
+| `untrusted` | `client-trust-pending` | Armed, but the client has not approved the registration yet. Codex requires an interactive `/hooks` approval and skips an unapproved hook silently. Grim reads Codex's own approval record in `$CODEX_HOME/config.toml` (global scope), so a hook Codex has approved reports no cause. An approval record that is absent, stale or unreadable keeps this one. |
 | `gated` | `workspace-not-consented` | This workspace carries no consent record. Cloning a repository never carries one; `grim hook allow` writes it, as does its alias `grim consent allow`. |
 | `gated` | `consent-drifted` | A record exists, but the workspace now declares a hook or settings package it does not cover — a new binding, or one from a new repository. The `message` names the new entry. A version bump of an already-consented artifact is deliberately **not** drift. |
 | `not-armed` | `insecure-transport` | The pinned registry host is not loopback and is reached over plain HTTP, where the first resolution that produces the digest pin is itself attacker-influenceable. Independent of consent, and answerable only by `--trust-workspace` (alias `--trust-hooks`). |

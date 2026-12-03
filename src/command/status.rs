@@ -2166,11 +2166,13 @@ pub fn hook_arming(
                         transient: cause.transient(),
                     });
                 }
-                return requires_client_approval(*client).then(|| HookArming {
-                    client: client.to_string(),
-                    cause,
-                    message: arming_message(cause, inputs, *client),
-                    transient: cause.transient(),
+                return (requires_client_approval(*client) && !inputs.trust_approved.contains(client)).then(|| {
+                    HookArming {
+                        client: client.to_string(),
+                        cause,
+                        message: arming_message(cause, inputs, *client),
+                        transient: cause.transient(),
+                    }
                 });
             }
             let cause = if !inputs.client_has_hook_surface(*client) {
@@ -2205,7 +2207,7 @@ pub fn hook_arming(
                 // Per client and read-only, through the registrar's own probe:
                 // a user's hook file grim will not touch (security review B1).
                 HookArmingCause::SurfaceUserOwned
-            } else if requires_client_approval(*client) {
+            } else if requires_client_approval(*client) && !inputs.trust_approved.contains(client) {
                 HookArmingCause::ClientTrustPending
             } else {
                 // Armed and running: no verdict, so the row keeps its ordinary
@@ -2358,6 +2360,9 @@ pub struct HookArmingInputs {
     unquotable: Vec<ClientTarget>,
     /// The clients whose own config file switches their hook feature off.
     hooks_disabled: Vec<ClientTarget>,
+    /// The clients whose own trust record already approves every handler grim
+    /// registered. Grim reads it and never writes it.
+    trust_approved: Vec<ClientTarget>,
 }
 
 impl HookArmingInputs {
@@ -2426,6 +2431,11 @@ impl HookArmingInputs {
             .copied()
             .filter(|client| client.vendor().hooks_disabled(scope.scope) == Some(true))
             .collect();
+        let trust_approved = clients
+            .iter()
+            .copied()
+            .filter(|client| client_trust_approved(*client, &scope.workspace, scope.scope))
+            .collect();
         Ok(Self {
             grim: scope.invocation.clone(),
             feature_enabled: scope.options.experimental.hooks_enabled(),
@@ -2439,6 +2449,7 @@ impl HookArmingInputs {
             user_owned,
             unquotable,
             hooks_disabled,
+            trust_approved,
         })
     }
 
@@ -2511,7 +2522,7 @@ pub fn promote_present_gate(
             };
             let cause = if inputs.hooks_disabled.contains(&client) {
                 HookArmingCause::ClientHooksDisabled
-            } else if requires_client_approval(client) {
+            } else if requires_client_approval(client) && !inputs.trust_approved.contains(&client) {
                 HookArmingCause::ClientTrustPending
             } else {
                 return v;
@@ -3470,6 +3481,45 @@ fn cause_from_refusal(refusal: ArmRefusal) -> HookArmingCause {
         ArmRefusal::LauncherPathOccupied => HookArmingCause::LauncherPathOccupied,
         ArmRefusal::LauncherPathUnquotable => HookArmingCause::LauncherPathUnquotable,
         ArmRefusal::GrimHomeShared => HookArmingCause::GrimHomeShared,
+    }
+}
+
+/// Whether Codex's own `config.toml` already records approval for every hook
+/// grim registered. One `warn` when the record cannot be read; called once per
+/// run from [`HookArmingInputs::resolve`], so the warning is too.
+fn client_trust_approved(client: ClientTarget, workspace: &std::path::Path, scope: ConfigScope) -> bool {
+    if client != ClientTarget::Codex {
+        return false;
+    }
+    let vendor = client.vendor();
+    let (Some(mut hooks_path), Some(config_path)) = (
+        vendor.hook_config_path(workspace, scope),
+        vendor.settings_config_path(workspace, scope),
+    ) else {
+        return false;
+    };
+    // Codex keys the record on `CODEX_HOME` resolved through symlinks.
+    if std::env::var_os("CODEX_HOME").is_some_and(|v| !v.is_empty())
+        && let Some(dir) = hooks_path.parent().and_then(|d| std::fs::canonicalize(d).ok())
+    {
+        hooks_path = dir.join("hooks.json");
+    }
+    codex_record_approves(&hooks_path, &config_path)
+}
+
+/// The read half of [`client_trust_approved`], with both paths given.
+fn codex_record_approves(hooks_path: &std::path::Path, config_path: &std::path::Path) -> bool {
+    use crate::install::codex_trust::{CodexTrust, KNOWN_CODEX_VERSION, read_client_trust};
+    match read_client_trust(hooks_path, config_path) {
+        CodexTrust::Trusted => true,
+        CodexTrust::UnknownFormat => {
+            tracing::warn!(
+                "cannot read Codex's hook trust record in {}; treating hooks as pending approval (format known for Codex {KNOWN_CODEX_VERSION})",
+                config_path.display()
+            );
+            false
+        }
+        CodexTrust::Absent | CodexTrust::Stale => false,
     }
 }
 
@@ -6856,6 +6906,7 @@ mod tests {
             user_owned: Vec::new(),
             unquotable: Vec::new(),
             hooks_disabled: Vec::new(),
+            trust_approved: Vec::new(),
             grim: crate::config::scope::Invocation::WALKED,
         };
         let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
@@ -6867,6 +6918,63 @@ mod tests {
             [("codex", HookArmingCause::ClientTrustPending)],
             "{verdicts:?}"
         );
+    }
+
+    fn armed_codex_inputs(trust_approved: Vec<ClientTarget>) -> HookArmingInputs {
+        let mut inputs = codex_inputs(Vec::new());
+        inputs.armed = [("codex", "g")]
+            .into_iter()
+            .map(|(c, a)| (c.to_string(), a.to_string(), "guard".to_string()))
+            .collect();
+        inputs.trust_approved = trust_approved;
+        inputs
+    }
+
+    #[test]
+    fn an_approved_codex_record_clears_client_trust_pending() {
+        let inputs = armed_codex_inputs(vec![ClientTarget::Codex]);
+        assert!(hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs)).is_empty());
+        let pending = armed_codex_inputs(Vec::new());
+        assert_eq!(
+            hook_arming(ArtifactKind::Hook, "g", None, Some(&pending))[0].cause,
+            HookArmingCause::ClientTrustPending
+        );
+    }
+
+    fn write_fixture(dir: &std::path::Path, config: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let hooks = dir.join("hooks.json");
+        std::fs::write(
+            &hooks,
+            include_str!("../install/testdata/codex_trust/0.172.0.hooks.json"),
+        )
+        .unwrap();
+        let config_path = dir.join("config.toml");
+        std::fs::write(&config_path, config).unwrap();
+        (hooks, config_path)
+    }
+
+    #[test]
+    fn a_matching_record_approves_and_a_missing_one_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hooks.json");
+        let toml = include_str!("../install/testdata/codex_trust/0.172.0.toml")
+            .replace("/codex-home/hooks.json", &path.display().to_string());
+        let (hooks, config) = write_fixture(dir.path(), &toml);
+        assert!(codex_record_approves(&hooks, &config));
+        std::fs::write(&config, "").unwrap();
+        assert!(!codex_record_approves(&hooks, &config));
+    }
+
+    #[test]
+    fn an_unreadable_record_is_pending_with_one_warning_naming_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (hooks, config) = write_fixture(dir.path(), "[hooks.state\n");
+        let capture = crate::catalog::test_hosts::LogCapture::start();
+        assert!(!codex_record_approves(&hooks, &config));
+        let text = capture.text();
+        assert_eq!(text.matches("WARN").count(), 1, "{text}");
+        assert!(text.contains(&config.display().to_string()), "{text}");
+        assert!(text.contains("0.172.0"), "{text}");
     }
 
     fn codex_inputs(hooks_disabled: Vec<ClientTarget>) -> HookArmingInputs {
@@ -6882,6 +6990,7 @@ mod tests {
             user_owned: Vec::new(),
             unquotable: Vec::new(),
             hooks_disabled,
+            trust_approved: Vec::new(),
             grim: crate::config::scope::Invocation::GLOBAL,
         }
     }
@@ -7015,6 +7124,13 @@ mod tests {
         inputs.feature_enabled = false;
         retain_running(&mut armed, &inputs);
         assert!(clients_of(&armed).is_empty());
+
+        // nothing gates: untouched
+        let mut armed = rows();
+        let mut inputs = with_rows(codex_inputs(Vec::new()));
+        inputs.trust_approved = vec![ClientTarget::Codex];
+        retain_running(&mut armed, &inputs);
+        assert_eq!(clients_of(&armed), ["claude", "codex"]);
     }
 
     #[test]
@@ -7045,6 +7161,7 @@ mod tests {
             user_owned: Vec::new(),
             unquotable: Vec::new(),
             hooks_disabled: Vec::new(),
+            trust_approved: Vec::new(),
             grim: grim.clone(),
         };
 
@@ -7076,6 +7193,7 @@ mod tests {
             user_owned: Vec::new(),
             unquotable: Vec::new(),
             hooks_disabled: Vec::new(),
+            trust_approved: Vec::new(),
             grim: crate::config::scope::Invocation::WALKED,
         };
         let verdicts = hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs));
@@ -7111,6 +7229,7 @@ mod tests {
             user_owned: Vec::new(),
             unquotable: Vec::new(),
             hooks_disabled: Vec::new(),
+            trust_approved: Vec::new(),
         };
         hook_arming(ArtifactKind::Hook, "g", None, Some(&inputs))
             .into_iter()
