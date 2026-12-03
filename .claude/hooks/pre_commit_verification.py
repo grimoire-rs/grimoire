@@ -15,6 +15,7 @@ sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
 
 import re
 import shlex
+import subprocess
 from pathlib import Path
 
 import hook_utils
@@ -221,6 +222,118 @@ def targets_foreign_repository(command: str, project_dir: str) -> bool:
         return False
 
 
+def _commit_args(command: str) -> list[str] | None:
+    """Return the words after `commit` when the command is one plain commit.
+
+    Plain means `[cd <dir> &&]... git [-C <dir>] commit ...` and nothing else:
+    a chained `git add` or `git switch` changes what the commit records, so
+    the index and branch read at hook time would not describe it.
+    """
+    commands = _simple_commands(command)
+    if not commands or any(not argv for _, argv in commands):
+        return None
+    if any(op != "&&" for op, _ in commands[1:]):
+        return None
+    for _, argv in commands[:-1]:
+        if len(argv) != 2 or argv[0] != "cd":
+            return None
+    argv = commands[-1][1]
+    if argv[0] != "git":
+        return None
+    i = 1
+    while i < len(argv) and argv[i] != "commit":
+        if argv[i] != "-C":
+            return None
+        i += 2
+    return argv[i + 1 :] if i < len(argv) else None
+
+
+def _recorded_set_is_the_index(args: list[str]) -> bool:
+    """True when the commit records exactly the index: only flags that add no paths."""
+    value_next = False
+    for arg in args:
+        if value_next:
+            value_next = False
+        elif arg in ("--signoff", "--quiet", "--verbose", "--no-verify"):
+            continue
+        elif arg in ("--message", "--file"):
+            value_next = True
+        elif arg.startswith(("--message=", "--file=")):
+            continue
+        elif re.fullmatch(r"-[sqvn]*m?", arg) and arg != "-":
+            value_next = arg.endswith("m")
+        else:
+            return False
+    return not value_next
+
+
+def _has_no_verify(args: list[str]) -> bool:
+    value_flags = set("mFCct")
+    value_next = False
+    for arg in args:
+        if value_next:
+            value_next = False
+        elif arg == "--no-verify":
+            return True
+        elif arg in ("--message", "--file", "--reuse-message", "--reedit-message"):
+            value_next = True
+        elif re.fullmatch(r"-[A-Za-z]+", arg):
+            for pos, ch in enumerate(arg[1:], start=1):
+                if ch == "n":
+                    return True
+                if ch in value_flags:
+                    value_next = pos == len(arg) - 1
+                    break
+    return False
+
+
+def _git_output(project_dir: str, *args: str) -> str | None:
+    try:
+        done = subprocess.run(
+            ["git", "-C", project_dir, *args],
+            capture_output=True,
+            encoding="utf-8",
+            timeout=10,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout
+
+
+def staged_paths_are_agents_only(args: list[str], project_dir: str) -> bool:
+    """Exemption A: every path the commit records is under `.agents/`.
+
+    Renames are split (`--no-renames`) so both sides are checked. Empty set,
+    git error and any flag beyond the index-only ones return False.
+    """
+    if not _recorded_set_is_the_index(args):
+        return False
+    out = _git_output(
+        project_dir, "diff", "--cached", "--name-only", "-z", "--no-renames", "--no-ext-diff"
+    )
+    paths = [p for p in (out or "").split("\0") if p]
+    return bool(paths) and all(p.startswith(".agents/") for p in paths)
+
+
+def on_hex_branch(project_dir: str) -> bool:
+    """Exemption B helper: HEAD is a branch whose name starts with `hex/`."""
+    out = _git_output(project_dir, "symbolic-ref", "--short", "-q", "HEAD")
+    return bool(out) and out.strip().startswith("hex/")
+
+
+def commit_exemption(command: str, project_dir: str) -> str | None:
+    """Name the exemption from the verify stamp that applies, else None."""
+    args = _commit_args(command)
+    if args is None:
+        return None
+    if staged_paths_are_agents_only(args, project_dir):
+        return "commit touches only .agents/"
+    if _has_no_verify(args) and on_hex_branch(project_dir):
+        return "--no-verify on a hex/ branch"
+    return None
+
+
 def detect_project_tools(project_dir: str) -> list[str]:
     """Detect available project tools by inspecting well-known files.
 
@@ -327,6 +440,11 @@ def main() -> None:
     state = hook_utils.StateManager(project_dir)
 
     if state.is_recently_verified():
+        sys.exit(0)
+
+    exemption = commit_exemption(command, project_dir)
+    if exemption:
+        print(f"commit-verification skipped: {exemption}", file=sys.stderr)
         sys.exit(0)
 
     tools = detect_project_tools(project_dir)

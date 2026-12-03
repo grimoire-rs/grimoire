@@ -72,7 +72,7 @@ Branch ready to fast-forward onto `main` when **all** hold:
 
 Every commit on branch must pass `task verify` before landing on `main`. `pre_commit_verification.py` hook enforces on tip commit. When hook blocks:
 
-1. Run `task verify` (never bypass with `--no-verify`).
+1. Run `task verify` (never bypass with `--no-verify`). The hook skips the stamp check for a commit whose index holds only `.agents/` paths, and for `--no-verify` on a `hex/` branch.
 2. Mark verification state (separate `Bash` call — combining with commit in one `&&` chain does not satisfy hook):
    ```sh
    echo $(date +%s) > .claude/hooks/.state/commit-verified
