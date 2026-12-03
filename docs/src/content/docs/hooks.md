@@ -1026,6 +1026,12 @@ delete one. Grim writes the object as given and does not compose it with the
 rewrite of any other hook. Gemini documents this field, and no live run has
 verified it.
 
+The `vendor` object is also the way to ask Gemini CLI for a follow-up tool call
+after a tool ran. Write the request at `hookSpecificOutput.tailToolCallRequest`
+in the `gemini` object. No other client has an equivalent, so grim has no
+common member for it. Gemini documents this field, and no live run has
+verified it.
+
 Only Claude Code and Codex were run on 2026-12-03. Qoder 1.1.102 was not
 logged in, and the other six clients were not installed on the test host.
 Their rows are documented, not verified. The full per-row record lives in the
