@@ -221,13 +221,17 @@ registered for <hook>`. `grim hook list` shows the Codex row as `untrusted`
 with cause `client-trust-pending`.
 
 This issue occurs when grim rewrites the command it registered for a gatekeeper
-hook in Codex's `hooks.json`. Codex keys its stored approval on the exact
-command text, so a changed command is a new, unapproved hook. Codex skips it
+hook in Codex's `hooks.json`. Codex keys its stored approval on a hash of the
+handler, so a changed command is a new, unapproved hook. Codex skips it
 silently until you approve it. This happens once after upgrading to the native
 launcher, and again only if the command changes, for example when you move
 `GRIM_HOME`.
 
-To fix it, open Codex's `/hooks` screen and approve the hook again.
+To fix it, open Codex's `/hooks` screen and approve the hook again. Grim reads
+Codex's own approval record in `$CODEX_HOME/config.toml`, so once every hook
+grim registered is approved there, `grim hook list` stops showing the cause. A
+record grim cannot read keeps the cause and prints one warning per run. Grim
+never writes that record.
 
 ## Warning: hooks stop firing or error after upgrading grim {#after-upgrade}
 
