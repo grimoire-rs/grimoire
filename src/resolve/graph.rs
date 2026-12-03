@@ -1251,6 +1251,28 @@ struct Attestation {
     missed_offline: BTreeSet<NodeKey>,
 }
 
+/// The release `grim lock` takes for a lone range claim on `repo` that no pin holds:
+/// the same cascade-tag-then-listing selection, so `grim release --pin` freezes it.
+///
+/// # Errors
+///
+/// `NoMatchingVersion` (79) when no release fits `req`; an offline miss (69) and any
+/// other failed read, as the read gave it.
+pub(crate) async fn release_for_claim(
+    key: &NodeKey,
+    repo: &Identifier,
+    req: &VersionReq,
+    access: &Arc<dyn OciAccess>,
+    options: &ResolveOptions,
+) -> Result<PinnedIdentifier, ResolveError> {
+    let line = Line::of([req.clone()]);
+    let mut memo = RegistryMemo::default();
+    match memo.release_in_line(key, repo, &line, access, options).await? {
+        Some(pin) => Ok(pin),
+        None => Err(memo.no_matching_version(key, repo, &line)),
+    }
+}
+
 /// The registry reads this run memoizes across passes: tag resolves and misses,
 /// manifest annotations and tag listings, with the listing bytes they charged.
 #[derive(Default)]
@@ -1316,6 +1338,34 @@ impl RegistryMemo {
             Err(err) => return Err(err),
         };
         Ok(shown.is_some_and(|shown| satisfies(&shown, line)).then_some(pin))
+    }
+
+    /// The release of `repo` that `line` selects with no held pin: its cascade tag
+    /// while the tag's evidence fits, else the highest listed tag whose own evidence
+    /// fits. `None` when nothing fits.
+    async fn release_in_line(
+        &mut self,
+        key: &NodeKey,
+        repo: &Identifier,
+        line: &Line,
+        access: &Arc<dyn OciAccess>,
+        options: &ResolveOptions,
+    ) -> Result<Option<PinnedIdentifier>, ResolveError> {
+        if let Some(target) = line.target_tag()
+            && let Some(pin) = self
+                .tag_in_line(key, &repo.clone_with_tag(target), line, access, options)
+                .await?
+        {
+            return Ok(Some(pin));
+        }
+        let listed = self.listed_tags(key, repo, access, options).await?;
+        for tag in highest_in_line(&listed, line) {
+            let id = repo.clone_with_tag(tag);
+            if let Some(pin) = self.tag_in_line(key, &id, line, access, options).await? {
+                return Ok(Some(pin));
+            }
+        }
+        Ok(None)
     }
 
     /// The evidence for `pin`, its annotation read once per digest; `None` when
@@ -1984,20 +2034,8 @@ impl Graph<'_> {
         if let Some(pin) = self.held_in_line(key, repo, line, access, options).await? {
             return Ok(pin);
         }
-        if let Some(target) = line.target_tag()
-            && let Some(pin) = self
-                .memo
-                .tag_in_line(key, &repo.clone_with_tag(target), line, access, options)
-                .await?
-        {
+        if let Some(pin) = self.memo.release_in_line(key, repo, line, access, options).await? {
             return Ok(pin);
-        }
-        let listed = self.memo.listed_tags(key, repo, access, options).await?;
-        for tag in highest_in_line(&listed, line) {
-            let id = repo.clone_with_tag(tag);
-            if let Some(pin) = self.memo.tag_in_line(key, &id, line, access, options).await? {
-                return Ok(pin);
-            }
         }
         Err(self.no_release(key, repo, line))
     }
