@@ -2232,27 +2232,15 @@ pub fn hook_arming(
         .collect()
 }
 
-/// The per-verdict message, with the drifted entries appended when there are
-/// any, and a `--global` remedy appended for a hook-capable global-only
-/// client that has no surface at **project** scope.
+/// The per-verdict message, with the drifted entries appended on drift and a
+/// `--global` remedy appended for a hook-capable client with no **project** hook
+/// surface.
 ///
-/// Only drift names anything among the whole-scope causes: every other cause
-/// describes a whole-scope condition with nothing to enumerate, while drift's
-/// remedy (`grim hook allow`) is unhelpful without knowing *what* moved — a
-/// user who already consented is otherwise told to consent again with no hint
-/// why. The names come from [`Consent::Drifted`]'s own set rather than from a
-/// second difference computed here, so the message can never disagree with
-/// the predicate that produced the cause.
-///
-/// [`HookArmingCause::ClientHasNoHookSurface`] gets its own second case: a
-/// client with no project hook surface that still hosts hooks at global scope
-/// (Qoder today; [`crate::install::vendor::Vendor::declines_hooks_everywhere`]
-/// returns `false`) reports this cause at project scope for the ordinary
-/// scope-gap reason, and the generic "nothing to arm" message would leave the
-/// user unaware that `--global` is the fix, unlike installer.rs's own
-/// tracing::warn! for the same gap (commit da0039c4). A client that declines
-/// hooks everywhere gets the generic message: telling it to retry `--global`
-/// would point at a knob that changes nothing for it.
+/// Drift names its entries from [`Consent::Drifted`]'s own set, so the message
+/// cannot disagree with the predicate that produced the cause. At project scope
+/// [`HookArmingCause::ClientHasNoHookSurface`] gives Codex and Copilot their
+/// tracked-file reason. A client that declines hooks everywhere gets the generic
+/// message, because `--global` changes nothing for it.
 fn arming_message(cause: HookArmingCause, inputs: &HookArmingInputs, client: ClientTarget) -> String {
     let message = cause.message(&inputs.grim);
     match (cause, &inputs.consent) {
@@ -2265,7 +2253,17 @@ fn arming_message(cause: HookArmingCause, inputs: &HookArmingInputs, client: Cli
         (HookArmingCause::ClientHasNoHookSurface, _)
             if inputs.scope == ConfigScope::Project && !client.vendor().declines_hooks_everywhere() =>
         {
-            format!("{message} {client} hosts hooks at global scope only; install with --global")
+            let reason = match client {
+                ClientTarget::Codex => {
+                    "Codex loads hook files only from tracked layers (.codex/hooks.json) and grim never writes a machine path into a tracked file"
+                }
+                ClientTarget::Copilot => {
+                    "Copilot loads hooks only from tracked .github/hooks/*.json and .github/copilot/settings.json, \
+                     and its settings.local.json is a Copilot settings file grim does not own for hooks and did not probe"
+                }
+                _ => return format!("{message} {client} hosts hooks at global scope only; install with --global"),
+            };
+            format!("{message} {reason}; install with --global")
         }
         _ => message,
     }
@@ -7446,6 +7444,37 @@ mod tests {
         assert!(
             unregistered[0].message.contains(&format!("{grim} install")),
             "{unregistered:?}"
+        );
+    }
+
+    fn project_arming_message(client: ClientTarget) -> String {
+        let mut inputs = codex_inputs(Vec::new());
+        inputs.scope = ConfigScope::Project;
+        arming_message(HookArmingCause::ClientHasNoHookSurface, &inputs, client)
+    }
+
+    #[test]
+    fn codex_project_message_names_the_tracked_file_reason() {
+        let message = project_arming_message(ClientTarget::Codex);
+        assert!(message.contains(".codex/hooks.json"), "{message}");
+        assert!(message.contains("machine path"), "{message}");
+        assert!(message.ends_with("install with --global"), "{message}");
+    }
+
+    #[test]
+    fn copilot_project_message_names_the_tracked_file_reason() {
+        let message = project_arming_message(ClientTarget::Copilot);
+        assert!(message.contains(".github/hooks/*.json"), "{message}");
+        assert!(message.contains("settings.local.json"), "{message}");
+        assert!(message.ends_with("install with --global"), "{message}");
+    }
+
+    #[test]
+    fn a_client_without_hooks_keeps_the_generic_project_message() {
+        let message = project_arming_message(ClientTarget::Warp);
+        assert_eq!(
+            message,
+            HookArmingCause::ClientHasNoHookSurface.message(&Invocation::GLOBAL)
         );
     }
 

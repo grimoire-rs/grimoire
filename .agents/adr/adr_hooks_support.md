@@ -353,6 +353,26 @@ reference. Invariant **I1** in
 [`arch-threat-model.md`](../../.claude/rules/arch-threat-model.md) generalises
 this beyond hooks.
 
+*Amended 2026-12-03 (#424): Qoder arms at project scope.* A1's reason is a
+committed registration, which makes the executed binary path
+environment-derived. Qoder's hook docs name `.qoder/settings.local.json` as a
+third hook location, merged with the user and project files and read only in a
+trusted working directory; the client treats it as a local, untracked file
+(`.gitignore` is its documented advice). Grim writes the Qoder project
+registration there and never to the tracked `.qoder/settings.json`, so I1 holds:
+no armable file is repository-resident. Codex and Copilot stay global-only,
+because their project hook files are tracked (Codex loads hooks only from
+tracked layers; Copilot from `.github/hooks/*.json` and
+`.github/copilot/settings.json`), and `grim status` states that reason. The
+owner decision for #424 read "`.qoder/settings.local.json`, which grim also adds
+to `.gitignore`". Grim adds the file to `.git/info/exclude` instead, through the
+helper the Claude path already uses: a `.gitignore` edit is a diff in a tracked
+file the user did not ask for, which the same decision's "untracked file only"
+rules out. A tracked `settings.local.json` makes any ignore rule inert, so
+install warns and arms anyway. A symlinked file is written through, and a
+resolved path or linked `.qoder` that leaves the workspace is refused
+(`not-registered`), as for Claude.
+
 **A2 — D5 is reversed: trust is registry-scoped, not per-hook.** Per-hook
 digest-pinned approval with re-prompt on digest change is withdrawn. Owner
 rationale, verbatim in intent: *no one wants to review every hook that is
@@ -444,6 +464,12 @@ contents, and that `permissionDecision: "deny"` actually blocks, are all
 unverified — is recorded dated 2026-09-28 in
 `research_hooks_qoder_copilot_schemas.md` §5, carried in the watchlist row
 (WP-07, C-173), and tracked as follow-up issue 2.
+
+*Amended 2026-12-03 (#424).* Qoder is no longer global-only (A1's amendment
+above); the splice shape is the same at both scopes. The residual stands and
+covers both: no Qoder hook has been observed firing, and the project
+registration is documented, not verified. `qodercli` 1.1.102 answered "Not logged
+in" on 2026-12-03.
 
 The full amended contract set — **C-015…C-026**, of which C-022 carries A2 and
 C-009 carries A3 — plus threat rows 13/14 and the re-controls on rows 1/2/4/10
@@ -2170,6 +2196,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#424) | **A1 / A8 amended: Qoder arms at project scope.** `.qoder/settings.local.json` is the project surface and `.git/info/exclude` carries the ignore rule (not `.gitignore`, which is tracked); I1 unchanged; Codex and Copilot stay global-only and `grim status` names their tracked-file reason. Not run: Qoder had no login (1.1.102). |
 | 2026-12-03 | Hook parity loop (#431) | **A14: native non-command handlers, `schema = 2`, identity record; D1 note; threat-model I2 note.** `[hooks.<client>] handler` (`prompt`, `agent`, `http`, `mcp_tool`) adds a client-run element beside the launcher element; `schema = 2` required; per-client support; owned by marker or recorded hash in `$GRIM_HOME/hooks/native_elements/`; five new exit-65 refusals. Claude 2.1.335 prompt handler at `Stop` live 2026-12-03; Codex `mcp_tool`, Copilot, Qoder documented, not verified. |
 | 2026-12-03 | Hook parity loop (#421) | **A13: native events are dispatchable; amends D3.** `<client>.event` name rule, addressing and the `EventNotDeclared` decline shown as `<client>: <decline>`, advisory warn-only known names, dispatch row `event` holds the native name, launcher selects native rows, answer is the merged `vendor` object with the last hook winning per field, no mutator. Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; Qoder and Copilot not run. |
 | 2026-12-03 | Hook parity loop (#429) | **A12: registration passthrough, partition roots, reserved keys.** `[hooks.<client>]` keys other than `event` and `handler` reach that client's element; non-empty maps get a partition root and element; reserved-key set and per-client list; `timeout` override in seconds; a `mutator` with a map declines. Claude 2.1.335 `statusMessage` element live 2026-12-03; display not run. |

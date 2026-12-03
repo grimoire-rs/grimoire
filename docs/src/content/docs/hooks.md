@@ -846,31 +846,45 @@ member. Grim writes none there and drops the `context` with a warning. A
 
 ## Global-only clients {#global-only}
 
-[Codex][codex], [Copilot][copilot] and [Qoder][qoder] arm hooks at global scope
-only. Each one's project-scope hook file is tracked in the repository:
+[Codex][codex] and [Copilot][copilot] arm hooks at global scope only. Each one
+loads project-scope hooks from files tracked in the repository:
 
-| Client | Project-scope hook file |
+| Client | Project-scope hook files |
 |---|---|
 | [Codex][codex] | `.codex/hooks.json` |
-| [Copilot][copilot] | `.github/hooks/*.json` |
-| [Qoder][qoder] | `.qoder/settings.json` |
+| [Copilot][copilot] | `.github/hooks/*.json` and `.github/copilot/settings.json` |
 
 A registration written there travels with every clone, and grim never writes an
 armable file into a repository. A project declaration therefore skips those
-clients, with a warning pointing at `--global`.
+clients. `grim status` and `grim install` name the tracked-file reason and point
+at `--global`. Codex loads hook files only from tracked layers. Copilot has a
+`settings.local.json` too. It is a settings file grim does not own for hooks, and
+grim did not probe it.
+
+[Claude Code][claude] and [Qoder][qoder] arm at both scopes. Each has a local
+settings file at project scope that git ignores by convention:
+
+| Client | Project-scope hook file |
+|---|---|
+| [Claude Code][claude] | `.claude/settings.local.json` |
+| [Qoder][qoder] | `.qoder/settings.local.json` |
+
+Grim adds each file it writes to `.git/info/exclude`, so the registration stays
+out of `git status`. It does not edit `.gitignore`. That file is tracked, and a
+change to it would be a diff in your repository that you did not ask for.
+`.git/info/exclude` is local to the clone. `grim install` warns when the file is
+already tracked, because an ignore rule cannot hide a tracked file. It still
+arms. Uninstalling the last hook removes the rule.
 
 Qoder is unverified: no Qoder hook has been seen firing from a grim
-registration yet. See [Qoder: hooks unverified by a live run][clients-qoder].
-
-[Claude Code][claude] arms at both scopes. Its project-scope surface,
-`.claude/settings.local.json`, is a local override file that git ignores by
-convention.
+registration yet, at either scope. See [Qoder: hooks unverified by a live
+run][clients-qoder].
 
 Grim writes a settings file that is a symlink, such as a dotfiles checkout,
 through the link, and the link stays. At project scope it refuses a settings
-file that resolves outside the workspace, whether the file or its `.claude`
-directory is the link. A cloned repository could otherwise aim the write at
-another project's settings. That hook reports `not-armed` with cause
+file that resolves outside the workspace, whether the file or its `.claude` or
+`.qoder` directory is the link. A cloned repository could otherwise aim the
+write at another project's settings. That hook reports `not-armed` with cause
 `not-registered`.
 
 Each client's event set, and how far each was verified, is in the [client

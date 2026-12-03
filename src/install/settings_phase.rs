@@ -1838,9 +1838,9 @@ impl Phase {
         }
         let workspace = self.target.workspace();
         let outcome = if settings_use_local_file(&self.state) {
-            ensure_settings_local_excluded(workspace)
+            ensure_settings_local_excluded(workspace, CLAUDE_LOCAL_SETTINGS)
         } else if held_local && !hooks_use_local_file(workspace, &self.roots.grim_home) {
-            drop_settings_local_exclude(workspace)
+            drop_settings_local_exclude(workspace, CLAUDE_LOCAL_SETTINGS)
         } else {
             return;
         };
@@ -5885,7 +5885,10 @@ mod tests {
         let workspace = pass.dir.path();
         std::fs::create_dir_all(workspace.join(".git/info")).unwrap();
         std::fs::create_dir_all(workspace.join(".claude")).unwrap();
-        assert_eq!(ensure_settings_local_excluded(workspace), ExcludeOutcome::Added);
+        assert_eq!(
+            ensure_settings_local_excluded(workspace, CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::Added
+        );
         let ruled = || {
             let rules = std::fs::read_to_string(workspace.join(GIT_EXCLUDE_RELATIVE)).unwrap();
             rules.lines().any(|line| line == CLAUDE_LOCAL_SETTINGS)

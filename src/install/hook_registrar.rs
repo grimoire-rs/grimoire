@@ -108,6 +108,9 @@ use super::vendor::{HOOK_MARKER_KEY, HOOK_MARKER_VALUE, SplicedHandler, Vendor};
 /// invariant I1 tolerates it (the client treats it as per-developer local).
 pub const CLAUDE_LOCAL_SETTINGS: &str = ".claude/settings.local.json";
 
+/// Qoder's per-clone project file, the one its hook registration lives in.
+pub const QODER_LOCAL_SETTINGS: &str = ".qoder/settings.local.json";
+
 /// The per-clone, never-committed ignore file grim appends to.
 ///
 /// Not the repo's `.gitignore`: that is a tracked file, so editing it would put
@@ -1406,14 +1409,23 @@ fn sync_for_state(
     // the *user* publishing their own arming; T3 is held by the absolute
     // launcher path, the ownership marker and digest-pinned approval.
     let project_splice = scope == ConfigScope::Project && vendor.hook_surface() == Some(HookSurface::SpliceConfig);
-    // Settings share this file and its rule, so losing the last hook drops the
-    // rule only when no settings piece is left in the file either.
+    // The rule names the file as git sees it: the surface relative to the workspace.
+    let local_file = surface
+        .strip_prefix(workspace)
+        .ok()
+        .and_then(Path::to_str)
+        .map(|p| p.replace('\\', "/"));
+    // Settings share Claude's file and its rule, so losing the last hook drops
+    // the rule only when no settings piece is left in the file either.
+    let settings_hold_rule = settings_use_file && local_file.as_deref() == Some(CLAUDE_LOCAL_SETTINGS);
     let nothing_wanted = every.is_empty() && natives.is_empty();
-    if project_splice && (!nothing_wanted || !settings_use_file) {
+    if let Some(local_file) = local_file.as_deref().filter(|_| project_splice)
+        && (!nothing_wanted || !settings_hold_rule)
+    {
         let outcome = if nothing_wanted {
-            drop_settings_local_exclude(workspace)
+            drop_settings_local_exclude(workspace, local_file)
         } else {
-            ensure_settings_local_excluded(workspace)
+            ensure_settings_local_excluded(workspace, local_file)
         };
         match outcome {
             ExcludeOutcome::Added
@@ -1427,7 +1439,7 @@ fn sync_for_state(
             // tracked file, so the user's own arming *will* show up in
             // `git status`. Arms anyway.
             ExcludeOutcome::AlreadyTracked => tracing::warn!(
-                "{CLAUDE_LOCAL_SETTINGS} is tracked in this repository, so no {GIT_EXCLUDE_RELATIVE} rule can hide \
+                "{local_file} is tracked in this repository, so no {GIT_EXCLUDE_RELATIVE} rule can hide \
                  grim's hook registration from `git status`"
             ),
             ExcludeOutcome::NotAGitWorktree | ExcludeOutcome::Unwritable => {
@@ -2875,8 +2887,9 @@ pub enum ExcludeOutcome {
     AlreadyTracked,
 }
 
-/// Append `.claude/settings.local.json` to `.git/info/exclude` — per-clone,
-/// never committed, no diff for anyone to review.
+/// Append `relative` (a client's local settings file, such as
+/// [`CLAUDE_LOCAL_SETTINGS`]) to `.git/info/exclude` — per-clone, never
+/// committed, no diff for anyone to review.
 ///
 /// grim does this itself because it may register *before* the client ever
 /// creates that file, and because Claude Code writes its own ignore rule to the
@@ -2887,11 +2900,11 @@ pub enum ExcludeOutcome {
 /// adds one.
 ///
 /// Idempotent, and it never rewrites an existing line.
-pub fn ensure_settings_local_excluded(workspace: &Path) -> ExcludeOutcome {
+pub fn ensure_settings_local_excluded(workspace: &Path, relative: &str) -> ExcludeOutcome {
     let Some(info_dir) = git_info_dir(workspace) else {
         return ExcludeOutcome::NotAGitWorktree;
     };
-    if is_tracked(workspace, CLAUDE_LOCAL_SETTINGS) {
+    if is_tracked(workspace, relative) {
         return ExcludeOutcome::AlreadyTracked;
     }
 
@@ -2903,7 +2916,7 @@ pub fn ensure_settings_local_excluded(workspace: &Path) -> ExcludeOutcome {
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(_) => return ExcludeOutcome::Unwritable,
     };
-    if exclude_lines(&existing).any(|line| line == CLAUDE_LOCAL_SETTINGS) {
+    if exclude_lines(&existing).any(|line| line == relative) {
         return ExcludeOutcome::AlreadyPresent;
     }
 
@@ -2913,7 +2926,7 @@ pub fn ensure_settings_local_excluded(workspace: &Path) -> ExcludeOutcome {
     if !next.is_empty() && !next.ends_with('\n') {
         next.push('\n');
     }
-    next.push_str(CLAUDE_LOCAL_SETTINGS);
+    next.push_str(relative);
     next.push('\n');
     if std::fs::create_dir_all(&info_dir).is_err() || std::fs::write(&exclude, next).is_err() {
         return ExcludeOutcome::Unwritable;
@@ -3030,7 +3043,7 @@ fn tracked_probe(workspace: &Path, relative: &str) -> std::process::Command {
 /// The inverse of [`ensure_settings_local_excluded`], and tolerant in the same
 /// direction: an absent file, an absent line, or an unwritable file all converge
 /// without failing the uninstall that triggered them.
-pub fn drop_settings_local_exclude(workspace: &Path) -> ExcludeOutcome {
+pub fn drop_settings_local_exclude(workspace: &Path, relative: &str) -> ExcludeOutcome {
     let Some(info_dir) = git_info_dir(workspace) else {
         return ExcludeOutcome::NotAGitWorktree;
     };
@@ -3043,7 +3056,7 @@ pub fn drop_settings_local_exclude(workspace: &Path) -> ExcludeOutcome {
     let Ok(existing) = crate::store::read_regular_to_string(&exclude) else {
         return ExcludeOutcome::Absent;
     };
-    if !exclude_lines(&existing).any(|line| line == CLAUDE_LOCAL_SETTINGS) {
+    if !exclude_lines(&existing).any(|line| line == relative) {
         return ExcludeOutcome::Absent;
     }
 
@@ -3051,7 +3064,7 @@ pub fn drop_settings_local_exclude(workspace: &Path) -> ExcludeOutcome {
     // rules, their order — survives verbatim.
     let mut next = String::with_capacity(existing.len());
     for line in existing.lines() {
-        if line.trim() == CLAUDE_LOCAL_SETTINGS {
+        if line.trim() == relative {
             continue;
         }
         next.push_str(line);
@@ -3190,6 +3203,21 @@ mod tests {
     use super::*;
     use crate::install::vendor_claude::ClaudeVendor;
     use crate::install::vendor_codex::CodexVendor;
+
+    /// [`super::converge_clients`] without Qoder's project-scope outcome, so the
+    /// Claude-centred tests below keep asserting Claude alone; the Qoder tests
+    /// call the real one.
+    fn converge_clients(
+        state: &InstallState,
+        workspace: &Path,
+        scope: ConfigScope,
+        roots: &AnchorRoots,
+        policy: &HookPolicy,
+    ) -> Vec<(ClientTarget, HookSync)> {
+        let mut outcomes = super::converge_clients(state, workspace, scope, roots, policy);
+        outcomes.retain(|(client, _)| !(scope == ConfigScope::Project && *client == ClientTarget::Qoder));
+        outcomes
+    }
 
     fn git_worktree(root: &Path) {
         std::fs::create_dir_all(root.join(".git/info")).unwrap();
@@ -4385,6 +4413,135 @@ mod tests {
         assert!(std::fs::symlink_metadata(&surface).unwrap().file_type().is_symlink());
     }
 
+    /// Qoder arms at project scope in its own local file, and that file is
+    /// listed in `.git/info/exclude` so it is never published by accident.
+    #[test]
+    fn qoder_arms_in_its_local_project_file_and_excludes_it() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        git_worktree(ws.path());
+        let mut state = InstallState::empty(&ws.path().join("state.json"));
+        state.record(hook_record(home.path(), RootScope::Workspace(ws.path()), &["qoder"]));
+
+        assert_eq!(
+            super::converge_clients(
+                &state,
+                ws.path(),
+                ConfigScope::Project,
+                &roots_for(home.path(), ws.path()),
+                &arming_policy()
+            ),
+            vec![
+                (ClientTarget::Claude, HookSync::NoHooks),
+                (ClientTarget::Qoder, HookSync::Armed(1))
+            ]
+        );
+        let file = ws.path().join(QODER_LOCAL_SETTINGS);
+        assert!(std::fs::read_to_string(file).unwrap().contains(HOOK_MARKER_VALUE));
+        let rules = std::fs::read_to_string(ws.path().join(".git/info/exclude")).unwrap();
+        assert!(rules.lines().any(|line| line == QODER_LOCAL_SETTINGS), "{rules}");
+
+        let empty = InstallState::empty(&ws.path().join("state.json"));
+        assert_eq!(
+            super::converge_clients(
+                &empty,
+                ws.path(),
+                ConfigScope::Project,
+                &roots_for(home.path(), ws.path()),
+                &arming_policy()
+            ),
+            vec![
+                (ClientTarget::Claude, HookSync::NoHooks),
+                (ClientTarget::Qoder, HookSync::Disarmed)
+            ]
+        );
+        let rules = std::fs::read_to_string(ws.path().join(".git/info/exclude")).unwrap();
+        assert!(!rules.contains(QODER_LOCAL_SETTINGS), "{rules}");
+    }
+
+    /// A tracked Qoder file makes the rule inert; the outcome is reported and
+    /// arming proceeds, as for Claude's file.
+    #[test]
+    fn a_tracked_qoder_local_file_reports_already_tracked() {
+        let ws = tempfile::tempdir().unwrap();
+        let run = |args: &[&str]| {
+            assert!(
+                std::process::Command::new("git")
+                    .arg("-C")
+                    .arg(ws.path())
+                    .args(args)
+                    .status()
+                    .unwrap()
+                    .success()
+            )
+        };
+        run(&["init", "-q"]);
+        std::fs::create_dir_all(ws.path().join(".qoder")).unwrap();
+        std::fs::write(ws.path().join(QODER_LOCAL_SETTINGS), "{}").unwrap();
+        run(&["add", QODER_LOCAL_SETTINGS]);
+        assert_eq!(
+            ensure_settings_local_excluded(ws.path(), QODER_LOCAL_SETTINGS),
+            ExcludeOutcome::AlreadyTracked
+        );
+    }
+
+    /// T3 for Qoder: a committed `.qoder` link to another directory takes no write.
+    #[cfg(unix)]
+    #[test]
+    fn a_qoder_dir_linked_out_of_the_workspace_is_never_written() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), ws.path().join(".qoder")).unwrap();
+        let mut state = InstallState::empty(&ws.path().join("state.json"));
+        state.record(hook_record(home.path(), RootScope::Workspace(ws.path()), &["qoder"]));
+
+        let outcome = super::converge_clients(
+            &state,
+            ws.path(),
+            ConfigScope::Project,
+            &roots_for(home.path(), ws.path()),
+            &arming_policy(),
+        );
+        assert!(!elsewhere.path().join("settings.local.json").exists(), "{outcome:?}");
+        assert!(
+            matches!(
+                outcome.as_slice(),
+                [
+                    _,
+                    (ClientTarget::Qoder, HookSync::NotArmed(ArmRefusal::SurfaceUnreadable))
+                ]
+            ),
+            "{outcome:?}"
+        );
+    }
+
+    /// A symlinked Qoder file inside the workspace is written through.
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_qoder_file_is_written_through() {
+        let ws = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let real = ws.path().join("dotfiles/q.json");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::write(&real, "{}").unwrap();
+        let surface = ws.path().join(QODER_LOCAL_SETTINGS);
+        std::fs::create_dir_all(surface.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&real, &surface).unwrap();
+        let mut state = InstallState::empty(&ws.path().join("state.json"));
+        state.record(hook_record(home.path(), RootScope::Workspace(ws.path()), &["qoder"]));
+
+        super::converge_clients(
+            &state,
+            ws.path(),
+            ConfigScope::Project,
+            &roots_for(home.path(), ws.path()),
+            &arming_policy(),
+        );
+        assert!(std::fs::symlink_metadata(&surface).unwrap().file_type().is_symlink());
+        assert!(std::fs::read_to_string(&real).unwrap().contains(HOOK_MARKER_VALUE));
+    }
+
     /// T3 one level up: the repo commits `.claude` itself as a link to another
     /// project's directory. The file is no link, yet every write lands there.
     #[cfg(unix)]
@@ -5121,10 +5278,13 @@ mod tests {
         let roots = roots_for(home.path(), ws.path());
         let mut state = InstallState::empty(&ws.path().join("state.json"));
         state.record(hook_record(home.path(), RootScope::Workspace(ws.path()), &["claude"]));
-        let declined = vec![(
-            ClientTarget::Claude,
-            HookSync::NotArmed(ArmRefusal::PlatformUnsupported),
-        )];
+        let declined = vec![
+            (
+                ClientTarget::Claude,
+                HookSync::NotArmed(ArmRefusal::PlatformUnsupported),
+            ),
+            (ClientTarget::Qoder, HookSync::NotArmed(ArmRefusal::PlatformUnsupported)),
+        ];
         let settings = ws.path().join(CLAUDE_LOCAL_SETTINGS);
 
         assert_eq!(
@@ -5157,7 +5317,10 @@ mod tests {
                 &arming_policy(),
                 None
             ),
-            vec![(ClientTarget::Claude, HookSync::Armed(1))]
+            vec![
+                (ClientTarget::Claude, HookSync::Armed(1)),
+                (ClientTarget::Qoder, HookSync::NoHooks)
+            ]
         );
         assert!(std::fs::read_to_string(&settings).unwrap().contains(HOOK_MARKER_VALUE));
 
@@ -5453,29 +5616,41 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(ensure_settings_local_excluded(ws.path()), ExcludeOutcome::Added);
+        assert_eq!(
+            ensure_settings_local_excluded(ws.path(), CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::Added
+        );
         let text = std::fs::read_to_string(&exclude).unwrap();
         assert!(text.contains("*.tmp"), "the user's own rules survive");
         assert!(text.contains(CLAUDE_LOCAL_SETTINGS));
 
         assert_eq!(
-            ensure_settings_local_excluded(ws.path()),
+            ensure_settings_local_excluded(ws.path(), CLAUDE_LOCAL_SETTINGS),
             ExcludeOutcome::AlreadyPresent
         );
         assert_eq!(std::fs::read_to_string(&exclude).unwrap(), text);
 
-        assert_eq!(drop_settings_local_exclude(ws.path()), ExcludeOutcome::Removed);
+        assert_eq!(
+            drop_settings_local_exclude(ws.path(), CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::Removed
+        );
         let text = std::fs::read_to_string(&exclude).unwrap();
         assert!(text.contains("*.tmp"));
         assert!(!text.contains(CLAUDE_LOCAL_SETTINGS));
-        assert_eq!(drop_settings_local_exclude(ws.path()), ExcludeOutcome::Absent);
+        assert_eq!(
+            drop_settings_local_exclude(ws.path(), CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::Absent
+        );
     }
 
     #[test]
     fn a_missing_exclude_file_is_created_rather_than_refused() {
         let ws = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(ws.path().join(".git")).unwrap();
-        assert_eq!(ensure_settings_local_excluded(ws.path()), ExcludeOutcome::Added);
+        assert_eq!(
+            ensure_settings_local_excluded(ws.path(), CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::Added
+        );
         assert!(ws.path().join(".git/info/exclude").is_file());
     }
 
@@ -5489,7 +5664,10 @@ mod tests {
         std::fs::create_dir_all(&info).unwrap();
         let bytes = b"# mine\n\xff\xfe build/\n";
         std::fs::write(info.join("exclude"), bytes).unwrap();
-        assert_eq!(ensure_settings_local_excluded(ws.path()), ExcludeOutcome::Unwritable);
+        assert_eq!(
+            ensure_settings_local_excluded(ws.path(), CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::Unwritable
+        );
         assert_eq!(std::fs::read(info.join("exclude")).unwrap(), bytes);
     }
 
@@ -5503,7 +5681,10 @@ mod tests {
         std::fs::create_dir_all(&git_dir).unwrap();
         std::fs::write(ws.path().join(".git"), format!("gitdir: {}\n", git_dir.display())).unwrap();
 
-        assert_eq!(ensure_settings_local_excluded(ws.path()), ExcludeOutcome::Added);
+        assert_eq!(
+            ensure_settings_local_excluded(ws.path(), CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::Added
+        );
         assert!(
             std::fs::read_to_string(git_dir.join("info/exclude"))
                 .unwrap()
@@ -5533,7 +5714,7 @@ mod tests {
             let git_dir = linked_worktree(common, ws.path(), &pointer);
 
             assert_eq!(
-                ensure_settings_local_excluded(ws.path()),
+                ensure_settings_local_excluded(ws.path(), CLAUDE_LOCAL_SETTINGS),
                 ExcludeOutcome::Added,
                 "{pointer}"
             );
@@ -5550,9 +5731,15 @@ mod tests {
         let common = tempfile::tempdir().unwrap();
         let ws = tempfile::tempdir().unwrap();
         linked_worktree(common.path(), ws.path(), "../..\n");
-        assert_eq!(ensure_settings_local_excluded(ws.path()), ExcludeOutcome::Added);
+        assert_eq!(
+            ensure_settings_local_excluded(ws.path(), CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::Added
+        );
 
-        assert_eq!(drop_settings_local_exclude(ws.path()), ExcludeOutcome::Shared);
+        assert_eq!(
+            drop_settings_local_exclude(ws.path(), CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::Shared
+        );
 
         let text = std::fs::read_to_string(common.path().join("info/exclude")).unwrap();
         assert!(text.contains(CLAUDE_LOCAL_SETTINGS));
@@ -5569,7 +5756,7 @@ mod tests {
         std::fs::create_dir(git_dir.join("commondir")).unwrap();
 
         assert_eq!(
-            ensure_settings_local_excluded(ws.path()),
+            ensure_settings_local_excluded(ws.path(), CLAUDE_LOCAL_SETTINGS),
             ExcludeOutcome::NotAGitWorktree
         );
         assert!(!git_dir.join("info").exists());
@@ -5579,10 +5766,13 @@ mod tests {
     fn a_non_git_directory_arms_anyway() {
         let ws = tempfile::tempdir().unwrap();
         assert_eq!(
-            ensure_settings_local_excluded(ws.path()),
+            ensure_settings_local_excluded(ws.path(), CLAUDE_LOCAL_SETTINGS),
             ExcludeOutcome::NotAGitWorktree
         );
-        assert_eq!(drop_settings_local_exclude(ws.path()), ExcludeOutcome::NotAGitWorktree);
+        assert_eq!(
+            drop_settings_local_exclude(ws.path(), CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::NotAGitWorktree
+        );
     }
 
     #[test]
@@ -5616,7 +5806,7 @@ mod tests {
         // outcome most worth surfacing — the user's arming *will* show in
         // `git status`.
         assert_eq!(
-            ensure_settings_local_excluded(ws.path()),
+            ensure_settings_local_excluded(ws.path(), CLAUDE_LOCAL_SETTINGS),
             ExcludeOutcome::AlreadyTracked
         );
     }
@@ -6150,14 +6340,16 @@ mod tests {
         /// Converge as a run whose closure is `closure`, under `policy`.
         fn converge(&self, policy: &HookPolicy, closure: &[NodeKey]) -> Vec<(ClientTarget, HookSync)> {
             let closure: BTreeSet<NodeKey> = closure.iter().cloned().collect();
-            converge_for(
+            let mut outcomes = converge_for(
                 Some(policy),
                 &self.state,
                 self.ws.path(),
                 ConfigScope::Project,
                 &self.roots,
                 Some(&closure),
-            )
+            );
+            outcomes.retain(|(client, _)| *client != ClientTarget::Qoder);
+            outcomes
         }
 
         fn document(&self) -> serde_json::Value {
@@ -6175,7 +6367,10 @@ mod tests {
     fn a_named_converge_without_a_hook_leaves_a_deleted_registration_file_deleted() {
         let run = NamedRun::armed("Write", (None, None));
         git_worktree(run.ws.path());
-        assert_eq!(ensure_settings_local_excluded(run.ws.path()), ExcludeOutcome::Added);
+        assert_eq!(
+            ensure_settings_local_excluded(run.ws.path(), CLAUDE_LOCAL_SETTINGS),
+            ExcludeOutcome::Added
+        );
         std::fs::remove_file(run.surface()).unwrap();
         let table = std::fs::read(run.table()).unwrap();
 
@@ -6184,7 +6379,7 @@ mod tests {
         assert!(!run.surface().exists(), "{outcomes:?}");
         assert_eq!(std::fs::read(run.table()).unwrap(), table);
         assert_eq!(
-            ensure_settings_local_excluded(run.ws.path()),
+            ensure_settings_local_excluded(run.ws.path(), CLAUDE_LOCAL_SETTINGS),
             ExcludeOutcome::AlreadyPresent
         );
     }

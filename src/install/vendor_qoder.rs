@@ -25,10 +25,10 @@
 //!   `clientSecret`/`tokenUrl`, no metadata URL), env-ref-bearing descriptors
 //!   (no `${VAR}` expansion documented — the Junie precedent).
 //!
-//! - **Hooks** (ADR amendment A8, global scope only): spliced into
-//!   `<root>/settings.json` — the file the MCP writer above also edits — as
-//!   Claude-shaped `hooks.<Event>[{matcher, hooks:[…]}]` elements carrying
-//!   grim's marker. Verified against `qodercli` 1.1.64 on 2026-09-28
+//! - **Hooks** (ADR amendments A1, A8): spliced as Claude-shaped
+//!   `hooks.<Event>[{matcher, hooks:[…]}]` elements carrying grim's marker, into
+//!   `<root>/settings.json` at global scope and `.qoder/settings.local.json` at
+//!   project scope. Verified against `qodercli` 1.1.64 on 2026-09-28
 //!   (`research_hooks_qoder_copilot_schemas.md` § 5): the settings validator
 //!   compiles the hook element as a passthrough object and the loader checks
 //!   only `type`/`command`/`args`, so the marker key raises no diagnostic
@@ -42,7 +42,6 @@
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
-use crate::oci::ArtifactKind;
 use crate::oci::hook::{HookRegistration, HookSurface};
 use crate::skill::agent_frontmatter::ParsedAgent;
 use crate::skill::rule_frontmatter::ParsedRule;
@@ -227,16 +226,21 @@ impl Vendor for QoderVendor {
         Some((format!("/mcpServers/{name}"), serde_json::Value::Object(entry)))
     }
 
-    /// A splice surface in the user's own `settings.json`, never a whole file:
-    /// that file also holds the user's hooks and grim's MCP entries, so grim
-    /// owns only the marked elements it wrote (D-16 does not apply — there is
-    /// no file to own by digest).
+    /// A splice surface in the user's own settings file, never a whole file:
+    /// that file also holds the user's hooks, so grim owns only the marked
+    /// elements it wrote (D-16 does not apply — there is no file to own by
+    /// digest).
     fn hook_surface(&self) -> Option<HookSurface> {
         Some(HookSurface::SpliceConfig)
     }
 
-    fn hook_config_path(&self, _workspace: &Path, scope: ConfigScope) -> Option<PathBuf> {
-        global_settings_path(scope, qoder_root(env_dir("QODER_CONFIG_DIR"), home_dir()))
+    /// Project scope is the per-clone `settings.local.json`, never the tracked
+    /// `settings.json`.
+    fn hook_config_path(&self, workspace: &Path, scope: ConfigScope) -> Option<PathBuf> {
+        match scope {
+            ConfigScope::Project => Some(workspace.join(crate::install::hook_registrar::QODER_LOCAL_SETTINGS)),
+            ConfigScope::Global => global_settings_path(scope, qoder_root(env_dir("QODER_CONFIG_DIR"), home_dir())),
+        }
     }
 
     // ponytail: Qoder's CLI hook schema is Claude's, so the address and the
@@ -255,18 +259,16 @@ impl Vendor for QoderVendor {
         ClaudeVendor.hook_spliced_handler(registration)
     }
 
-    fn kind_surface(&self, kind: ArtifactKind, scope: ConfigScope) -> bool {
-        // A1 (D-2): hooks at global scope only, the codex/copilot reasoning.
-        !matches!((kind, scope), (ArtifactKind::Hook, ConfigScope::Project))
-    }
-
     fn settings_fields(&self) -> &'static [SettingsField] {
         QODER_SETTINGS_FIELDS
     }
 
-    /// The file hooks splice into, global-only for the same reason.
+    /// The user-level file only: project settings stay out of the per-clone hook file.
     fn settings_config_path(&self, workspace: &Path, scope: ConfigScope) -> Option<PathBuf> {
-        self.hook_config_path(workspace, scope)
+        match scope {
+            ConfigScope::Project => None,
+            ConfigScope::Global => self.hook_config_path(workspace, scope),
+        }
     }
 
     fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
@@ -323,6 +325,7 @@ pub(crate) fn qoder_root(config_dir: Option<PathBuf>, home: Option<PathBuf>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::oci::ArtifactKind;
 
     #[test]
     fn hook_spliced_handler_merges_fields_before_the_marker() {
@@ -579,6 +582,15 @@ mod tests {
         let settings = QoderVendor.settings_config_path(w, ConfigScope::Global);
         assert!(settings.as_ref().is_some_and(|file| file.ends_with("settings.json")));
         assert_eq!(settings, QoderVendor.hook_config_path(w, ConfigScope::Global));
+    }
+
+    #[test]
+    fn hook_path_at_project_scope_is_the_per_clone_file() {
+        assert_eq!(
+            QoderVendor.hook_config_path(Path::new("/w"), ConfigScope::Project),
+            Some(PathBuf::from("/w/.qoder/settings.local.json"))
+        );
+        assert!(QoderVendor.kind_surface(ArtifactKind::Hook, ConfigScope::Project));
     }
 
     #[test]

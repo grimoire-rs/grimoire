@@ -231,13 +231,18 @@ Before 2026-09-27 grim wrote only `.vscode/mcp.json`, so an existing install
 reports `.github/mcp.json` under `outputs_pending` until the next
 `grim install` writes it.
 
-### Codex, Copilot, Qoder: hooks arm at global scope only {#gap-codex-hooks}
+### Codex, Copilot: hooks arm at global scope only {#gap-codex-hooks}
 
-[Hooks](./hooks.md) (experimental) arm on Codex, Copilot, and Qoder at
-**global scope only**. Each one's project-scope hook file is a tracked
-repository file, so a project declaration is skipped, with a warning
-pointing at `--global`. Qoder's registration is unverified: no live firing
-test yet (see [below](#gap-qoder-hooks)).
+[Hooks](./hooks.md) (experimental) arm on Codex and Copilot at **global scope
+only**. Codex loads hook files only from tracked layers (`.codex/hooks.json`).
+Copilot loads them from tracked `.github/hooks/*.json` and
+`.github/copilot/settings.json`. A project declaration is skipped, and
+`grim status` names that reason and points at `--global`.
+
+[Qoder] arms at both scopes. At project scope grim writes
+`.qoder/settings.local.json` and adds it to `.git/info/exclude`. Qoder's
+registration is unverified at either scope: no live firing test yet (see
+[below](#gap-qoder-hooks)).
 
 The matrix marks Codex's Hook cell `◐`, because Codex has no field for a
 rewritten tool result. A `mutator` is declined at `PostToolUse` there, while
@@ -274,7 +279,9 @@ refuses outright everywhere else. Grim writes nothing under
 ### Qoder: hooks unverified by a live run {#gap-qoder-hooks}
 
 [Qoder]'s registration and grim's [Qoder MCP entry](./mcp-servers.md#install-order-hooks)
-coexist in the same `settings.json`, at global scope.
+coexist in the same `settings.json`, at global scope. At project scope the hook
+goes in `.qoder/settings.local.json`, and the MCP entry stays in
+`.qoder/settings.json`.
 
 The handler shape (extra-key tolerance, a `mutator` declined at `PreToolUse`) was
 verified by reading `qodercli` **1.1.64**'s own bundled source on
