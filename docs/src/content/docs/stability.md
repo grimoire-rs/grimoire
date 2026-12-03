@@ -749,6 +749,7 @@ never affects the exit code.
 - A Codex hook that the user approved in `/hooks` reports as armed, with no `client-trust-pending` cause, once grim reads a matching record in `$CODEX_HOME/config.toml`. A missing, stale or unreadable record keeps the cause. Grim only reads the record.
 - A new `cause` token, `client-hooks-disabled`, reports a client whose own config turns hooks off. It joins the closed list in [Hook arming](./json-interface.md#hook-arming).
 - The `armed` list on a `grim install` row omits a client that `grim status` would flag. Causes are a flag that is off, disabled Codex hooks, or a pending Codex approval. An install that arms Codex before `/hooks` approval reports no `codex` in `armed`. If grim cannot resolve the arming inputs during the install, `armed` is not filtered and one warning prints.
+- The hook envelope gains seven members after `raw`: `tool_result`, `tool_call_id`, `transcript_path`, `permission_mode`, `last_assistant_message`, `stop_hook_active` and `session_source`. Each is `null` when the client sent nothing. Earlier members keep their names and order, and `schema` stays `1`.
 
 ## The compatibility promise {#promise}
 

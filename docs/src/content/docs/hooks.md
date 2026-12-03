@@ -207,6 +207,34 @@ One JSON object arrives on stdin, with these members in this order:
 | `correlation_id` | an id joining this invocation's audit records |
 | `tool` | `{"name": …, "input": …}`, or `null` for an event without a tool |
 | `raw` | the client's own payload, byte for byte |
+| `tool_result` | the tool's result at `PostToolUse`, or `null` |
+| `tool_call_id` | the client's id for this tool call, or `null` |
+| `transcript_path` | the path of the session transcript, or `null` |
+| `permission_mode` | the client's permission mode, or `null` |
+| `last_assistant_message` | the agent's last message, at `Stop`, or `null` |
+| `stop_hook_active` | whether a stop hook already continued this turn, or `null` |
+| `session_source` | how the session started, at `SessionStart`, or `null` |
+
+The last seven members come after `raw`, so every earlier member keeps its
+place. Each is the client's own value, copied unchanged, and `null` when the
+client sent none. Grim never computes one. Which client fills which member:
+
+| Member | Claude Code | Qoder | Codex | Copilot |
+|---|---|---|---|---|
+| `tool_result` | filled | filled | filled | `null` |
+| `tool_call_id` | filled | filled | `null` | `null` |
+| `transcript_path` | filled | filled | filled | filled |
+| `permission_mode` | filled | filled | filled | `null` |
+| `last_assistant_message` | filled | filled | `null` | filled |
+| `stop_hook_active` | filled | filled | `null` | filled |
+| `session_source` | filled | filled | `null` | filled |
+
+A filled cell means grim reads the member from the client's payload when the
+client sends it for that event. Grim's own run on Claude Code 2.1.335 on
+2026-12-03 confirmed that `tool_result` at `PostToolUse` equals the client's
+`tool_response` object. The other cells follow each client's documentation and
+source and were not run. A `null` cell means the client documents no such
+member. Codex's `turn_id` has no envelope member, so read it from `raw`.
 
 `tool.input` is the client's tool input, unchanged, and `{}` when the client
 sent none. A shell command is at `tool.input.command`. Read it by parsing the

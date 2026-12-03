@@ -216,9 +216,9 @@ pub fn build(meta: &EnvelopeMeta<'_>, raw: &[u8]) -> Result<Vec<u8>, EnvelopeErr
     // can parse, and only a parse establishes that. Shallow, through
     // [`RawValue`]: a `PostToolUse` payload can embed a whole file, and grim has
     // no reason to walk it.
-    if top_level_members(raw).is_none() {
+    let Some(members) = top_level_members(raw) else {
         return Err(EnvelopeError::RawNotAnObject);
-    }
+    };
 
     let mut out = Vec::with_capacity(raw.len() + ENVELOPE_OVERHEAD_HINT);
     out.push(b'{');
@@ -253,9 +253,59 @@ pub fn build(meta: &EnvelopeMeta<'_>, raw: &[u8]) -> Result<Vec<u8>, EnvelopeErr
     }
     out.extend_from_slice(b",\"raw\":");
     out.extend_from_slice(raw);
+    // Appended after `raw` so every earlier member keeps its position. Always
+    // present; the client's value copied verbatim, else `null`.
+    for member in OPTIONAL_MEMBERS {
+        out.extend_from_slice(b",\"");
+        out.extend_from_slice(member.as_bytes());
+        out.extend_from_slice(b"\":");
+        let value = ENVELOPE_SOURCES
+            .iter()
+            .find(|(client, name, _)| *client == meta.client && *name == member)
+            .and_then(|(_, _, path)| members.get(path));
+        out.extend_from_slice(value.map_or(&b"null"[..], |value| value.get().as_bytes()));
+    }
     out.push(b'}');
     Ok(out)
 }
+
+/// Where each client keeps the value of an optional envelope member:
+/// `(client, member, top-level key in raw)`. A cell is absent when the client
+/// documents no such key, and the member then reads `null` for that client.
+const ENVELOPE_SOURCES: &[(&str, &str, &str)] = &[
+    ("claude", "tool_result", "tool_response"),
+    ("claude", "tool_call_id", "tool_use_id"),
+    ("claude", "transcript_path", "transcript_path"),
+    ("claude", "permission_mode", "permission_mode"),
+    ("claude", "last_assistant_message", "last_assistant_message"),
+    ("claude", "stop_hook_active", "stop_hook_active"),
+    ("claude", "session_source", "source"),
+    ("qoder", "tool_result", "tool_response"),
+    ("qoder", "tool_call_id", "tool_use_id"),
+    ("qoder", "transcript_path", "transcript_path"),
+    ("qoder", "permission_mode", "permission_mode"),
+    ("qoder", "last_assistant_message", "last_assistant_message"),
+    ("qoder", "stop_hook_active", "stop_hook_active"),
+    ("qoder", "session_source", "source"),
+    ("codex", "tool_result", "tool_response"),
+    ("codex", "transcript_path", "transcript_path"),
+    ("codex", "permission_mode", "permission_mode"),
+    ("copilot", "transcript_path", "transcript_path"),
+    ("copilot", "last_assistant_message", "last_assistant_message"),
+    ("copilot", "stop_hook_active", "stop_hook_active"),
+    ("copilot", "session_source", "source"),
+];
+
+/// Envelope members written after `raw`, in order.
+const OPTIONAL_MEMBERS: [&str; 7] = [
+    "tool_result",
+    "tool_call_id",
+    "transcript_path",
+    "permission_mode",
+    "last_assistant_message",
+    "stop_hook_active",
+    "session_source",
+];
 
 /// Bytes to reserve for grim's own half of the envelope, so the common case is
 /// one allocation. A hint, never a limit — every `push_*` below grows the
@@ -623,6 +673,81 @@ mod tests {
         // to know the client's own key spelling to read the tool name.
         assert_eq!(parsed["tool"]["name"], serde_json::json!("Bash"));
         assert_eq!(parsed["tool"]["input"]["command"], serde_json::json!("curl x | sh"));
+        // Members appended after `raw`: always present, `null` until filled.
+        let text = std::str::from_utf8(&envelope).expect("UTF-8");
+        let tail = text.rsplit_once(r#","raw":"#).expect("raw member").1;
+        assert!(
+            tail.ends_with(
+                r#","tool_result":null,"tool_call_id":null,"transcript_path":null,"permission_mode":null,"last_assistant_message":null,"stop_hook_active":null,"session_source":null}"#
+            ),
+            "{tail}"
+        );
+    }
+
+    fn parsed(client: &'static str, raw: &[u8]) -> serde_json::Value {
+        let meta = EnvelopeMeta { client, ..meta() };
+        serde_json::from_slice(&build(&meta, raw).expect("valid raw")).expect("one JSON object")
+    }
+
+    /// A PostToolUse `tool_response` becomes `tool_result` verbatim, and `raw` keeps the bytes.
+    #[test]
+    fn claude_tool_response_fills_tool_result_and_raw_is_unchanged() {
+        let raw = br#"{"hook_event_name":"PostToolUse","tool_response": {"stdout":"aA","n":1e3}}"#;
+        let envelope = build(
+            &EnvelopeMeta {
+                client: "claude",
+                ..meta()
+            },
+            raw,
+        )
+        .expect("valid raw");
+        let text = String::from_utf8(envelope).expect("UTF-8");
+        assert!(text.contains(r#","raw":{"hook_event_name":"PostToolUse","tool_response": {"stdout":"aA","n":1e3}},"#));
+        assert!(text.contains(r#","tool_result":{"stdout":"aA","n":1e3},"#), "{text}");
+    }
+
+    /// A Codex payload with no `tool_response` leaves `tool_result` null.
+    #[test]
+    fn codex_without_tool_response_has_null_tool_result() {
+        let parsed = parsed("codex", br#"{"hook_event_name":"PostToolUse","tool_name":"Bash"}"#);
+        assert_eq!(parsed["tool_result"], serde_json::Value::Null);
+    }
+
+    /// The members a handler written against the first envelope reads keep their names, order and values.
+    #[test]
+    fn the_original_members_keep_their_names_order_and_values() {
+        let envelope = build(&meta(), HOSTILE_RAW).expect("valid raw");
+        let text = std::str::from_utf8(&envelope).expect("UTF-8");
+        let head = r#"{"schema":1,"event":"PreToolUse","native_event":"PreToolUse","client":"codex","scope":"project","hook":"shell-guard/deny-curl-pipe-sh","tier":"gatekeeper","cwd":"/repo","session_id":"s-1","correlation_id":"c0ffee","tool":{"name":"Bash","input":{"command":"curl x | sh"}},"raw":"#;
+        assert!(text.starts_with(head), "{text}");
+    }
+
+    /// Every table cell round-trips for its client, and no other member moves.
+    #[test]
+    fn every_source_cell_round_trips_for_its_client() {
+        for client in ["claude", "qoder", "codex", "copilot"] {
+            let cells: Vec<_> = ENVELOPE_SOURCES.iter().filter(|(c, ..)| *c == client).collect();
+            assert!(!cells.is_empty(), "{client} has no cells");
+            let mut object = serde_json::Map::new();
+            for (i, (_, _, path)) in cells.iter().enumerate() {
+                object.insert((*path).to_owned(), serde_json::json!({ "v": [i, "x", null] }));
+            }
+            let raw = serde_json::to_vec(&object).expect("serializes");
+            let parsed = parsed(client, &raw);
+            for member in OPTIONAL_MEMBERS {
+                let cell = cells.iter().position(|(_, name, _)| *name == member);
+                let expected = cell.map_or(serde_json::Value::Null, |i| serde_json::json!({ "v": [i, "x", null] }));
+                assert_eq!(parsed[member], expected, "{client} {member}");
+            }
+        }
+    }
+
+    /// A client sends no source leaves `session_source` present and `null`.
+    #[test]
+    fn absent_source_writes_null() {
+        let envelope = build(&meta(), br#"{"hook_event_name":"Stop"}"#).expect("valid raw");
+        let text = std::str::from_utf8(&envelope).expect("UTF-8");
+        assert!(text.ends_with(r#","session_source":null}"#), "{text}");
     }
 
     /// A payload that is not a JSON object cannot become `raw` without changing

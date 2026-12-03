@@ -242,7 +242,10 @@ I/O shapes, and confirm arming with `grim hook list` after installing.
 - **In.** One JSON envelope on stdin: `schema`, `event`, `native_event`,
   `client`, `scope`, `hook` (`<artifact>/<id>`), `tier`, `cwd`,
   `session_id`, `correlation_id`, `tool` (`{name, input}`, or null for an
-  event without a tool) and `raw`. A shell command is at
+  event without a tool), `raw`, then `tool_result`, `tool_call_id`,
+  `transcript_path`, `permission_mode`, `last_assistant_message`,
+  `stop_hook_active` and `session_source`. Each of the last seven is the
+  client's own value, or `null` when the client sent none. A shell command is at
   `tool.input.command`. Parse the envelope; never substring-search the raw
   bytes.
 - **Out.** One JSON object on stdout, every member optional, unknown ones
