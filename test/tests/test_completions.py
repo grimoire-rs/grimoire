@@ -5,6 +5,7 @@
 Pure command: no project, no registry, no network — the completion script is
 generated straight from the clap command tree.
 """
+
 from __future__ import annotations
 
 import pytest

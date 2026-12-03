@@ -195,7 +195,10 @@ def test_plugin_api_v1_reads_mod_plugin_api_unsupported(
     config = project_dir / "grimoire.toml"
     text = config.read_bytes().decode("utf-8")
     config.write_bytes(
-        (text + '\n[options]\nclients = ["claude", "opencode"]\n\n[options.vendors.opencode]\nplugin_api = "v1"\n').encode("utf-8")
+        (
+            text
+            + '\n[options]\nclients = ["claude", "opencode"]\n\n[options.vendors.opencode]\nplugin_api = "v1"\n'
+        ).encode("utf-8")
     )
     runner.run("install", TRUST)
     plugin = project_dir / ".opencode" / "plugins" / "status-band"
@@ -206,11 +209,17 @@ def test_plugin_api_v1_reads_mod_plugin_api_unsupported(
     assert result.returncode == 0
     assert row["state"] == "installed", "an advisory cause never moves the row"
     assert _causes(row) == [("opencode", "mod-plugin-api-unsupported")]
-    assert (project_dir / TREE / "src" / "index.js").is_file(), "positive control: Claude is written"
+    assert (project_dir / TREE / "src" / "index.js").is_file(), (
+        "positive control: Claude is written"
+    )
     assert not plugin.exists(), "OpenCode is declined by design"
 
     text = config.read_bytes().decode("utf-8")
-    config.write_bytes(text.replace('\n[options.vendors.opencode]\nplugin_api = "v1"\n', "").encode("utf-8"))
+    config.write_bytes(
+        text.replace('\n[options.vendors.opencode]\nplugin_api = "v1"\n', "").encode(
+            "utf-8"
+        )
+    )
     runner.run("install", TRUST)
     row = _row(runner.json("status"))
 
@@ -226,14 +235,22 @@ def test_search_reads_pending_for_a_served_client_not_yet_written(
     runner.run("install", TRUST)
 
     def badge() -> str:
-        items = runner.json("search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh")["items"]
+        items = runner.json(
+            "search",
+            unique_repo,
+            "--registry",
+            f"{REGISTRY_HOST}/{unique_repo}",
+            "--refresh",
+        )["items"]
         return next(r for r in items if r["repo"].endswith("/status-band"))["status"]
 
     assert badge() == "installed", "claude only: nothing left to write"
 
     config = project_dir / "grimoire.toml"
     text = config.read_bytes().decode("utf-8")
-    config.write_bytes((text + '\n[options]\nclients = ["claude", "opencode"]\n').encode("utf-8"))
+    config.write_bytes(
+        (text + '\n[options]\nclients = ["claude", "opencode"]\n').encode("utf-8")
+    )
     assert badge() == "pending", "opencode is served and unwritten"
 
     opt_out = '\n[options.vendors.opencode]\nplugin_api = "v1"\n'
@@ -247,7 +264,9 @@ def test_search_reads_pending_for_a_served_client_not_yet_written(
     config.write_bytes(text.encode("utf-8"))
     assert badge() == "pending", "removing the key makes opencode pending again"
     runner.run("install", TRUST)
-    assert (project_dir / ".opencode" / "plugins" / "status-band" / "index.ts").is_file()
+    assert (
+        project_dir / ".opencode" / "plugins" / "status-band" / "index.ts"
+    ).is_file()
     assert badge() == "installed"
 
 

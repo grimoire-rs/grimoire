@@ -52,7 +52,9 @@ def _missing(call: ast.Call) -> list[str]:
         mode = _open_mode(call)
         if mode is None or "b" in mode or len(call.args) > 2:
             return []
-        wanted = ("encoding", "newline") if any(c in mode for c in "wax+") else ("encoding",)
+        wanted = (
+            ("encoding", "newline") if any(c in mode for c in "wax+") else ("encoding",)
+        )
         return [name for name in wanted if name not in given]
     return []
 

@@ -58,9 +58,9 @@ its own `GRIM_HOME` plus a minimal `PATH`/`HOME` so tests never leak host
 state into `grim`.
 
 ```python
-grim.run("--version", check=False)        # raw CompletedProcess, allow non-zero
-grim.json("info")                          # parse stdout as JSON
-grim.plain("help")                         # raw CompletedProcess, no --format
+grim.run("--version", check=False)  # raw CompletedProcess, allow non-zero
+grim.json("info")  # parse stdout as JSON
+grim.plain("help")  # raw CompletedProcess, no --format
 ```
 
 ## Fixtures

@@ -7,6 +7,7 @@ worktree's own directory is inert. One file then serves every checkout: a
 linked worktree never drops the line, and a line an older grim left in the
 per-worktree file stays inert while the next install writes the real one.
 """
+
 from __future__ import annotations
 
 import os
@@ -22,7 +23,10 @@ from src.runner import GrimRunner
 
 pytestmark = [
     pytest.mark.skipif(shutil.which("git") is None, reason="git not on PATH"),
-    pytest.mark.skipif(os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"),
+    pytest.mark.skipif(
+        os.name == "nt",
+        reason="the hook launcher and its registered command are POSIX-only in v1",
+    ),
 ]
 
 SETTINGS = ".claude/settings.local.json"
@@ -41,11 +45,24 @@ def git(tmp_path: Path) -> Git:
     """
     home = tmp_path / "git-home"
     home.mkdir()
-    env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
 
-    def run(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    def run(
+        cwd: Path, *args: str, check: bool = True
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["git", *args], cwd=cwd, env=env, check=check, capture_output=True, text=True, encoding="utf-8"
+            ["git", *args],
+            cwd=cwd,
+            env=env,
+            check=check,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
         )
 
     return run
@@ -57,7 +74,18 @@ def checkouts(tmp_path: Path, git: Git) -> tuple[Path, Path]:
     primary = tmp_path / "primary"
     primary.mkdir()
     git(primary, "init", "-q", "-b", "main")
-    git(primary, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "seed")
+    git(
+        primary,
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "seed",
+    )
     linked = tmp_path / "linked"
     git(primary, "worktree", "add", "-q", str(linked), "-b", "topic")
     (primary / ".claude").mkdir()
@@ -70,14 +98,18 @@ def hook(unique_repo: str) -> PublishedArtifact:
     return make_hook(f"{unique_repo}/guard", "guard")
 
 
-def _arm(grim_at: Callable[[Path], GrimRunner], checkout: Path, hook: PublishedArtifact) -> GrimRunner:
+def _arm(
+    grim_at: Callable[[Path], GrimRunner], checkout: Path, hook: PublishedArtifact
+) -> GrimRunner:
     write_config(checkout, hooks={"guard": hook.fq})
     runner = grim_at(checkout)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
     runner.run("hook", "allow")
     runner.run("install")
-    assert _armed(checkout), "precondition: the hook armed, so the file the rule covers exists"
+    assert _armed(checkout), (
+        "precondition: the hook armed, so the file the rule covers exists"
+    )
     return runner
 
 
@@ -125,7 +157,9 @@ def test_primary_checkout_drops_the_rule_with_its_last_hook(
 ) -> None:
     primary, _ = checkouts
     runner = _arm(grim_at, primary, hook)
-    assert _rule_source(git, primary) == _common_exclude(primary), "precondition: the rule is live"
+    assert _rule_source(git, primary) == _common_exclude(primary), (
+        "precondition: the rule is live"
+    )
 
     runner.run("remove", "hook", "guard")
     runner.run("install")
@@ -139,7 +173,9 @@ def test_a_linked_worktree_never_drops_the_shared_rule(
     primary, linked = checkouts
     _arm(grim_at, primary, hook)
     runner = _arm(grim_at, linked, hook)
-    assert _rule_source(git, primary) == _common_exclude(primary), "precondition: the rule is live"
+    assert _rule_source(git, primary) == _common_exclude(primary), (
+        "precondition: the rule is live"
+    )
 
     runner.run("remove", "hook", "guard")
     runner.run("install")
@@ -155,13 +191,21 @@ def test_an_old_per_worktree_rule_stays_inert_and_the_next_install_heals(
     primary, linked = checkouts
     runner = _arm(grim_at, linked, hook)
     common = _common_exclude(primary)
-    common.write_text(common.read_text(encoding="utf-8").replace(f"{SETTINGS}\n", ""), encoding="utf-8", newline="\n")
+    common.write_text(
+        common.read_text(encoding="utf-8").replace(f"{SETTINGS}\n", ""),
+        encoding="utf-8",
+        newline="\n",
+    )
     old = primary / ".git" / "worktrees" / linked.name / "info" / "exclude"
     old.parent.mkdir(exist_ok=True)
     old.write_text(f"# mine\n{SETTINGS}\n", encoding="utf-8", newline="\n")
-    assert _rule_source(git, linked) is None, "precondition: git never reads the per-worktree file"
+    assert _rule_source(git, linked) is None, (
+        "precondition: git never reads the per-worktree file"
+    )
 
     runner.run("install")
 
     assert _rule_source(git, linked) == common
-    assert old.read_text(encoding="utf-8") == f"# mine\n{SETTINGS}\n", "the old file is left as it was"
+    assert old.read_text(encoding="utf-8") == f"# mine\n{SETTINGS}\n", (
+        "the old file is left as it was"
+    )

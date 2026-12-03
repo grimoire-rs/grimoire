@@ -14,6 +14,7 @@ The companion source is resolved per entry: an explicit ``[description]`` table
 manifest directory; ``description = false`` opts an entry out; ``publish = false``
 is the manifest-wide kill switch.
 """
+
 from __future__ import annotations
 
 import base64
@@ -46,7 +47,9 @@ def _assert_tag_absent(repo_path: str, tag: str) -> None:
     except HTTPError as exc:
         assert exc.code == 404, f"expected a 404 for {repo_path}:{tag}, got {exc.code}"
         return
-    raise AssertionError(f"{repo_path}:{tag} unexpectedly resolved — an artifact was pushed")
+    raise AssertionError(
+        f"{repo_path}:{tag} unexpectedly resolved — an artifact was pushed"
+    )
 
 
 def _skill(project_dir: Path, name: str) -> None:
@@ -121,11 +124,15 @@ def test_explicit_mapping_source_name_differs_from_packed_name(
     runner = grim_at(project_dir)
     out = runner.json("publish")
     files = out["descriptions"]["items"][0]["files"]
-    assert set(files) == {"README.md", "logo.svg"}, f"source names map to wire names, got {files}"
+    assert set(files) == {"README.md", "logo.svg"}, (
+        f"source names map to wire names, got {files}"
+    )
 
     doc = runner.json("fetch", f"{registry}/skills/{name}:__grimoire")
     assert doc["content"] == README
-    logo = runner.plain("fetch", f"{registry}/skills/{name}:__grimoire", "--path", "logo.svg")
+    logo = runner.plain(
+        "fetch", f"{registry}/skills/{name}:__grimoire", "--path", "logo.svg"
+    )
     assert logo.returncode == 0, logo.stderr
     assert logo.stdout == "<svg/>\n"
 
@@ -146,15 +153,17 @@ def test_per_entry_override_and_false_optout(
         registry,
         "\n[description]\n"
         'readme = "README.md"\n'
-        f"\n[skills.{a}]\nversion = \"0.1.0\"\n"
+        f'\n[skills.{a}]\nversion = "0.1.0"\n'
         f'[skills.{a}.description]\nreadme = "skills/{a}/OWN.md"\n'
-        f"\n[skills.{b}]\nversion = \"0.1.0\"\ndescription = false\n",
+        f'\n[skills.{b}]\nversion = "0.1.0"\ndescription = false\n',
     )
 
     runner = grim_at(project_dir)
     out = runner.json("publish")
     repos = {d["repository"] for d in out["descriptions"]["items"]}
-    assert repos == {f"{registry}/skills/{a}"}, f"only {a} gets a companion, got {repos}"
+    assert repos == {f"{registry}/skills/{a}"}, (
+        f"only {a} gets a companion, got {repos}"
+    )
 
     # a's companion carries the per-entry override, not the top-level README.
     doc_a = runner.json("fetch", f"{registry}/skills/{a}:__grimoire")
@@ -181,8 +190,8 @@ def test_fanout_same_companion_on_every_repo(
         registry,
         "\n[description]\n"
         'readme = "README.md"\n'
-        f"\n[skills.{a}]\nversion = \"0.1.0\"\n"
-        f"\n[skills.{b}]\nversion = \"0.1.0\"\n",
+        f'\n[skills.{a}]\nversion = "0.1.0"\n'
+        f'\n[skills.{b}]\nversion = "0.1.0"\n',
     )
 
     runner = grim_at(project_dir)
@@ -254,7 +263,9 @@ def test_empty_resolution_publishes_no_companion(
     assert result.returncode == 0, result.stderr
     import json
 
-    assert json.loads(result.stdout)["descriptions"]["items"] == [], "no companion resolved"
+    assert json.loads(result.stdout)["descriptions"]["items"] == [], (
+        "no companion resolved"
+    )
 
     miss = runner.plain("fetch", f"{registry}/skills/{name}:__grimoire", check=False)
     assert miss.returncode != 0
@@ -275,7 +286,9 @@ def test_companion_tag_hidden_from_describe_tags(
     runner.json("publish")
 
     d = runner.json("describe", f"{registry}/skills/{name}:1.0.0")
-    assert "__grimoire" not in d["tags"], f"internal tag leaked into describe tags[]: {d['tags']}"
+    assert "__grimoire" not in d["tags"], (
+        f"internal tag leaked into describe tags[]: {d['tags']}"
+    )
     assert "1.0.0" in d["tags"]
 
 
@@ -299,7 +312,8 @@ def test_readme_escaping_manifest_dir_is_data_error_nothing_pushed(
     _manifest(
         project_dir,
         registry,
-        '\n[description]\nreadme = "../outside.md"\n' f'\n[skills.{name}]\nversion = "1.0.0"\n',
+        '\n[description]\nreadme = "../outside.md"\n'
+        f'\n[skills.{name}]\nversion = "1.0.0"\n',
     )
 
     runner = grim_at(project_dir)
@@ -325,7 +339,8 @@ def test_readme_with_leading_dot_slash_publishes(
     _manifest(
         project_dir,
         registry,
-        '\n[description]\nreadme = "./README.md"\n' f'\n[skills.{name}]\nversion = "1.0.0"\n',
+        '\n[description]\nreadme = "./README.md"\n'
+        f'\n[skills.{name}]\nversion = "1.0.0"\n',
     )
 
     runner = grim_at(project_dir)
@@ -451,7 +466,7 @@ def test_publish_false_kill_switch_yields_no_companion(
     _manifest(
         project_dir,
         registry,
-        "\n[description]\npublish = false\n" f'\n[skills.{name}]\nversion = "0.1.0"\n',
+        f'\n[description]\npublish = false\n\n[skills.{name}]\nversion = "0.1.0"\n',
     )
 
     runner = grim_at(project_dir)
@@ -506,13 +521,23 @@ def test_manifest_support_fans_out_to_every_companion(
     out = runner.json("publish")
     assert len(out["descriptions"]["items"]) == 2
 
-    expected = {"issues": ISSUES, "chat": CHAT, "contact": CONTACT, "security": SECURITY}
+    expected = {
+        "issues": ISSUES,
+        "chat": CHAT,
+        "contact": CONTACT,
+        "security": SECURITY,
+    }
     for name in (a, b):
         d = runner.json("describe", f"{registry}/skills/{name}:0.1.0")
-        assert d["support"] == expected, f"{name} lost the manifest-wide support block: {d['support']}"
+        assert d["support"] == expected, (
+            f"{name} lost the manifest-wide support block: {d['support']}"
+        )
 
     # The per-entry table still replaced the FILES.
-    assert runner.json("fetch", f"{registry}/skills/{b}:__grimoire")["content"] == "# Own readme\n"
+    assert (
+        runner.json("fetch", f"{registry}/skills/{b}:__grimoire")["content"]
+        == "# Own readme\n"
+    )
 
 
 def test_support_absent_yields_four_nulls(
@@ -529,7 +554,12 @@ def test_support_absent_yields_four_nulls(
     runner = grim_at(project_dir)
     runner.json("publish")
     d = runner.json("describe", f"{registry}/skills/{name}:0.1.0")
-    assert d["support"] == {"issues": None, "chat": None, "contact": None, "security": None}
+    assert d["support"] == {
+        "issues": None,
+        "chat": None,
+        "contact": None,
+        "security": None,
+    }
 
 
 def test_partial_support_publishes_only_declared_keys(
@@ -544,13 +574,18 @@ def test_partial_support_publishes_only_declared_keys(
     _manifest(
         project_dir,
         registry,
-        f'\n[support]\nissues = "{ISSUES}"\n' f'\n[skills.{name}]\nversion = "0.1.0"\n',
+        f'\n[support]\nissues = "{ISSUES}"\n\n[skills.{name}]\nversion = "0.1.0"\n',
     )
 
     runner = grim_at(project_dir)
     runner.json("publish")
     d = runner.json("describe", f"{registry}/skills/{name}:0.1.0")
-    assert d["support"] == {"issues": ISSUES, "chat": None, "contact": None, "security": None}
+    assert d["support"] == {
+        "issues": ISSUES,
+        "chat": None,
+        "contact": None,
+        "security": None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -566,16 +601,32 @@ def _package_repo(project_dir: Path, prefix: str) -> dict[str, str]:
     """The issue's layout: a skill, a rule and an agent, each with its own
     README next to its source, plus a shared README, changelog and logo at the
     manifest root. Returns the entry names by kind."""
-    names = {"skill": f"{prefix}-review", "rule": f"{prefix}-style", "agent": f"{prefix}-writer"}
+    names = {
+        "skill": f"{prefix}-review",
+        "rule": f"{prefix}-style",
+        "agent": f"{prefix}-writer",
+    }
     _skill(project_dir, names["skill"])
-    _write(project_dir / "skills" / names["skill"] / "README.md", _readme_of("skill", names["skill"]))
-    _write(project_dir / "rules" / f"{names['rule']}.md", "---\npaths: ['**/*.md']\n---\n# rule\n")
-    _write(project_dir / "rules" / names["rule"] / "README.md", _readme_of("rule", names["rule"]))
+    _write(
+        project_dir / "skills" / names["skill"] / "README.md",
+        _readme_of("skill", names["skill"]),
+    )
+    _write(
+        project_dir / "rules" / f"{names['rule']}.md",
+        "---\npaths: ['**/*.md']\n---\n# rule\n",
+    )
+    _write(
+        project_dir / "rules" / names["rule"] / "README.md",
+        _readme_of("rule", names["rule"]),
+    )
     _write(
         project_dir / "agents" / f"{names['agent']}.md",
         f"---\nname: {names['agent']}\ndescription: A test agent for the desc suite.\n---\nYou help.\n",
     )
-    _write(project_dir / "agents" / names["agent"] / "README.md", _readme_of("agent", names["agent"]))
+    _write(
+        project_dir / "agents" / names["agent"] / "README.md",
+        _readme_of("agent", names["agent"]),
+    )
     _write(project_dir / "README.md", README)
     _write(project_dir / "CHANGELOG.md", CHANGELOG)
     (project_dir / "logo.png").write_bytes(LOGO)
@@ -627,9 +678,17 @@ def test_package_readme_is_the_default_companion_readme(
 
     for kind, repo in _repos(registry, names).items():
         doc = runner.json("fetch", f"{repo}:__grimoire")
-        assert doc["content"] == _readme_of(kind, names[kind]), f"{kind} companion README"
-        assert _companion_paths(runner, repo) == {"README.md", "CHANGELOG.md", "logo.png"}
-        changelog = runner.plain("fetch", f"{repo}:__grimoire", "--path", "CHANGELOG.md")
+        assert doc["content"] == _readme_of(kind, names[kind]), (
+            f"{kind} companion README"
+        )
+        assert _companion_paths(runner, repo) == {
+            "README.md",
+            "CHANGELOG.md",
+            "logo.png",
+        }
+        changelog = runner.plain(
+            "fetch", f"{repo}:__grimoire", "--path", "CHANGELOG.md"
+        )
         assert changelog.stdout == CHANGELOG, f"{kind} changelog comes from the root"
 
 
@@ -647,12 +706,15 @@ def test_entry_readme_string_is_a_manifest_error_nothing_pushed(
     _manifest(
         project_dir,
         registry,
-        f'\n[description]\nentry_readme = "{value}"\n' f'\n[skills.{name}]\nversion = "1.0.0"\n',
+        f'\n[description]\nentry_readme = "{value}"\n'
+        f'\n[skills.{name}]\nversion = "1.0.0"\n',
     )
 
     result = grim_at(project_dir).run("publish", format="json", check=False)
     assert result.returncode == 65, f"got {result.returncode}; stderr: {result.stderr}"
-    assert "invalid manifest" in result.stderr and "entry_readme" in result.stderr, result.stderr
+    assert "invalid manifest" in result.stderr and "entry_readme" in result.stderr, (
+        result.stderr
+    )
     assert "expected a boolean" in result.stderr, result.stderr
     _assert_tag_absent(f"skills/{name}", "1.0.0")
 
@@ -689,7 +751,10 @@ def test_partial_table_warns_and_entries_keep_their_own_readme(
     assert "publish.toml" in result.stderr and 'readme = "README.md"' in result.stderr
 
     # A logo-only companion has no README index to fetch, so read the report.
-    files = {i["repository"]: set(i["files"]) for i in json.loads(result.stdout)["descriptions"]["items"]}
+    files = {
+        i["repository"]: set(i["files"])
+        for i in json.loads(result.stdout)["descriptions"]["items"]
+    }
     assert files[f"{registry}/skills/{alpha}"] == {"logo.png"}
     assert files[f"{registry}/skills/{beta}"] == {"README.md", "logo.png"}
     doc = runner.json("fetch", f"{registry}/skills/{beta}:__grimoire")
@@ -701,7 +766,7 @@ def test_partial_table_warns_and_entries_keep_their_own_readme(
     [
         'readme = "README.md"\nlogo = "logo.png"',
         "entry_readme = false",
-        'publish = false',
+        "publish = false",
     ],
     ids=["readme-named", "entry-readme-only", "kill-switch"],
 )
@@ -718,7 +783,7 @@ def test_no_partial_table_warning_when_nothing_is_left_out(
     _manifest(
         project_dir,
         registry,
-        f"\n[description]\n{table}\n" f'\n[skills.{name}]\nversion = "0.1.0"\n',
+        f'\n[description]\n{table}\n\n[skills.{name}]\nversion = "0.1.0"\n',
     )
 
     result = grim_at(project_dir).run("publish", format="json")
@@ -750,8 +815,14 @@ def test_entry_readme_only_table_keeps_the_root_probe_on(
     runner.json("publish")
     plain_doc = runner.json("fetch", f"{registry}/skills/{plain}:__grimoire")
     assert plain_doc["content"] == README
-    assert _companion_paths(runner, f"{registry}/skills/{plain}") == {"README.md", "CHANGELOG.md"}
-    assert runner.json("fetch", f"{registry}/skills/{own}:__grimoire")["content"] == "# own readme\n"
+    assert _companion_paths(runner, f"{registry}/skills/{plain}") == {
+        "README.md",
+        "CHANGELOG.md",
+    }
+    assert (
+        runner.json("fetch", f"{registry}/skills/{own}:__grimoire")["content"]
+        == "# own readme\n"
+    )
 
 
 def test_entry_readme_false_and_per_entry_switches_win_over_package_readme(
@@ -771,11 +842,13 @@ def test_entry_readme_false_and_per_entry_switches_win_over_package_readme(
     _manifest(
         project_dir,
         registry,
-        "\n[description]\nentry_readme = false\n" f'\n[skills.{off}]\nversion = "0.1.0"\n',
+        f'\n[description]\nentry_readme = false\n\n[skills.{off}]\nversion = "0.1.0"\n',
     )
     runner = grim_at(project_dir)
     runner.json("publish")
-    assert runner.json("fetch", f"{registry}/skills/{off}:__grimoire")["content"] == README
+    assert (
+        runner.json("fetch", f"{registry}/skills/{off}:__grimoire")["content"] == README
+    )
 
     # Default lookup on; the two per-entry switches still win.
     _manifest(
@@ -786,7 +859,10 @@ def test_entry_readme_false_and_per_entry_switches_win_over_package_readme(
         f'\n[skills.{none}]\nversion = "0.1.0"\ndescription = false\n',
     )
     runner.json("publish")
-    assert runner.json("fetch", f"{registry}/skills/{table}:__grimoire")["content"] == "# per-entry table\n"
+    assert (
+        runner.json("fetch", f"{registry}/skills/{table}:__grimoire")["content"]
+        == "# per-entry table\n"
+    )
     _assert_tag_absent(f"skills/{none}", "__grimoire")
 
 
@@ -802,7 +878,7 @@ def test_kill_switch_also_turns_package_readmes_off(
     _manifest(
         project_dir,
         registry,
-        "\n[description]\npublish = false\n" f'\n[skills.{name}]\nversion = "0.1.0"\n',
+        f'\n[description]\npublish = false\n\n[skills.{name}]\nversion = "0.1.0"\n',
     )
 
     out = grim_at(project_dir).json("publish")
@@ -819,7 +895,11 @@ def test_republish_at_unchanged_version_repoints_companions_to_package_readmes(
     prefix = unique_repo.split("/")[-1]
     names = _package_repo(project_dir, prefix)
     # The old behaviour: the lookup off, so every companion carries the root README.
-    _manifest(project_dir, registry, "\n[description]\nentry_readme = false\n" + _package_entries(names))
+    _manifest(
+        project_dir,
+        registry,
+        "\n[description]\nentry_readme = false\n" + _package_entries(names),
+    )
     runner = grim_at(project_dir)
     first = runner.json("publish")
     old_digests = {i["repository"]: i["digest"] for i in first["descriptions"]["items"]}
@@ -831,10 +911,16 @@ def test_republish_at_unchanged_version_repoints_companions_to_package_readmes(
     second = json.loads(result.stdout)
     assert {r["status"] for r in second["items"]} == {"skipped"}, second["items"]
     for kind, repo in _repos(registry, names).items():
-        assert runner.json("fetch", f"{repo}:__grimoire")["content"] == _readme_of(kind, names[kind])
-    new_digests = {i["repository"]: i["digest"] for i in second["descriptions"]["items"]}
+        assert runner.json("fetch", f"{repo}:__grimoire")["content"] == _readme_of(
+            kind, names[kind]
+        )
+    new_digests = {
+        i["repository"]: i["digest"] for i in second["descriptions"]["items"]
+    }
     assert set(new_digests) == set(old_digests)
-    assert all(new_digests[r] != old_digests[r] for r in old_digests), "companions must be re-pointed"
+    assert all(new_digests[r] != old_digests[r] for r in old_digests), (
+        "companions must be re-pointed"
+    )
 
 
 def test_using_the_package_readme_as_companion_changes_no_artifact_digest(
@@ -846,18 +932,25 @@ def test_using_the_package_readme_as_companion_changes_no_artifact_digest(
     agent one digest each, while the companion README does change."""
     prefix = unique_repo.split("/")[-1]
     names = _package_repo(project_dir, prefix)
-    _manifest(project_dir, registry, "\n[description]\nentry_readme = false\n" + _package_entries(names))
+    _manifest(
+        project_dir,
+        registry,
+        "\n[description]\nentry_readme = false\n" + _package_entries(names),
+    )
     runner = grim_at(project_dir)
     off = runner.json("publish")["items"]
     off_companions = {
-        kind: runner.json("fetch", f"{repo}:__grimoire")["content"] for kind, repo in _repos(registry, names).items()
+        kind: runner.json("fetch", f"{repo}:__grimoire")["content"]
+        for kind, repo in _repos(registry, names).items()
     }
 
     _manifest(project_dir, registry, _package_entries(names))
     on = runner.json("publish", "--force")["items"]
 
     assert {r["status"] for r in off} == {"pushed"}, off
-    assert {r["status"] for r in on} == {"pushed"}, "--force must push, or the digests below compare nothing"
+    assert {r["status"] for r in on} == {"pushed"}, (
+        "--force must push, or the digests below compare nothing"
+    )
     assert {r["ref"]: r["digest"] for r in on} == {r["ref"]: r["digest"] for r in off}
     for kind, repo in _repos(registry, names).items():
         used = runner.json("fetch", f"{repo}:__grimoire")["content"]
@@ -869,9 +962,13 @@ def _publish_with_unusable_readme(runner, project_dir: Path, registry: str, name
     result = runner.run("publish", format="json")
     assert result.returncode == 0, result.stderr
     assert "was not used as its README" in result.stderr, result.stderr
-    assert "Make it a regular file inside the manifest directory" in result.stderr, result.stderr
+    assert "Make it a regular file inside the manifest directory" in result.stderr, (
+        result.stderr
+    )
     assert "set `entry_readme = false`" in result.stderr, result.stderr
-    assert runner.json("fetch", f"{registry}/rules/{name}:__grimoire")["content"] == README
+    assert (
+        runner.json("fetch", f"{registry}/rules/{name}:__grimoire")["content"] == README
+    )
     return result
 
 
@@ -881,17 +978,23 @@ def test_a_package_readme_that_is_not_a_regular_file_is_skipped_with_a_warning(
     """A directory where the package README should be: the publish still exits
     0, the warning says why and what to do, and the top-level README stays."""
     name = f"{unique_repo.split('/')[-1]}-style"
-    _write(project_dir / "rules" / f"{name}.md", "---\npaths: ['**/*.md']\n---\n# rule\n")
+    _write(
+        project_dir / "rules" / f"{name}.md", "---\npaths: ['**/*.md']\n---\n# rule\n"
+    )
     # Empty, so the rule's directory holds no file a rule may no longer ship.
     (project_dir / "rules" / name / "README.md").mkdir(parents=True)
     _write(project_dir / "README.md", README)
 
-    result = _publish_with_unusable_readme(grim_at(project_dir), project_dir, registry, name)
+    result = _publish_with_unusable_readme(
+        grim_at(project_dir), project_dir, registry, name
+    )
 
     assert "(not a regular file)" in result.stderr, result.stderr
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="creating a symlink needs privileges on Windows")
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="creating a symlink needs privileges on Windows"
+)
 def test_a_package_readme_symlinked_out_of_the_tree_is_skipped_with_a_warning(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
@@ -899,14 +1002,18 @@ def test_a_package_readme_symlinked_out_of_the_tree_is_skipped_with_a_warning(
     read: the warning names the containment cause once and the top-level
     README stays."""
     name = f"{unique_repo.split('/')[-1]}-style"
-    _write(project_dir / "rules" / f"{name}.md", "---\npaths: ['**/*.md']\n---\n# rule\n")
+    _write(
+        project_dir / "rules" / f"{name}.md", "---\npaths: ['**/*.md']\n---\n# rule\n"
+    )
     outside = project_dir.parent / f"{name}-secret.md"
     _write(outside, "# outside the tree\n")
     (project_dir / "rules" / name).mkdir(parents=True)
     os.symlink(outside, project_dir / "rules" / name / "README.md")
     _write(project_dir / "README.md", README)
 
-    result = _publish_with_unusable_readme(grim_at(project_dir), project_dir, registry, name)
+    result = _publish_with_unusable_readme(
+        grim_at(project_dir), project_dir, registry, name
+    )
 
     assert "path resolves outside the base directory" in result.stderr, result.stderr
     assert result.stderr.count(f"rules/{name}/README.md") == 1, result.stderr
@@ -923,7 +1030,9 @@ def test_entry_readme_sibling_file_is_published(
     """A rule with no directory of its own takes `rules/<n>.README.md`."""
     prefix = unique_repo.split("/")[-1]
     name = f"{prefix}-sib"
-    _write(project_dir / "rules" / f"{name}.md", "---\npaths: ['**/*.md']\n---\n# rule\n")
+    _write(
+        project_dir / "rules" / f"{name}.md", "---\npaths: ['**/*.md']\n---\n# rule\n"
+    )
     _write(project_dir / "rules" / f"{name}.README.md", "# sibling readme\n")
     _write(project_dir / "README.md", README)
     _manifest(project_dir, registry, f'\n[rules.{name}]\nversion = "0.1.0"\n')
@@ -931,7 +1040,10 @@ def test_entry_readme_sibling_file_is_published(
     runner = grim_at(project_dir)
     runner.json("publish")
 
-    assert runner.json("fetch", f"{registry}/rules/{name}:__grimoire")["content"] == "# sibling readme\n"
+    assert (
+        runner.json("fetch", f"{registry}/rules/{name}:__grimoire")["content"]
+        == "# sibling readme\n"
+    )
 
 
 def test_entry_logo_in_skill_directory_wins_over_sibling_and_root(
@@ -942,7 +1054,11 @@ def test_entry_logo_in_skill_directory_wins_over_sibling_and_root(
     prefix = unique_repo.split("/")[-1]
     name = f"{prefix}-logo"
     _skill(project_dir, name)
-    inside, beside, root = b"\x89PNG-inside\xff", b"\x89PNG-beside\xff", b"\x89PNG-root\xff"
+    inside, beside, root = (
+        b"\x89PNG-inside\xff",
+        b"\x89PNG-beside\xff",
+        b"\x89PNG-root\xff",
+    )
     (project_dir / "skills" / name / "logo.png").write_bytes(inside)
     (project_dir / "skills" / f"{name}.png").write_bytes(beside)
     (project_dir / "logo.png").write_bytes(root)
@@ -993,7 +1109,8 @@ def test_entry_readme_false_keeps_entry_logo(
     _manifest(
         project_dir,
         registry,
-        "\n[description]\nentry_readme = false\n" f'\n[skills.{name}]\nversion = "0.1.0"\n',
+        "\n[description]\nentry_readme = false\n"
+        f'\n[skills.{name}]\nversion = "0.1.0"\n',
     )
 
     runner = grim_at(project_dir)

@@ -217,13 +217,18 @@ def make_dependent(
     digest = push_manifest(
         repo,
         tag,
-        [_content_layer(kind, content), (_REQUIRES_LAYER_MEDIA_TYPE, members_layer(requires))],
+        [
+            _content_layer(kind, content),
+            (_REQUIRES_LAYER_MEDIA_TYPE, members_layer(requires)),
+        ],
         {"com.grimoire.kind": kind, **(annotations or {})},
     )
     return PublishedArtifact(repo=repo, tag=tag, digest=digest, kind=kind)
 
 
-def _content_layer(kind: str, content: dict[str, str | bytes] | bytes) -> tuple[str, bytes]:
+def _content_layer(
+    kind: str, content: dict[str, str | bytes] | bytes
+) -> tuple[str, bytes]:
     """The kind's content layer: raw bytes for an MCP descriptor, else a tar of the file tree."""
     blob = content if isinstance(content, bytes) else tar_of(content)
     return (_MCP_LAYER_MEDIA_TYPE if kind == "mcp" else LAYER_MEDIA_TYPE, blob)
@@ -274,7 +279,10 @@ def _push_annotated(
     if requires is not None:
         return make_dependent(repo, tag, kind, files, requires, annotations=annotations)
     digest = push_manifest(
-        repo, tag, [_content_layer(kind, files)], {"com.grimoire.kind": kind, **annotations}
+        repo,
+        tag,
+        [_content_layer(kind, files)],
+        {"com.grimoire.kind": kind, **annotations},
     )
     return PublishedArtifact(repo=repo, tag=tag, digest=digest, kind=kind)
 
@@ -380,7 +388,9 @@ def release_with_grim(
         else:
             target.write_text(content, encoding="utf-8", newline="\n")
     reference = f"{REGISTRY_HOST}/{repo}:{version}"
-    return runner.json("release", str(source / roots.pop()), reference, "--kind", kind, *flags)
+    return runner.json(
+        "release", str(source / roots.pop()), reference, "--kind", kind, *flags
+    )
 
 
 def make_hook(
@@ -433,7 +443,9 @@ SETTINGS_LAYER_MEDIA_TYPE = "application/vnd.grimoire.settings.v1+json"
 
 def settings_layer(document: dict) -> bytes:
     """The canonical settings layer: pretty JSON, sorted keys, trailing newline."""
-    return (json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
+    return (
+        json.dumps(document, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    ).encode()
 
 
 def make_settings(
@@ -470,9 +482,12 @@ def strip_unknown_hook_members(path: Path) -> None:
     for groups in document.get("hooks", {}).values():
         for group in groups:
             group["hooks"] = [
-                {key: item[key] for key in _CLIENT_HOOK_MEMBERS if key in item} for item in group.get("hooks", [])
+                {key: item[key] for key in _CLIENT_HOOK_MEMBERS if key in item}
+                for item in group.get("hooks", [])
             ]
-    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(
+        json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 # Vendor config-dir variables for the settings clients that have one, each
@@ -487,7 +502,9 @@ _SETTINGS_ROOTS = {
 }
 
 
-def settings_sandbox(base: Path, home: Path | None = None) -> tuple[dict[str, str], dict[str, Path]]:
+def settings_sandbox(
+    base: Path, home: Path | None = None
+) -> tuple[dict[str, str], dict[str, Path]]:
     """Seed harness roots for every settings client under ``base`` and ``home``.
 
     Returns ``(env, roots)``: ``env`` holds the vendor variables to merge into
@@ -821,7 +838,9 @@ def printed_argv(command: str) -> list[str]:
             i = end + 1
         elif command[i] == "'":
             word, i = [], i + 1
-            while command[i] not in _SINGLE_QUOTES or command[i + 1 : i + 2] == command[i]:
+            while (
+                command[i] not in _SINGLE_QUOTES or command[i + 1 : i + 2] == command[i]
+            ):
                 word.append(command[i])
                 i += 2 if command[i] in _SINGLE_QUOTES else 1
             words.append("".join(word))

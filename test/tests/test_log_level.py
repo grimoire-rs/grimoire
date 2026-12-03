@@ -8,6 +8,7 @@ probe: it needs no registry, and with no hook declared grim itself logs one
 DEBUG line. A line from the runtime beneath grim is no probe: the only one
 `grim --global context` gets is the Unix signal driver's, so Windows prints none.
 """
+
 from __future__ import annotations
 
 from src.runner import GrimRunner
@@ -79,7 +80,9 @@ def _env_notice(result, value: str) -> list[str]:
     return [line for line in result.stderr.splitlines() if value in line]
 
 
-def test_unparsable_grim_log_is_reported_once_and_the_run_continues(grim: GrimRunner) -> None:
+def test_unparsable_grim_log_is_reported_once_and_the_run_continues(
+    grim: GrimRunner,
+) -> None:
     result = _run(grim, env="foo=bar")
 
     assert result.returncode == 0
@@ -89,7 +92,9 @@ def test_unparsable_grim_log_is_reported_once_and_the_run_continues(grim: GrimRu
     assert "Hook" in result.stdout, "the command still ran"
 
 
-def test_grim_log_level_typo_is_reported_once_and_the_run_continues(grim: GrimRunner) -> None:
+def test_grim_log_level_typo_is_reported_once_and_the_run_continues(
+    grim: GrimRunner,
+) -> None:
     result = _run(grim, env="debgu")
 
     assert result.returncode == 0

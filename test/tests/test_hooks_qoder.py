@@ -14,6 +14,7 @@ arms qoder in its per-clone file; codex and copilot stay global-only), **S-105**
 Qoder hooks, keys and grim's MCP entry survive arm, re-arm and uninstall) and
 **C-124** (a re-converge writes zero bytes to all four surfaces).
 """
+
 from __future__ import annotations
 
 import json
@@ -28,7 +29,8 @@ from src.helpers import make_artifact, strip_unknown_hook_members, write_config
 from src.runner import GrimRunner
 
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 HOOK_TOML = """\
@@ -91,7 +93,9 @@ def _publish_hook(unique_repo: str):
     )
 
 
-def _declare_globally(runner: GrimRunner, hooks: dict[str, str], mcp: dict[str, str] | None = None) -> None:
+def _declare_globally(
+    runner: GrimRunner, hooks: dict[str, str], mcp: dict[str, str] | None = None
+) -> None:
     lines = []
     if mcp:
         lines += ["[mcp]", *(f'{name} = "{ref}"' for name, ref in mcp.items()), ""]
@@ -100,7 +104,9 @@ def _declare_globally(runner: GrimRunner, hooks: dict[str, str], mcp: dict[str, 
     lines += ["[options.experimental]", "hooks = true", ""]
     home = Path(runner.grim_home)
     home.mkdir(parents=True, exist_ok=True)
-    (home / "grimoire.toml").write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    (home / "grimoire.toml").write_text(
+        "\n".join(lines), encoding="utf-8", newline="\n"
+    )
 
 
 def _surfaces(home: Path) -> dict[str, Path]:
@@ -116,7 +122,9 @@ def _surfaces(home: Path) -> dict[str, Path]:
 def _detect(home: Path, clients: list[str]) -> None:
     """Make each client detected at global scope (copilot keys on its skills root)."""
     for client in clients:
-        marker = home / ".copilot" / "skills" if client == "copilot" else home / f".{client}"
+        marker = (
+            home / ".copilot" / "skills" if client == "copilot" else home / f".{client}"
+        )
         marker.mkdir(parents=True, exist_ok=True)
 
 
@@ -124,7 +132,11 @@ def _rows(runner: GrimRunner) -> list[dict]:
     path = Path(runner.grim_home) / "hooks" / "dispatch.json"
     if not path.is_file():
         return []
-    return [row for root in json.loads(path.read_text(encoding="utf-8"))["roots"].values() for row in root["hooks"]]
+    return [
+        row
+        for root in json.loads(path.read_text(encoding="utf-8"))["roots"].values()
+        for row in root["hooks"]
+    ]
 
 
 def _marked(settings: dict) -> list[dict]:
@@ -137,7 +149,9 @@ def _marked(settings: dict) -> list[dict]:
     ]
 
 
-def _release_mcp(runner: GrimRunner, tmp_path: Path, registry: str, unique_repo: str) -> str:
+def _release_mcp(
+    runner: GrimRunner, tmp_path: Path, registry: str, unique_repo: str
+) -> str:
     descriptor = tmp_path / "src" / "mcp" / "grim-mcp.toml"
     descriptor.parent.mkdir(parents=True, exist_ok=True)
     descriptor.write_text(MCP_TOML, encoding="utf-8", newline="\n")
@@ -176,7 +190,12 @@ def test_global_arming_across_clients(grim, registry: str, unique_repo: str) -> 
     item = next(i for i in status["items"] if i["kind"] == "hook")
     causes = [(a["client"], a["cause"]) for a in item.get("arming", [])]
     assert ("codex", "client-trust-pending") in causes, item
-    assert sorted(r["client"] for r in _rows(grim)) == ["claude", "codex", "copilot", "qoder"], _rows(grim)
+    assert sorted(r["client"] for r in _rows(grim)) == [
+        "claude",
+        "codex",
+        "copilot",
+        "qoder",
+    ], _rows(grim)
 
     surfaces = _surfaces(home)
     qoder = json.loads(surfaces["qoder"].read_text(encoding="utf-8"))
@@ -186,32 +205,52 @@ def test_global_arming_across_clients(grim, registry: str, unique_repo: str) -> 
     # C-017/C-N13 (PD-9): Qoder takes the shell form, `<abs launcher> <client>
     # <event> <root>` as one string; the root is the single opaque table key.
     launcher = Path(grim.grim_home) / "hooks" / "grim-hook"
-    (token,) = json.loads((launcher.parent / "dispatch.json").read_text(encoding="utf-8"))["roots"]
+    (token,) = json.loads(
+        (launcher.parent / "dispatch.json").read_text(encoding="utf-8")
+    )["roots"]
     assert element["type"] == "command", element
-    assert shlex.split(element["command"]) == [str(launcher), "qoder", "PreToolUse", token], element
-    assert "args" not in element, f"qoder has no exec form and must stay a shell string: {element}"
+    assert shlex.split(element["command"]) == [
+        str(launcher),
+        "qoder",
+        "PreToolUse",
+        token,
+    ], element
+    assert "args" not in element, (
+        f"qoder has no exec form and must stay a shell string: {element}"
+    )
     assert element["timeout"] == 5, "qoder's timeout is seconds, like claude's"
     assert len(_marked(json.loads(surfaces["claude"].read_text(encoding="utf-8")))) == 1
     for client in ("codex", "copilot"):
-        assert "PreToolUse" in json.loads(surfaces[client].read_text(encoding="utf-8"))["hooks"], client
+        assert (
+            "PreToolUse"
+            in json.loads(surfaces[client].read_text(encoding="utf-8"))["hooks"]
+        ), client
 
     # S-002 / C-124: a second install is byte-identical — registrations, the
     # dispatch table and the launcher (same inode, no rewrite) — and says so.
     table = launcher.parent / "dispatch.json"
     watched = {**surfaces, "launcher": launcher, "table": table}
-    before = {name: (path.read_bytes(), path.stat().st_mtime_ns) for name, path in watched.items()}
+    before = {
+        name: (path.read_bytes(), path.stat().st_mtime_ns)
+        for name, path in watched.items()
+    }
     inode = launcher.stat().st_ino
     again = grim.run("install", "--global", "--trust-hooks", format="json")
     assert again.returncode == 0, again.stderr
     hook_rows = [i for i in json.loads(again.stdout)["items"] if i["kind"] == "hook"]
     assert [r["status"] for r in hook_rows] == ["unchanged"], hook_rows
-    after = {name: (path.read_bytes(), path.stat().st_mtime_ns) for name, path in watched.items()}
+    after = {
+        name: (path.read_bytes(), path.stat().st_mtime_ns)
+        for name, path in watched.items()
+    }
     for name in watched:
         assert after[name] == before[name], f"C-124: a re-converge rewrote {name}"
     assert launcher.stat().st_ino == inode, "an unchanged launcher must not be replaced"
     # C-022 prints nothing on a converge that changed no registration string.
     assert "no longer trusts" not in again.stderr, again.stderr
-    status_row = next(i for i in grim.json("status", "--global")["items"] if i["kind"] == "hook")
+    status_row = next(
+        i for i in grim.json("status", "--global")["items"] if i["kind"] == "hook"
+    )
     assert status_row["state"] != "modified", status_row
 
 
@@ -232,18 +271,29 @@ def test_unparseable_surface_not_armed(grim, registry: str, unique_repo: str) ->
 
     result = grim.run("install", "--global", "--trust-hooks", check=False)
     assert result.returncode == 0, result.stderr
-    warnings = [line for line in result.stderr.splitlines() if "not armed for qoder" in line]
+    warnings = [
+        line for line in result.stderr.splitlines() if "not armed for qoder" in line
+    ]
     assert len(warnings) == 1 and "shell-guard" in warnings[0], result.stderr
-    assert broken.read_text(encoding="utf-8") == "{ this is not json", "an unparseable user config must never be rewritten"
+    assert broken.read_text(encoding="utf-8") == "{ this is not json", (
+        "an unparseable user config must never be rewritten"
+    )
     assert [r["client"] for r in _rows(grim)] == ["claude"], _rows(grim)
-    assert len(_marked(json.loads(_surfaces(home)["claude"].read_text(encoding="utf-8")))) == 1, "POSITIVE CONTROL"
+    assert (
+        len(_marked(json.loads(_surfaces(home)["claude"].read_text(encoding="utf-8"))))
+        == 1
+    ), "POSITIVE CONTROL"
 
     report = grim.json("install", "--global", "--trust-hooks")
     row = next(item for item in report["items"] if item["kind"] == "hook")
     assert [a["client"] for a in row["armed"]] == ["claude"], row
 
-    status = next(i for i in grim.json("status", "--global")["items"] if i["kind"] == "hook")
-    assert [(a["client"], a["cause"]) for a in status["arming"]] == [("qoder", "not-registered")], status
+    status = next(
+        i for i in grim.json("status", "--global")["items"] if i["kind"] == "hook"
+    )
+    assert [(a["client"], a["cause"]) for a in status["arming"]] == [
+        ("qoder", "not-registered")
+    ], status
 
 
 # ---------------------------------------------------------------------------
@@ -251,9 +301,13 @@ def test_unparseable_surface_not_armed(grim, registry: str, unique_repo: str) ->
 # ---------------------------------------------------------------------------
 
 
-def _project_install(grim_at, project_dir: Path, unique_repo: str, clients: str = '["qoder"]'):
+def _project_install(
+    grim_at, project_dir: Path, unique_repo: str, clients: str = '["qoder"]'
+):
     hook = _publish_hook(unique_repo)
-    write_config(project_dir, hooks={"shell-guard": hook.fq}, options={"clients": clients})
+    write_config(
+        project_dir, hooks={"shell-guard": hook.fq}, options={"clients": clients}
+    )
     (project_dir / ".qoder").mkdir(exist_ok=True)
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
@@ -273,15 +327,23 @@ def test_project_scope_arms_qoder_in_its_local_file_and_excludes_it(
 
     result = runner.run("install", "--trust-hooks", check=False)
     assert result.returncode == 0, result.stderr
-    local = json.loads((project_dir / ".qoder" / "settings.local.json").read_text(encoding="utf-8"))
+    local = json.loads(
+        (project_dir / ".qoder" / "settings.local.json").read_text(encoding="utf-8")
+    )
     assert len(_marked(local)) == 1, local
     assert not (project_dir / ".qoder" / "settings.json").exists()
-    exclude = (project_dir / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
+    exclude = (
+        (project_dir / ".git" / "info" / "exclude")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
     assert ".qoder/settings.local.json" in exclude, exclude
     assert [r["client"] for r in _rows(runner)] == ["qoder"]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="creating a directory symlink needs a privilege on Windows")
+@pytest.mark.skipif(
+    os.name == "nt", reason="creating a directory symlink needs a privilege on Windows"
+)
 def test_project_scope_never_writes_through_a_qoder_dir_linked_out_of_the_workspace(
     grim_at, project_dir: Path, registry: str, unique_repo: str, tmp_path: Path
 ) -> None:
@@ -297,7 +359,9 @@ def test_project_scope_never_writes_through_a_qoder_dir_linked_out_of_the_worksp
     result = runner.run("install", "--trust-hooks", check=False)
     assert result.returncode == 0, result.stderr
     assert list(outside.iterdir()) == [], "nothing may land behind the link"
-    assert any("not armed for qoder" in line for line in result.stderr.splitlines()), result.stderr
+    assert any("not armed for qoder" in line for line in result.stderr.splitlines()), (
+        result.stderr
+    )
     assert _rows(runner) == [], "nothing may arm through the link"
 
 
@@ -307,15 +371,25 @@ def test_project_scope_still_skips_codex_and_copilot(
     """**S-1403.** Codex and Copilot stay global-only: a project install writes
     nothing for them and the warning still points at `--global`; qoder arms.
     """
-    runner = _project_install(grim_at, project_dir, unique_repo, clients='["qoder", "codex", "copilot"]')
+    runner = _project_install(
+        grim_at, project_dir, unique_repo, clients='["qoder", "codex", "copilot"]'
+    )
 
     result = runner.run("install", "--trust-hooks", check=False)
     assert result.returncode == 0, result.stderr
     for client in ("codex", "copilot"):
-        warning = next((l for l in result.stderr.splitlines() if client in l and "--global" in l), "")
+        warning = next(
+            (l for l in result.stderr.splitlines() if client in l and "--global" in l),
+            "",
+        )
         assert "global-only" in warning, result.stderr
-    assert not (project_dir / ".codex").exists() and not (project_dir / ".copilot").exists()
-    assert [r["client"] for r in _rows(runner)] == ["qoder"], "POSITIVE CONTROL: qoder must arm"
+    assert (
+        not (project_dir / ".codex").exists()
+        and not (project_dir / ".copilot").exists()
+    )
+    assert [r["client"] for r in _rows(runner)] == ["qoder"], (
+        "POSITIVE CONTROL: qoder must arm"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -350,19 +424,32 @@ def test_user_hooks_and_the_mcp_entry_survive_arm_rearm_and_uninstall(
 
     def assert_user_bytes_kept(step: str) -> None:
         text = settings.read_text(encoding="utf-8")
-        assert text.startswith(user_prefix), f"{step}: bytes outside `hooks` moved\n{text}"
+        assert text.startswith(user_prefix), (
+            f"{step}: bytes outside `hooks` moved\n{text}"
+        )
         doc = json.loads(text)
         assert doc["theme"] == "dark", step
         assert doc["mcpServers"] == baseline["mcpServers"], f"{step}: {doc}"
-        user = [e for g in doc["hooks"]["PreToolUse"] for e in g["hooks"] if MARKER_KEY not in e]
+        user = [
+            e
+            for g in doc["hooks"]["PreToolUse"]
+            for e in g["hooks"]
+            if MARKER_KEY not in e
+        ]
         assert user == [{"type": "command", "command": "echo mine"}], f"{step}: {doc}"
-        mcp_row = next(i for i in grim.json("status", "--global")["items"] if i["name"] == "grim-mcp")
+        mcp_row = next(
+            i
+            for i in grim.json("status", "--global")["items"]
+            if i["name"] == "grim-mcp"
+        )
         assert mcp_row["state"] == "installed", f"{step}: {mcp_row}"
 
     _declare_globally(grim, {"shell-guard": hook.fq}, mcp={"grim-mcp": mcp})
     grim.run("lock", "--global")
     grim.json("install", "--global", "--client", "qoder", "--trust-hooks")
-    assert len(_marked(json.loads(settings.read_text(encoding="utf-8")))) == 1, "the hook did not arm"
+    assert len(_marked(json.loads(settings.read_text(encoding="utf-8")))) == 1, (
+        "the hook did not arm"
+    )
     assert_user_bytes_kept("arm")
 
     armed = settings.read_bytes()
@@ -371,9 +458,13 @@ def test_user_hooks_and_the_mcp_entry_survive_arm_rearm_and_uninstall(
     assert_user_bytes_kept("re-arm")
 
     grim.json("uninstall", "--global", "hook", "shell-guard")
-    assert _marked(json.loads(settings.read_text(encoding="utf-8"))) == [], "uninstall left grim's element behind"
+    assert _marked(json.loads(settings.read_text(encoding="utf-8"))) == [], (
+        "uninstall left grim's element behind"
+    )
     assert_user_bytes_kept("uninstall")
-    assert settings.read_text(encoding="utf-8") == baseline_text, "uninstall must restore the user's exact bytes"
+    assert settings.read_text(encoding="utf-8") == baseline_text, (
+        "uninstall must restore the user's exact bytes"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -392,7 +483,9 @@ def _dispatchers(settings: dict) -> list[dict]:
     ]
 
 
-def test_marker_loss_keeps_one_registration(grim, registry: str, unique_repo: str) -> None:
+def test_marker_loss_keeps_one_registration(
+    grim, registry: str, unique_repo: str
+) -> None:
     """Qoder's `settings.json` rewritten without grim's marker holds one element
     after the next install, marked again, and the uninstall leaves none behind."""
     home = Path(grim.home)
@@ -412,7 +505,9 @@ def test_marker_loss_keeps_one_registration(grim, registry: str, unique_repo: st
     grim.json("install", "--global", "--client", "qoder", "--trust-hooks")
 
     elements = _dispatchers(read())
-    assert len(elements) == 1, f"expected 1 dispatcher element, found {len(elements)}: {elements}"
+    assert len(elements) == 1, (
+        f"expected 1 dispatcher element, found {len(elements)}: {elements}"
+    )
     assert elements[0].get(MARKER_KEY) == MARKER_VALUE, elements
 
     grim.json("uninstall", "--global", "hook", "shell-guard")

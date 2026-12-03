@@ -103,7 +103,9 @@ _LOCK_HEAD = (
     'generated_by = "grim 0.16.0"\n'
     'generated_at = "2026-01-01T00:00:00Z"\n\n'
 )
-_SKILL_ENTRY = f'[[skill]]\nname = "a"\npinned = "localhost:5000/x/a@sha256:{"1" * 64}"\n'
+_SKILL_ENTRY = (
+    f'[[skill]]\nname = "a"\npinned = "localhost:5000/x/a@sha256:{"1" * 64}"\n'
+)
 _BUNDLE_ENTRY = (
     '[[bundle]]\nname = "b"\nrepo = "localhost:5000/x/b"\ntag = "1"\n'
     f'pinned = "localhost:5000/x/b@sha256:{"2" * 64}"\n'
@@ -124,7 +126,9 @@ _BUNDLE_ENTRY = (
 def test_old_grim_rejects_a_lock_with_dependency_fields(old, body):
     field = "requires" if "requires" in body else "transitive"
     write_config(old.cwd, skills={"a": "localhost:5000/x/a:1"})
-    (old.cwd / "grimoire.lock").write_text(_LOCK_HEAD + body, encoding="utf-8", newline="\n")
+    (old.cwd / "grimoire.lock").write_text(
+        _LOCK_HEAD + body, encoding="utf-8", newline="\n"
+    )
 
     result = old.run("status", check=False)
 
@@ -147,7 +151,9 @@ def test_old_grim_reads_a_lock_whose_bundle_member_is_a_bundle(
     member_key = 'kind = "skill"\nname = "member"'
     assert member_key in text, text
     (old.cwd / "grimoire.lock").write_text(
-        text.replace(member_key, 'kind = "bundle"\nname = "member"'), encoding="utf-8", newline="\n"
+        text.replace(member_key, 'kind = "bundle"\nname = "member"'),
+        encoding="utf-8",
+        newline="\n",
     )
 
     for command in ("status", "install"):

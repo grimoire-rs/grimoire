@@ -26,7 +26,8 @@ from src.helpers import make_artifact, write_config
 from src.hook_launcher import run_launcher
 
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and the payload fixtures are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and the payload fixtures are POSIX-only in v1",
 )
 
 ROOT = "0123456789abcdef0123456789abcdef"
@@ -79,7 +80,9 @@ def _recording_payload(tmp_path: Path, name: str) -> tuple[list[str], Path, Path
     payload_dir = tmp_path / "payloads" / name
     payload_dir.mkdir(parents=True)
     marker = tmp_path / f"{name}.marker"
-    (payload_dir / "guard.sh").write_text(f"#!/bin/sh\ncat > '{marker}'\n", encoding="utf-8", newline="\n")
+    (payload_dir / "guard.sh").write_text(
+        f"#!/bin/sh\ncat > '{marker}'\n", encoding="utf-8", newline="\n"
+    )
     return ["sh", str(payload_dir / "guard.sh")], marker, payload_dir
 
 
@@ -98,7 +101,10 @@ def _armed_project(grim_at, project_dir: Path, unique_repo: str):
     hook = make_artifact(
         f"{unique_repo}/shell-guard",
         "hook",
-        {"shell-guard/hook.toml": HOOK_TOML, "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\n"},
+        {
+            "shell-guard/hook.toml": HOOK_TOML,
+            "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\n",
+        },
         tag="1",
     )
     write_config(project_dir, hooks={"shell-guard": hook.fq})
@@ -110,18 +116,24 @@ def _armed_project(grim_at, project_dir: Path, unique_repo: str):
 
 def _claude_marked(project_dir: Path) -> bool:
     surface = project_dir / ".claude" / "settings.local.json"
-    return surface.is_file() and "hook-dispatcher" in surface.read_text(encoding="utf-8")
+    return surface.is_file() and "hook-dispatcher" in surface.read_text(
+        encoding="utf-8"
+    )
 
 
 def _run_hook(table: Path, root: str = ROOT):
     # The launcher reads the table beside itself; `table` is that file.
-    return run_launcher(table.parent / "grim-hook", "claude", "PreToolUse", root, stdin=PAYLOAD)
+    return run_launcher(
+        table.parent / "grim-hook", "claude", "PreToolUse", root, stdin=PAYLOAD
+    )
 
 
 def test_launcher_skips_an_unreadable_row_addressed_elsewhere_and_runs_the_rest(
     launcher: Path, grim_home: Path, tmp_path: Path
 ) -> None:
-    unknown_handler, unknown_marker, unknown_dir = _recording_payload(tmp_path, "unknown")
+    unknown_handler, unknown_marker, unknown_dir = _recording_payload(
+        tmp_path, "unknown"
+    )
     known_handler, known_marker, known_dir = _recording_payload(tmp_path, "known")
     table = _seed(
         grim_home,
@@ -132,11 +144,27 @@ def test_launcher_skips_an_unreadable_row_addressed_elsewhere_and_runs_the_rest(
                     ROOT: {
                         "root": "global",
                         "hooks": [
-                            _row("unknown", unknown_dir, unknown_handler, client="codex", tier="sentinel"),
                             _row(
-                                "unknown-handler", unknown_dir, [], client="codex", handler={"wasm": "guard.wasm"}
+                                "unknown",
+                                unknown_dir,
+                                unknown_handler,
+                                client="codex",
+                                tier="sentinel",
                             ),
-                            _row("other-event", unknown_dir, unknown_handler, event="Stop", tier="sentinel"),
+                            _row(
+                                "unknown-handler",
+                                unknown_dir,
+                                [],
+                                client="codex",
+                                handler={"wasm": "guard.wasm"},
+                            ),
+                            _row(
+                                "other-event",
+                                unknown_dir,
+                                unknown_handler,
+                                event="Stop",
+                                tier="sentinel",
+                            ),
                             _row("known", known_dir, known_handler),
                         ],
                     }
@@ -148,7 +176,9 @@ def test_launcher_skips_an_unreadable_row_addressed_elsewhere_and_runs_the_rest(
     result = _run_hook(table)
 
     assert result.returncode == 0, result.stderr
-    assert known_marker.exists(), f"a row this grim can read must still run\nstderr: {result.stderr}"
+    assert known_marker.exists(), (
+        f"a row this grim can read must still run\nstderr: {result.stderr}"
+    )
     assert not unknown_marker.exists(), "a row addressed elsewhere was run"
 
 
@@ -186,16 +216,28 @@ def test_launcher_refuses_when_a_selected_row_cannot_be_read(
     result = _run_hook(table)
 
     assert result.returncode == 65, result.stderr
-    assert not known_marker.exists(), "a selected unreadable row must refuse the dispatch, not be skipped"
+    assert not known_marker.exists(), (
+        "a selected unreadable row must refuse the dispatch, not be skipped"
+    )
     assert "unreadable" in result.stderr, result.stderr
 
 
-def test_launcher_refuses_a_newer_schema(launcher: Path, grim_home: Path, tmp_path: Path) -> None:
+def test_launcher_refuses_a_newer_schema(
+    launcher: Path, grim_home: Path, tmp_path: Path
+) -> None:
     handler, marker, payload_dir = _recording_payload(tmp_path, "known")
     table = _seed(
         grim_home,
         json.dumps(
-            {"schema": 2, "roots": {ROOT: {"root": "global", "hooks": [_row("known", payload_dir, handler)]}}}
+            {
+                "schema": 2,
+                "roots": {
+                    ROOT: {
+                        "root": "global",
+                        "hooks": [_row("known", payload_dir, handler)],
+                    }
+                },
+            }
         ),
     )
 
@@ -215,7 +257,10 @@ def test_launcher_treats_an_unknown_root_as_empty_even_beside_unreadable_roots(
             {
                 "schema": 1,
                 "roots": {
-                    ROOT: {"root": "global", "hooks": [_row("known", payload_dir, handler)]},
+                    ROOT: {
+                        "root": "global",
+                        "hooks": [_row("known", payload_dir, handler)],
+                    },
                     OTHER_ROOT: {"layout": "from a newer grim"},
                 },
             }
@@ -228,14 +273,20 @@ def test_launcher_treats_an_unknown_root_as_empty_even_beside_unreadable_roots(
 
     known = _run_hook(table)
     assert known.returncode == 0, known.stderr
-    assert marker.exists(), "another root this grim cannot read must not disarm this one"
+    assert marker.exists(), (
+        "another root this grim cannot read must not disarm this one"
+    )
 
 
 def test_install_keeps_another_workspaces_rows_it_cannot_read(
     grim_at, grim_home: Path, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
-    newer_row = _row("future", Path("/elsewhere/payload"), ["sh", "guard.sh"], event="FutureEvent")
-    known_row = _row("known", Path("/elsewhere/payload"), ["sh", "guard.sh"], env={"MODE": "strict"})
+    newer_row = _row(
+        "future", Path("/elsewhere/payload"), ["sh", "guard.sh"], event="FutureEvent"
+    )
+    known_row = _row(
+        "known", Path("/elsewhere/payload"), ["sh", "guard.sh"], env={"MODE": "strict"}
+    )
     other = {"root": "/elsewhere", "hooks": [newer_row, known_row]}
     table = _seed(grim_home, json.dumps({"schema": 1, "roots": {OTHER_ROOT: other}}))
     runner = _armed_project(grim_at, project_dir, unique_repo)
@@ -243,7 +294,9 @@ def test_install_keeps_another_workspaces_rows_it_cannot_read(
     runner.run("install", "--trust-hooks")
 
     roots = json.loads(table.read_text(encoding="utf-8"))["roots"]
-    assert roots[OTHER_ROOT] == other, "another workspace's rows must survive this install verbatim"
+    assert roots[OTHER_ROOT] == other, (
+        "another workspace's rows must survive this install verbatim"
+    )
     mine = [root for token, root in roots.items() if token != OTHER_ROOT]
     assert [row["id"] for root in mine for row in root["hooks"]] == ["guard"], roots
     assert _claude_marked(project_dir)
@@ -252,7 +305,9 @@ def test_install_keeps_another_workspaces_rows_it_cannot_read(
 def test_install_leaves_a_table_it_cannot_read_untouched_and_arms_nothing(
     grim_at, grim_home: Path, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
-    body = json.dumps({"schema": 2, "roots": {OTHER_ROOT: {"layout": "from a newer grim"}}})
+    body = json.dumps(
+        {"schema": 2, "roots": {OTHER_ROOT: {"layout": "from a newer grim"}}}
+    )
     table = _seed(grim_home, body)
     runner = _armed_project(grim_at, project_dir, unique_repo)
     runner.run("hook", "allow")
@@ -260,7 +315,9 @@ def test_install_leaves_a_table_it_cannot_read_untouched_and_arms_nothing(
     result = runner.run("install", check=False)
 
     assert result.returncode == 0, result.stderr
-    assert table.read_text(encoding="utf-8") == body, "a table this grim cannot read must never be written over"
+    assert table.read_text(encoding="utf-8") == body, (
+        "a table this grim cannot read must never be written over"
+    )
     assert str(table) in result.stderr, result.stderr
     assert not _claude_marked(project_dir)
     item = next(i for i in runner.json("status")["items"] if i["kind"] == "hook")

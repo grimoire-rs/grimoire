@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`--progress json` acceptance tests — NDJSON events on stderr."""
+
 from __future__ import annotations
 
 import json

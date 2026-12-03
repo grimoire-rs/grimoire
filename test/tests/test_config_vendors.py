@@ -22,6 +22,7 @@ The last two are one checker with two exit mappings — the same split
 No consumer reads ``shared_skills`` yet, so these tests assert the config
 plumbing and the capability gate, never install layout.
 """
+
 from __future__ import annotations
 
 import json
@@ -48,7 +49,9 @@ def _assert_error_envelope(result: object, code: str, exit_code: int) -> None:
     assert doc["error"]["message"], f"message carries the rendered chain: {doc}"
 
 
-def _write_config_with_vendor(project_dir: Path, name: str, shared_skills: bool) -> Path:
+def _write_config_with_vendor(
+    project_dir: Path, name: str, shared_skills: bool
+) -> Path:
     """Write a ``grimoire.toml`` carrying a hand-authored vendor table."""
     cfg = write_config(project_dir)
     with cfg.open("a") as fh:
@@ -93,15 +96,15 @@ def test_set_get_unset_round_trip(grim_at: object, project_dir: Path) -> None:
 
     runner.run("config", "unset", VENDOR_KEY)
     gone = runner.run("config", "get", VENDOR_KEY, check=False)
-    assert gone.returncode == 1, (
-        f"unset key must exit 1 again, got {gone.returncode}"
-    )
-    assert "[options.vendors.cursor]" not in (project_dir / "grimoire.toml").read_text(encoding="utf-8"), (
-        "unset must remove the vendor table from the written config"
-    )
+    assert gone.returncode == 1, f"unset key must exit 1 again, got {gone.returncode}"
+    assert "[options.vendors.cursor]" not in (project_dir / "grimoire.toml").read_text(
+        encoding="utf-8"
+    ), "unset must remove the vendor table from the written config"
 
 
-def test_set_false_persists_as_an_explicit_opt_out(grim_at: object, project_dir: Path) -> None:
+def test_set_false_persists_as_an_explicit_opt_out(
+    grim_at: object, project_dir: Path
+) -> None:
     """``false`` is not the default: unset auto-joins the shared pool, and
     ``false`` keeps the client's own directory even beside a pool writer.
 
@@ -135,8 +138,12 @@ def test_get_json_envelope(grim_at: object, project_dir: Path) -> None:
     runner.run("config", "set", VENDOR_KEY, "true")
 
     payload = runner.json("config", "get", VENDOR_KEY)
-    assert payload["key"] == VENDOR_KEY, f"key must round-trip verbatim; got {payload!r}"
-    assert payload["value"] == "true", f"value must be the stored value; got {payload!r}"
+    assert payload["key"] == VENDOR_KEY, (
+        f"key must round-trip verbatim; got {payload!r}"
+    )
+    assert payload["value"] == "true", (
+        f"value must be the stored value; got {payload!r}"
+    )
     assert payload["scope"] == "project", f"scope must be project; got {payload!r}"
 
 
@@ -146,7 +153,9 @@ def test_set_json_envelope(grim_at: object, project_dir: Path) -> None:
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     payload = runner.json("config", "set", VENDOR_KEY, "true")
-    assert payload["key"] == VENDOR_KEY, f"key must round-trip verbatim; got {payload!r}"
+    assert payload["key"] == VENDOR_KEY, (
+        f"key must round-trip verbatim; got {payload!r}"
+    )
     assert payload["value"] == "true", f"value must be reported; got {payload!r}"
     assert payload["dry_run"] is False, f"a real set is not a dry run; got {payload!r}"
 
@@ -158,7 +167,9 @@ def test_unset_json_envelope(grim_at: object, project_dir: Path) -> None:
     runner.run("config", "set", VENDOR_KEY, "true")
 
     payload = runner.json("config", "unset", VENDOR_KEY)
-    assert payload["key"] == VENDOR_KEY, f"key must round-trip verbatim; got {payload!r}"
+    assert payload["key"] == VENDOR_KEY, (
+        f"key must round-trip verbatim; got {payload!r}"
+    )
     assert payload["value"] is None, f"unset carries no value; got {payload!r}"
     assert payload["dry_run"] is False, f"unset has no dry-run surface; got {payload!r}"
 
@@ -169,7 +180,9 @@ def test_global_scope_round_trip(grim: object, grim_home: Path) -> None:
     Each command resolves exactly one scope — there is no merge — so the
     global surface needs its own coverage.
     """
-    (grim_home / "grimoire.toml").write_text("[skills]\n\n[rules]\n", encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+    )
     runner: GrimRunner = grim  # type: ignore[assignment]
 
     runner.run("config", "--global", "set", VENDOR_KEY, "true")
@@ -180,11 +193,18 @@ def test_global_scope_round_trip(grim: object, grim_home: Path) -> None:
     )
 
     payload = runner.json("config", "--global", "get", VENDOR_KEY)
-    assert payload["value"] == "true", f"global get must echo the value; got {payload!r}"
+    assert payload["value"] == "true", (
+        f"global get must echo the value; got {payload!r}"
+    )
     assert payload["scope"] == "global", f"scope must be global; got {payload!r}"
 
     result = runner.run(
-        "config", "--global", "set", "options.vendors.bogus.shared_skills", "true", check=False
+        "config",
+        "--global",
+        "set",
+        "options.vendors.bogus.shared_skills",
+        "true",
+        check=False,
     )
     assert result.returncode == 64, (
         f"the same key validation applies in global scope, got {result.returncode}; "
@@ -192,9 +212,9 @@ def test_global_scope_round_trip(grim: object, grim_home: Path) -> None:
     )
 
     runner.run("config", "--global", "unset", VENDOR_KEY)
-    assert "[options.vendors.cursor]" not in (grim_home / "grimoire.toml").read_text(encoding="utf-8"), (
-        "global unset must remove the vendor table"
-    )
+    assert "[options.vendors.cursor]" not in (grim_home / "grimoire.toml").read_text(
+        encoding="utf-8"
+    ), "global unset must remove the vendor table"
 
 
 def test_list_surfaces_set_vendor_key(grim_at: object, project_dir: Path) -> None:
@@ -230,7 +250,9 @@ def test_list_all_on_vendorless_config_adds_no_vendor_rows(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     payload = runner.json("config", "list", "--all")
-    vendor_rows = [i["key"] for i in payload["items"] if i["key"].startswith("options.vendors.")]
+    vendor_rows = [
+        i["key"] for i in payload["items"] if i["key"].startswith("options.vendors.")
+    ]
     assert vendor_rows == [], (
         f"--all must add no vendor rows to a config that names no vendor; got {vendor_rows!r}"
     )
@@ -263,7 +285,9 @@ def test_list_all_surfaces_declared_but_default_vendor_entry(
 # ---------------------------------------------------------------------------
 
 
-def test_unknown_vendor_name_in_key_exits_64(grim_at: object, project_dir: Path) -> None:
+def test_unknown_vendor_name_in_key_exits_64(
+    grim_at: object, project_dir: Path
+) -> None:
     """The vendor name is part of the KEY, so an unknown one is exit 64."""
     write_config(project_dir)
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
@@ -296,12 +320,16 @@ def test_unknown_vendor_name_in_key_exits_64(grim_at: object, project_dir: Path)
     _assert_error_envelope(as_json, "usage", 64)
 
 
-def test_unknown_vendor_name_on_get_exits_64(grim_at: object, project_dir: Path) -> None:
+def test_unknown_vendor_name_on_get_exits_64(
+    grim_at: object, project_dir: Path
+) -> None:
     """``get`` rejects an unknown vendor name at the same boundary as ``set``."""
     write_config(project_dir)
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
-    result = runner.run("config", "get", "options.vendors.bogus.shared_skills", check=False)
+    result = runner.run(
+        "config", "get", "options.vendors.bogus.shared_skills", check=False
+    )
     assert result.returncode == 64, (
         f"unknown vendor name must exit 64 on get, got {result.returncode}; "
         f"stderr: {result.stderr.strip()}"
@@ -344,7 +372,9 @@ def test_unknown_vendor_field_exits_64(grim_at: object, project_dir: Path) -> No
     write_config(project_dir)
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
-    result = runner.run("config", "set", "options.vendors.cursor.bogus", "true", check=False)
+    result = runner.run(
+        "config", "set", "options.vendors.cursor.bogus", "true", check=False
+    )
     assert result.returncode == 64, (
         f"unknown vendor field must exit 64 (UsageError), got {result.returncode}; "
         f"stderr: {result.stderr.strip()}"
@@ -368,12 +398,16 @@ def test_invalid_bool_value_exits_65(grim_at: object, project_dir: Path) -> None
         f"error must state the accepted values; got: {result.stderr!r}"
     )
 
-    as_json = runner.run("--format", "json", "config", "set", VENDOR_KEY, "yes", check=False)
+    as_json = runner.run(
+        "--format", "json", "config", "set", VENDOR_KEY, "yes", check=False
+    )
     assert as_json.returncode == 65
     _assert_error_envelope(as_json, "data", 65)
 
 
-def test_shared_skills_on_a_non_pool_client_exits_65(grim_at: object, project_dir: Path) -> None:
+def test_shared_skills_on_a_non_pool_client_exits_65(
+    grim_at: object, project_dir: Path
+) -> None:
     """Enabling ``shared_skills`` for a client that does not read the shared
     ``.agents/skills`` pool is a bad VALUE on a valid key — exit 65.
 
@@ -413,7 +447,9 @@ def test_shared_skills_on_a_non_pool_client_exits_65(grim_at: object, project_di
 
     # Nothing was written: the refusal is total, not partial.
     body = (project_dir / "grimoire.toml").read_text(encoding="utf-8")
-    assert "vendors" not in body, f"a refused set must persist nothing; config was:\n{body}"
+    assert "vendors" not in body, (
+        f"a refused set must persist nothing; config was:\n{body}"
+    )
 
 
 def test_shared_skills_false_on_a_non_pool_client_is_accepted(
@@ -494,7 +530,9 @@ def test_authored_unknown_vendor_exits_78(grim_at: object, project_dir: Path) ->
     _assert_error_envelope(as_json, "config", 78)
 
 
-def test_authored_unknown_vendor_field_exits_78(grim_at: object, project_dir: Path) -> None:
+def test_authored_unknown_vendor_field_exits_78(
+    grim_at: object, project_dir: Path
+) -> None:
     """``deny_unknown_fields`` covers the vendor table too (78)."""
     cfg = write_config(project_dir)
     with cfg.open("a") as fh:
@@ -536,7 +574,12 @@ def test_dry_run_rejects_unknown_vendor_with_same_code(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     result = runner.run(
-        "config", "set", "options.vendors.bogus.shared_skills", "true", "--dry-run", check=False
+        "config",
+        "set",
+        "options.vendors.bogus.shared_skills",
+        "true",
+        "--dry-run",
+        check=False,
     )
     assert result.returncode == 64, (
         f"dry-run must reject an unknown vendor with 64, got {result.returncode}; "

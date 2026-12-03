@@ -6,6 +6,7 @@ Regression coverage for the 1.0 exit-code contract: a missing explicit
 ``--config <path>`` must exit 79 (NotFound), not 74 (IoError), on every
 command path that loads the project config.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -25,9 +26,7 @@ CONFIG_COMMANDS = [
 ]
 
 
-@pytest.mark.parametrize(
-    "cmd", CONFIG_COMMANDS, ids=lambda c: "-".join(c)
-)
+@pytest.mark.parametrize("cmd", CONFIG_COMMANDS, ids=lambda c: "-".join(c))
 def test_missing_explicit_config_exits_79(
     grim: GrimRunner, tmp_path: Path, cmd: tuple[str, ...]
 ) -> None:

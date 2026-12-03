@@ -6,6 +6,7 @@ A part 0.15.1 wrote records no dependency edges. When an export refuses it
 (exit 65), the printed remedy names the pick of the stale row, not the
 whole-plugin update, which would also move every sibling pin whose tag moved.
 """
+
 from __future__ import annotations
 
 import json
@@ -61,17 +62,33 @@ def test_a_part_stale_dependency_remedy_relocks_only_the_stale_row(
         newline="\n",
     )
     old = GrimRunner(old_bin, home, cwd=work)
-    assert old.run("update", "--marketplace", "marketplace.toml", check=False).returncode == 0
+    assert (
+        old.run("update", "--marketplace", "marketplace.toml", check=False).returncode
+        == 0
+    )
     written = _pins(work)
     retag(f"{unique_repo}/z", "keep", z.digest)
     _skill(unique_repo, "z", "v2")
     current = GrimRunner(grim_at(work).binary, home, cwd=work)
-    export = ("export", "plugin", "--plugin", "team", "--client", "claude", "-o", "dist", "--force")
+    export = (
+        "export",
+        "plugin",
+        "--plugin",
+        "team",
+        "--client",
+        "claude",
+        "-o",
+        "dist",
+        "--force",
+    )
 
     refused = current.run(*export, check=False)
 
     assert refused.returncode == 65, refused.stderr
-    printed = re.search(r"run `(grim update --marketplace [^`]+)`, which relocks only it and its dependencies", refused.stderr)
+    printed = re.search(
+        r"run `(grim update --marketplace [^`]+)`, which relocks only it and its dependencies",
+        refused.stderr,
+    )
     assert printed, refused.stderr
     assert printed.group(1).endswith(" team:p"), printed.group(1)
     followed = current.run(*printed_argv(printed.group(1))[1:], check=False)
@@ -85,7 +102,9 @@ def test_a_part_stale_dependency_remedy_relocks_only_the_stale_row(
 def _local_skill(path: Path, name: str, body: str) -> None:
     path.mkdir(parents=True, exist_ok=True)
     (path / "SKILL.md").write_text(
-        f"---\nname: {name}\ndescription: d\n---\n# {body}\n", encoding="utf-8", newline="\n"
+        f"---\nname: {name}\ndescription: d\n---\n# {body}\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -96,10 +115,17 @@ def _drifted_local_beside_a_moved_sibling(
     z = _skill(unique_repo, "z")
     _local_skill(work / "skills" / "loc", "loc", "v1")
     (work / "marketplace.toml").write_text(
-        f"[plugins.team]\ninclude = {json.dumps(['./skills/loc', z.fq])}\n", encoding="utf-8", newline="\n"
+        f"[plugins.team]\ninclude = {json.dumps(['./skills/loc', z.fq])}\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(work)
-    assert runner.run("update", "--marketplace", "marketplace.toml", check=False).returncode == 0
+    assert (
+        runner.run(
+            "update", "--marketplace", "marketplace.toml", check=False
+        ).returncode
+        == 0
+    )
     written = _pins(work)
     retag(f"{unique_repo}/z", "keep", z.digest)
     _skill(unique_repo, "z", "v2")
@@ -115,8 +141,20 @@ def test_a_drifted_local_remedy_relocks_only_the_drifted_row(
     Found by review: it named the whole-plugin update, which moved `z` unsaid."""
     work = tmp_path / "work"
     work.mkdir()
-    runner, _, written = _drifted_local_beside_a_moved_sibling(grim_at, work, unique_repo)
-    export = ("export", "plugin", "--plugin", "team", "--client", "claude", "-o", "dist", "--force")
+    runner, _, written = _drifted_local_beside_a_moved_sibling(
+        grim_at, work, unique_repo
+    )
+    export = (
+        "export",
+        "plugin",
+        "--plugin",
+        "team",
+        "--client",
+        "claude",
+        "-o",
+        "dist",
+        "--force",
+    )
 
     refused = runner.run(*export, check=False)
 
@@ -149,17 +187,30 @@ def test_a_stale_part_pick_remedy_says_the_whole_plugin_update_moves_moved_tags(
     work = tmp_path / "work"
     work.mkdir()
     manifest = work / "marketplace.toml"
-    manifest.write_text(f"[plugins.team]\ninclude = {json.dumps([a.fq, z.fq])}\n", encoding="utf-8", newline="\n")
+    manifest.write_text(
+        f"[plugins.team]\ninclude = {json.dumps([a.fq, z.fq])}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = grim_at(work)
-    assert runner.run("update", "--marketplace", "marketplace.toml", check=False).returncode == 0
+    assert (
+        runner.run(
+            "update", "--marketplace", "marketplace.toml", check=False
+        ).returncode
+        == 0
+    )
     written = _pins(work)
     retag(f"{unique_repo}/z", "keep", z.digest)
     moved = _skill(unique_repo, "z", "v2")
     manifest.write_text(
-        f"[plugins.team]\ninclude = {json.dumps([a.fq, z.fq, extra.fq])}\n", encoding="utf-8", newline="\n"
+        f"[plugins.team]\ninclude = {json.dumps([a.fq, z.fq, extra.fq])}\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
-    refused = runner.run("update", "--marketplace", "marketplace.toml", "team:a", check=False)
+    refused = runner.run(
+        "update", "--marketplace", "marketplace.toml", "team:a", check=False
+    )
 
     assert refused.returncode == 65, refused.stderr
     printed = re.search(
@@ -171,7 +222,9 @@ def test_a_stale_part_pick_remedy_says_the_whole_plugin_update_moves_moved_tags(
     assert followed.returncode == 0, followed.stderr
     after = _pins(work)
     assert after["a"] == written["a"] and "extra" in after, after
-    assert after["z"] == moved.digest != written["z"], "the printed update did not move z"
+    assert after["z"] == moved.digest != written["z"], (
+        "the printed update did not move z"
+    )
 
 
 def test_a_stale_part_pick_remedy_refuses_with_78_where_two_bundles_then_list_different_versions(
@@ -193,18 +246,31 @@ def test_a_stale_part_pick_remedy_refuses_with_78_where_two_bundles_then_list_di
     work = tmp_path / "work"
     work.mkdir()
     manifest = work / "marketplace.toml"
-    manifest.write_text(f"[plugins.team]\ninclude = {json.dumps([p1.fq, p2.fq])}\n", encoding="utf-8", newline="\n")
+    manifest.write_text(
+        f"[plugins.team]\ninclude = {json.dumps([p1.fq, p2.fq])}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = grim_at(work)
-    assert runner.run("update", "--marketplace", "marketplace.toml", check=False).returncode == 0
+    assert (
+        runner.run(
+            "update", "--marketplace", "marketplace.toml", check=False
+        ).returncode
+        == 0
+    )
     retag(f"{unique_repo}/p2", "keep", p2.digest)
     make_bundle(f"{unique_repo}/p2", [("skill", "x", x2.fq)], tag="1")
     manifest.write_text(
-        f"[plugins.team]\ninclude = {json.dumps([p1.fq, p2.fq, extra.fq])}\n", encoding="utf-8", newline="\n"
+        f"[plugins.team]\ninclude = {json.dumps([p1.fq, p2.fq, extra.fq])}\n",
+        encoding="utf-8",
+        newline="\n",
     )
     lock = work / "marketplace.lock"
     written = lock.read_text(encoding="utf-8")
 
-    refused = runner.run("update", "--marketplace", "marketplace.toml", "team:y", check=False)
+    refused = runner.run(
+        "update", "--marketplace", "marketplace.toml", "team:y", check=False
+    )
 
     assert refused.returncode == 65, refused.stderr
     printed = re.search(
@@ -215,7 +281,9 @@ def test_a_stale_part_pick_remedy_refuses_with_78_where_two_bundles_then_list_di
     assert printed, refused.stderr
     followed = runner.run(*printed_argv(printed.group(1))[1:], check=False)
     assert followed.returncode == 78, followed.stderr
-    assert "drop one of these bundles from plugin 'team'" in followed.stderr, followed.stderr
+    assert "drop one of these bundles from plugin 'team'" in followed.stderr, (
+        followed.stderr
+    )
     assert lock.read_text(encoding="utf-8") == written
 
 
@@ -230,7 +298,9 @@ def test_a_held_requirement_remedy_names_the_pick_first_and_says_what_the_whole_
     """
     held = _skill(unique_repo, "held")
     files = {"y/SKILL.md": "---\nname: y\ndescription: d\n---\n# y\n"}
-    y = make_dependent(f"{unique_repo}/y", "1", "skill", files, [("skill", "held", held.fq)])
+    y = make_dependent(
+        f"{unique_repo}/y", "1", "skill", files, [("skill", "held", held.fq)]
+    )
     z = _skill(unique_repo, "z")
     pack = make_bundle(f"{unique_repo}/pack", [("skill", "held", held.fq)], tag="1")
     pk2 = make_bundle(f"{unique_repo}/pk2", [("skill", "y", y.fq)], tag="1")
@@ -244,14 +314,19 @@ def test_a_held_requirement_remedy_names_the_pick_first_and_says_what_the_whole_
         newline="\n",
     )
     old = GrimRunner(old_bin, home, cwd=work)
-    assert old.run("update", "--marketplace", "marketplace.toml", check=False).returncode == 0
+    assert (
+        old.run("update", "--marketplace", "marketplace.toml", check=False).returncode
+        == 0
+    )
     written = _pins(work)
     held_files = {"held/SKILL.md": "---\nname: held\ndescription: d\n---\n# v2\n"}
     held2 = make_artifact(f"{unique_repo}/held", "skill", held_files, tag="2")
     retag(f"{unique_repo}/pack", "keep", pack.digest)
     make_bundle(f"{unique_repo}/pack", [("skill", "held", held2.fq)], tag="1")
     retag(f"{unique_repo}/y", "keep", y.digest)
-    make_dependent(f"{unique_repo}/y", "1", "skill", files, [("skill", "held", held2.fq)])
+    make_dependent(
+        f"{unique_repo}/y", "1", "skill", files, [("skill", "held", held2.fq)]
+    )
     retag(f"{unique_repo}/z", "keep", z.digest)
     moved = _skill(unique_repo, "z", "v2")
     current = GrimRunner(grim_at(work).binary, home, cwd=work)
@@ -291,10 +366,17 @@ def test_a_gone_pin_remedy_says_the_whole_plugin_update_moves_moved_tags(
     work = tmp_path / "work"
     work.mkdir()
     (work / "marketplace.toml").write_text(
-        f"[plugins.team]\ninclude = {json.dumps([a.fq, z.fq, extra.fq])}\n", encoding="utf-8", newline="\n"
+        f"[plugins.team]\ninclude = {json.dumps([a.fq, z.fq, extra.fq])}\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(work)
-    assert runner.run("update", "--marketplace", "marketplace.toml", check=False).returncode == 0
+    assert (
+        runner.run(
+            "update", "--marketplace", "marketplace.toml", check=False
+        ).returncode
+        == 0
+    )
     written = _pins(work)
     gone = _skill(unique_repo, "a", "v2")
     retag(f"{unique_repo}/z", "keep", z.digest)
@@ -303,7 +385,9 @@ def test_a_gone_pin_remedy_says_the_whole_plugin_update_moves_moved_tags(
     home.mkdir()
     elsewhere = GrimRunner(runner.binary, home, cwd=work)
 
-    refused = elsewhere.run("update", "--marketplace", "marketplace.toml", "team:extra", check=False)
+    refused = elsewhere.run(
+        "update", "--marketplace", "marketplace.toml", "team:extra", check=False
+    )
 
     assert refused.returncode == 79, refused.stderr
     printed = re.search(
@@ -317,4 +401,6 @@ def test_a_gone_pin_remedy_says_the_whole_plugin_update_moves_moved_tags(
     assert followed.returncode == 0, followed.stderr
     after = _pins(work)
     assert after["a"] == gone.digest != written["a"], after
-    assert after["z"] == moved.digest != written["z"], "the printed update did not move z"
+    assert after["z"] == moved.digest != written["z"], (
+        "the printed update did not move z"
+    )

@@ -27,9 +27,13 @@ from src import runner as grim_runner
 from src.helpers import PROJECT_ROOT
 from src.runner import GrimRunner
 
-pytestmark = pytest.mark.skipif(os.name == "nt", reason="the page's fences are POSIX shell")
+pytestmark = pytest.mark.skipif(
+    os.name == "nt", reason="the page's fences are POSIX shell"
+)
 
-PAGE = PROJECT_ROOT / "docs" / "src" / "content" / "docs" / "guides" / "share-settings.md"
+PAGE = (
+    PROJECT_ROOT / "docs" / "src" / "content" / "docs" / "guides" / "share-settings.md"
+)
 KEY = "guide-share-settings"
 PAGE_REGISTRY = "localhost:5000/"
 TEAMMATE_SECTION = "teammates"
@@ -38,7 +42,10 @@ LOCAL = Path(".claude") / "settings.local.json"
 EXITS = [0] * 12 + [65] + [0] * 4
 SHOWN = 8
 MARKETPLACE = {"source": {"source": "github", "repo": "acme/plugins"}}
-CODEX_MARKETPLACE = {"source": "https://github.com/acme/plugins.git", "source_type": "git"}
+CODEX_MARKETPLACE = {
+    "source": "https://github.com/acme/plugins.git",
+    "source_type": "git",
+}
 
 _SECTION = re.compile(r"^##\s.*\{#(?P<anchor>[a-z0-9-]+)\}\s*$")
 _FENCE_OPEN = re.compile(r"^[ \t]*```(?P<info>\S*)\s*$")
@@ -102,8 +109,12 @@ def _steps(fences: list[Fence]) -> list[Step]:
         if fence.lang == "bash-run":
             steps.append(Step(fence.body, fence.section))
             continue
-        assert fence.lang in ("text", "json"), f"line {fence.line}: a {fence.lang!r} fence is neither run nor shown"
-        assert steps and steps[-1].shown is None, f"line {fence.line}: shown output with no command of its own"
+        assert fence.lang in ("text", "json"), (
+            f"line {fence.line}: a {fence.lang!r} fence is neither run nor shown"
+        )
+        assert steps and steps[-1].shown is None, (
+            f"line {fence.line}: shown output with no command of its own"
+        )
         steps[-1].shown = fence
     return steps
 
@@ -139,12 +150,19 @@ def _teammate(binary: Path, project_dir: Path, tmp_path: Path) -> GrimRunner:
     quiet = mate.run("install")
     assert not (clone / LOCAL).exists(), quiet.stderr
     status = mate.run("status")
-    assert "gated" in status.stdout and "workspace-not-consented" in status.stdout, status.stdout
+    assert "gated" in status.stdout and "workspace-not-consented" in status.stdout, (
+        status.stdout
+    )
     return mate
 
 
 def test_the_guide_runs_end_to_end(
-    grim_at, grim_binary: Path, project_dir: Path, registry: str, unique_repo: str, tmp_path: Path
+    grim_at,
+    grim_binary: Path,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    tmp_path: Path,
 ) -> None:
     if grim_runner.HOST_MANAGED_CLAUDE_CONFIG_DIR:
         pytest.skip(
@@ -155,10 +173,14 @@ def test_the_guide_runs_end_to_end(
     unbound = [(fence.line, fence.lang) for fence in fences if not fence.bound]
     assert not unbound, f"fences without the {KEY} binding: {unbound}"
     steps = _steps(fences)
-    assert len(fences) == len(EXITS) + SHOWN, f"the page gained or lost a fence: {[(f.line, f.lang) for f in fences]}"
+    assert len(fences) == len(EXITS) + SHOWN, (
+        f"the page gained or lost a fence: {[(f.line, f.lang) for f in fences]}"
+    )
     assert len(steps) == len(EXITS), [step.command for step in steps]
     assert sum(1 for step in steps if step.shown is not None) == SHOWN
-    assert [step.section for step in steps].count(TEAMMATE_SECTION) == 1, "the teammate section runs one command"
+    assert [step.section for step in steps].count(TEAMMATE_SECTION) == 1, (
+        "the teammate section runs one command"
+    )
 
     lead = grim_at(project_dir)
     lead.run("init")
@@ -188,7 +210,9 @@ def test_the_guide_runs_end_to_end(
             cwd=runner.cwd,
             check=False,
         )
-        assert result.returncode == exit_code, f"{step.command}\nstdout: {result.stdout}\nstderr: {result.stderr}"
+        assert result.returncode == exit_code, (
+            f"{step.command}\nstdout: {result.stdout}\nstderr: {result.stderr}"
+        )
         if exit_code == 65:
             assert "rerun with --force to change them" in result.stderr, result.stderr
         if step.shown is not None:
@@ -196,8 +220,12 @@ def test_the_guide_runs_end_to_end(
 
     # The marketplace reaches each harness's own file, under that harness's key.
     home = lead.home
-    claude = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    copilot = json.loads((home / ".copilot" / "settings.json").read_text(encoding="utf-8"))
+    claude = json.loads(
+        (home / ".claude" / "settings.json").read_text(encoding="utf-8")
+    )
+    copilot = json.loads(
+        (home / ".copilot" / "settings.json").read_text(encoding="utf-8")
+    )
     codex = tomllib.loads((home / ".codex" / "config.toml").read_text(encoding="utf-8"))
     assert claude["extraKnownMarketplaces"] == {"acme": MARKETPLACE}
     assert copilot["extraKnownMarketplaces"] == {"acme": MARKETPLACE}
@@ -206,7 +234,12 @@ def test_the_guide_runs_end_to_end(
     # The teammate's clone holds the team's values once its own run consented.
     assert mate is not None
     cloned = json.loads((Path(mate.cwd) / LOCAL).read_text(encoding="utf-8"))
-    assert cloned["model"] == "sonnet" and "Bash(rm -rf:*)" in cloned["permissions"]["deny"], cloned
+    assert (
+        cloned["model"] == "sonnet"
+        and "Bash(rm -rf:*)" in cloned["permissions"]["deny"]
+    ), cloned
 
     # Uninstall took the team's values and left the rule the user added.
-    assert json.loads((project_dir / LOCAL).read_text(encoding="utf-8")) == {"permissions": {"allow": ["Bash(make:*)"]}}
+    assert json.loads((project_dir / LOCAL).read_text(encoding="utf-8")) == {
+        "permissions": {"allow": ["Bash(make:*)"]}
+    }

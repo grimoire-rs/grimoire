@@ -121,7 +121,9 @@ def _replay_registry() -> None:
     Independent of grim and of ``src.registry``'s packer: a change to how grim
     packs an artifact must not be able to move the digests in the golden locks.
     """
-    recorded = json.loads((FIXTURE / "registry" / "pushed.json").read_text(encoding="utf-8"))
+    recorded = json.loads(
+        (FIXTURE / "registry" / "pushed.json").read_text(encoding="utf-8")
+    )
     for entry in recorded:
         repo = entry["repo"]
         reg._push_blob(repo, EMPTY_CONFIG)
@@ -152,7 +154,9 @@ _WORKSPACE_KEY = re.compile(rb"hooks/payload/[0-9a-f]{64}/")
 def _normalize(name: str, data: bytes, *, mask_generated_at: bool) -> bytes:
     data = _WORKSPACE_KEY.sub(b"hooks/payload/<WORKSPACE-KEY>/", data)
     if name.endswith(".lock"):
-        assert _GENERATED_BY.search(data), f"{name}: the `generated_by` line changed shape"
+        assert _GENERATED_BY.search(data), (
+            f"{name}: the `generated_by` line changed shape"
+        )
         data = _GENERATED_BY.sub(b'generated_by = "grim <version>"', data)
         if mask_generated_at:
             assert _GENERATED_AT.search(data), f"{name}: no `generated_at` line"
@@ -161,7 +165,11 @@ def _normalize(name: str, data: bytes, *, mask_generated_at: bool) -> bytes:
 
 
 def _assert_identical(
-    name: str, expected_path: Path, actual_path: Path, *, mask_generated_at: bool = False
+    name: str,
+    expected_path: Path,
+    actual_path: Path,
+    *,
+    mask_generated_at: bool = False,
 ) -> None:
     assert actual_path.exists(), f"{name}: grim did not write {actual_path}"
     expected = _normalize(
@@ -203,7 +211,9 @@ class _Env:
         for directory in (home, self.grim_home):
             directory.mkdir(parents=True, exist_ok=True)
         shutil.copytree(FIXTURE / "project", self.project)
-        shutil.copyfile(FIXTURE / "global-grimoire.toml", self.grim_home / "grimoire.toml")
+        shutil.copyfile(
+            FIXTURE / "global-grimoire.toml", self.grim_home / "grimoire.toml"
+        )
         # Client detection is directory-based; the baseline had these present.
         for client_dir in (".claude", ".copilot", ".codex"):
             (home / client_dir).mkdir(parents=True, exist_ok=True)
@@ -255,7 +265,9 @@ class _Env:
         filename is its SHA-256. `hooks` overrides the consented set. It sits at
         the path an old grim wrote, which this grim never reads.
         """
-        record = json.loads((GOLDEN / "consent.project.json").read_text(encoding="utf-8"))
+        record = json.loads(
+            (GOLDEN / "consent.project.json").read_text(encoding="utf-8")
+        )
         record["workspace"] = str(self.project)
         record["consented_at"] = "2026-01-01T00:00:00Z"
         if hooks is not None:
@@ -263,7 +275,9 @@ class _Env:
         key = hashlib.sha256(str(self.project).encode()).hexdigest()
         path = self.grim_home / "hooks" / "consent" / f"{key}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+        path.write_text(
+            json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
         return path
 
     def seed_consent(self) -> Path:
@@ -278,7 +292,9 @@ class _Env:
         key = hashlib.sha256(str(self.project).encode()).hexdigest()
         path = self.grim_home / "consent" / f"{key}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+        path.write_text(
+            json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
         return path
 
     def armed_rows(self) -> list[dict]:
@@ -300,7 +316,9 @@ class _Env:
 
 
 @pytest.mark.usefixtures("registry")
-def test_golden_locks_reserialize_byte_identically(grim_binary, grim_at, tmp_path, request):
+def test_golden_locks_reserialize_byte_identically(
+    grim_binary, grim_at, tmp_path, request
+):
     """A lock the baseline wrote is parsed and written back unchanged.
 
     Seeded, so the relock keeps `generated_at` and every other byte comes from
@@ -312,8 +330,12 @@ def test_golden_locks_reserialize_byte_identically(grim_binary, grim_at, tmp_pat
     env.project_runner.run("lock")
     env.global_runner.run("lock", "--global")
 
-    _assert_identical("project.grimoire.lock", GOLDEN / "project.grimoire.lock", env.project_lock)
-    _assert_identical("global.grimoire.lock", GOLDEN / "global.grimoire.lock", env.global_lock)
+    _assert_identical(
+        "project.grimoire.lock", GOLDEN / "project.grimoire.lock", env.project_lock
+    )
+    _assert_identical(
+        "global.grimoire.lock", GOLDEN / "global.grimoire.lock", env.global_lock
+    )
     _completed.add(request.node.name)
 
 
@@ -332,12 +354,18 @@ def test_golden_status_sources_are_unchanged(grim_binary, grim_at, tmp_path, req
         ("project", env.project_runner, ()),
         ("global", env.global_runner, ("--global",)),
     ):
-        expected = json.loads((FIXTURE / "provenance" / f"status.{scope}.json").read_text(encoding="utf-8"))
+        expected = json.loads(
+            (FIXTURE / "provenance" / f"status.{scope}.json").read_text(
+                encoding="utf-8"
+            )
+        )
         actual = runner.json("status", *args)
         want = {(i["kind"], i["name"]): i["source"] for i in expected["items"]}
         got = {(i["kind"], i["name"]): i["source"] for i in actual["items"]}
         assert want, f"{scope}: the recorded status carries no items (positive control)"
-        assert got == want, f"{scope}: status `source` per item differs from the baseline"
+        assert got == want, (
+            f"{scope}: status `source` per item differs from the baseline"
+        )
     _completed.add(request.node.name)
 
 
@@ -372,11 +400,13 @@ def test_a_fresh_lock_matches_the_baseline_modulo_stamps(
     # The declaration hash is asserted by name too: the byte compare above would
     # report a moved hash as an opaque diff, and a hash change silently
     # re-resolves every existing install.
-    expected = json.loads((GOLDEN / "declaration_hash.json").read_text(encoding="utf-8"))
+    expected = json.loads(
+        (GOLDEN / "declaration_hash.json").read_text(encoding="utf-8")
+    )
     for scope, lock in (("project", env.project_lock), ("global", env.global_lock)):
-        assert f'declaration_hash = "{expected[scope]}"' in lock.read_text(encoding="utf-8"), (
-            f"the {scope} declaration hash moved for a project without settings"
-        )
+        assert f'declaration_hash = "{expected[scope]}"' in lock.read_text(
+            encoding="utf-8"
+        ), f"the {scope} declaration hash moved for a project without settings"
     assert (
         f"declaration_hash_version = {expected['declaration_hash_version']}"
         in env.project_lock.read_text(encoding="utf-8")
@@ -425,7 +455,9 @@ def test_offline_lock_matches_the_baseline(
 
 
 @pytest.mark.usefixtures("registry")
-def test_offline_lock_without_a_cache_still_fails(grim_binary, grim_at, tmp_path, request):
+def test_offline_lock_without_a_cache_still_fails(
+    grim_binary, grim_at, tmp_path, request
+):
     """Positive control: offline, a tag needs a cache or a lock to answer it.
 
     With neither, the lock refuses. A seeded lock carries its pins on its own, so
@@ -440,7 +472,9 @@ def test_offline_lock_without_a_cache_still_fails(grim_binary, grim_at, tmp_path
     seeded = _Env(grim_at, tmp_path / "seeded", seed_locks=True)
     seeded.global_runner.run("lock", "--global", "--offline")
 
-    _assert_identical("global.grimoire.lock", GOLDEN / "global.grimoire.lock", seeded.global_lock)
+    _assert_identical(
+        "global.grimoire.lock", GOLDEN / "global.grimoire.lock", seeded.global_lock
+    )
     _completed.add(request.node.name)
 
 
@@ -473,7 +507,9 @@ def test_remove_bundle_drops_what_the_baseline_dropped(
 
 
 @pytest.mark.usefixtures("registry")
-def test_the_install_state_matches_the_baseline(grim_binary, grim_at, tmp_path, request):
+def test_the_install_state_matches_the_baseline(
+    grim_binary, grim_at, tmp_path, request
+):
     """A first install writes the install state the baseline wrote, both scopes.
 
     Covers the pointers a registration-shaped kind could disturb: the mcp
@@ -483,13 +519,19 @@ def test_the_install_state_matches_the_baseline(grim_binary, grim_at, tmp_path, 
     env = _Env(grim_at, tmp_path, seed_locks=True)
     env.lock_and_install()
 
-    _assert_identical("state.project.json", GOLDEN / "state.project.json", env.project_state)
-    _assert_identical("state.global.json", GOLDEN / "state.global.json", env.global_state)
+    _assert_identical(
+        "state.project.json", GOLDEN / "state.project.json", env.project_state
+    )
+    _assert_identical(
+        "state.global.json", GOLDEN / "state.global.json", env.global_state
+    )
     _completed.add(request.node.name)
 
 
 @pytest.mark.usefixtures("registry")
-def test_an_offline_install_writes_the_baseline_state(grim_binary, grim_at, tmp_path, request):
+def test_an_offline_install_writes_the_baseline_state(
+    grim_binary, grim_at, tmp_path, request
+):
     """`install --offline` from a warm store writes the baseline's state, both scopes.
 
     One environment installs online to fill the store; a second, with a fresh
@@ -507,8 +549,12 @@ def test_an_offline_install_writes_the_baseline_state(grim_binary, grim_at, tmp_
     env.project_runner.run("install", "--offline", "--client", "claude")
     env.global_runner.run("install", "--global", "--offline", "--client", "claude")
 
-    _assert_identical("state.project.json", GOLDEN / "state.project.json", env.project_state)
-    _assert_identical("state.global.json", GOLDEN / "state.global.json", env.global_state)
+    _assert_identical(
+        "state.project.json", GOLDEN / "state.project.json", env.project_state
+    )
+    _assert_identical(
+        "state.global.json", GOLDEN / "state.global.json", env.global_state
+    )
     _completed.add(request.node.name)
 
 

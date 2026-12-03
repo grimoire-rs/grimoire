@@ -15,6 +15,7 @@ Strategy:
   - Verify that a config with an unknown key under ``[options.tui]`` causes
     a parse-error exit rather than silently being ignored.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -75,7 +76,9 @@ def test_tui_options_preserved_through_add_remove_round_trip(
     sk = make_artifact(
         f"{unique_repo}/tui-options-probe",
         "skill",
-        {"tui-options-probe/SKILL.md": "---\nname: tui-options-probe\ndescription: probe\n---\n# probe\n"},
+        {
+            "tui-options-probe/SKILL.md": "---\nname: tui-options-probe\ndescription: probe\n---\n# probe\n"
+        },
         tag="v1",
     )
 
@@ -108,9 +111,9 @@ def test_tui_options_preserved_through_add_remove_round_trip(
     assert '"-"' in cfg_after_add, (
         "tree_separators content must be preserved after grim add"
     )
-    assert 'sort = "rating"' in cfg_after_add and 'sort_order = "asc"' in cfg_after_add, (
-        "the sort keys must be preserved after grim add"
-    )
+    assert (
+        'sort = "rating"' in cfg_after_add and 'sort_order = "asc"' in cfg_after_add
+    ), "the sort keys must be preserved after grim add"
     assert 'theme = "light"' in cfg_after_add, "theme must be preserved after grim add"
 
     # `grim remove` also re-writes via write_config — verify again.
@@ -139,7 +142,9 @@ def test_tui_options_absent_when_not_declared(
     sk = make_artifact(
         f"{unique_repo}/tui-absent-probe",
         "skill",
-        {"tui-absent-probe/SKILL.md": "---\nname: tui-absent-probe\ndescription: probe\n---\n# probe\n"},
+        {
+            "tui-absent-probe/SKILL.md": "---\nname: tui-absent-probe\ndescription: probe\n---\n# probe\n"
+        },
         tag="v1",
     )
 

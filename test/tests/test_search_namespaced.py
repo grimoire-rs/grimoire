@@ -8,6 +8,7 @@ host and filters by namespace so only repos under that path appear.  This
 lets a caller scope a search to a specific organisation/user namespace
 without a free-text query.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -53,9 +54,11 @@ def test_search_namespaced_registry_empty_when_no_repos(
 
     # Use a namespace that has nothing under it (unique_repo has no artifacts yet).
     result = runner.run(
-        "--format", "json",
+        "--format",
+        "json",
         "search",
-        "--registry", f"{REGISTRY_HOST}/{unique_repo}",
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
         "--refresh",
         check=False,
     )
@@ -64,6 +67,7 @@ def test_search_namespaced_registry_empty_when_no_repos(
         f"got {result.returncode}; stderr: {result.stderr}"
     )
     import json
+
     arr = json.loads(result.stdout)["items"]
     assert isinstance(arr, list)
     # May be empty or may contain repos from other tests on the shared registry;

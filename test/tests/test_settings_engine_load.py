@@ -18,11 +18,19 @@ from src.runner import GrimRunner
 UNKNOWN = "settings package 'team' carries a table for 'zed-next', a client this grim does not know"
 
 
-def test_each_layer_is_read_once_per_run(grim: GrimRunner, grim_home: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_each_layer_is_read_once_per_run(
+    grim: GrimRunner, grim_home: Path, tmp_path: Path, unique_repo: str
+) -> None:
     team = make_settings(
-        f"{unique_repo}/team", "1", {"description": "d", "copilot": {"model": "m"}, "zed-next": {"x": 1}}
+        f"{unique_repo}/team",
+        "1",
+        {"description": "d", "copilot": {"model": "m"}, "zed-next": {"x": 1}},
     )
-    extra = make_settings(f"{unique_repo}/extra", "1", {"description": "d", "copilot": {"allowedUrls": ["a"]}})
+    extra = make_settings(
+        f"{unique_repo}/extra",
+        "1",
+        {"description": "d", "copilot": {"allowedUrls": ["a"]}},
+    )
     write_config(
         grim_home,
         settings={"team": team.fq, "extra": extra.fq},
@@ -37,5 +45,7 @@ def test_each_layer_is_read_once_per_run(grim: GrimRunner, grim_home: Path, tmp_
 
     assert result.returncode == 0, result.stderr
     assert result.stderr.count(UNKNOWN) == 1, result.stderr
-    settings = json.loads((roots["copilot"] / "settings.json").read_text(encoding="utf-8"))
+    settings = json.loads(
+        (roots["copilot"] / "settings.json").read_text(encoding="utf-8")
+    )
     assert settings == {"model": "m", "allowedUrls": ["a"]}

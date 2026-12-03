@@ -22,6 +22,7 @@ Vendor env-var overrides (tested at the bottom of this file):
 - ``XDG_CONFIG_HOME`` drives the OpenCode skills root and config location
 - empty values are treated as unset
 """
+
 from __future__ import annotations
 
 import json
@@ -81,7 +82,9 @@ def test_global_install_without_lock_exits_79(
 ) -> None:
     repo = f"{unique_repo}/r"
     ru = make_artifact(repo, "rule", {"r.md": "# r\n"}, tag="v1")
-    (grim_home / "grimoire.toml").write_text(f'[rules]\nr = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\nr = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
 
     result = runner.run("install", "--global", check=False)
@@ -97,11 +100,15 @@ def test_global_install_on_a_stale_lock_names_the_global_lock(
     """Followed from a project, a plain `grim lock` relocks that project instead."""
     first = make_artifact(f"{unique_repo}/r", "rule", {"r.md": "# r\n"}, tag="v1")
     second = make_artifact(f"{unique_repo}/s", "rule", {"s.md": "# s\n"}, tag="v1")
-    (grim_home / "grimoire.toml").write_text(f'[rules]\nr = "{first.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\nr = "{first.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.run("lock", "--global")
     (grim_home / "grimoire.toml").write_text(
-        f'[rules]\nr = "{first.fq}"\ns = "{second.fq}"\n', encoding="utf-8", newline="\n"
+        f'[rules]\nr = "{first.fq}"\ns = "{second.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     result = runner.run("install", "--global", check=False)
@@ -118,10 +125,14 @@ def test_global_install_claude_skill_lands_in_home_dot_claude(
     sk = make_artifact(
         repo,
         "skill",
-        {"my-skill/SKILL.md": "---\nname: my-skill\ndescription: test skill\n---\n# body\n"},
+        {
+            "my-skill/SKILL.md": "---\nname: my-skill\ndescription: test skill\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nmy-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nmy-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     (runner.home / ".claude").mkdir(parents=True, exist_ok=True)
     runner.json("lock", "--global")
@@ -151,7 +162,9 @@ def test_global_install_claude_rule_lands_in_home_dot_claude(
         {"my-rule.md": "---\npaths: ['**/*.rs']\n---\n# Rust style\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[rules]\nmy-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\nmy-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     # Claude must be *detected* globally for the default target set to
     # include it; without any marker grim resolves to the generic `agents`
@@ -196,7 +209,9 @@ def test_global_install_claude_support_dir_rule_registers_absolute_glob(
         },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[rules]\nmy-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\nmy-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     # Claude must be *detected* globally for the default target set to
     # include it; without any marker grim resolves to the generic `agents`
@@ -231,10 +246,14 @@ def test_global_install_opencode_skill_lands_in_xdg_config(
     sk = make_artifact(
         repo,
         "skill",
-        {"oc-skill/SKILL.md": "---\nname: oc-skill\ndescription: opencode skill\n---\n# body\n"},
+        {
+            "oc-skill/SKILL.md": "---\nname: oc-skill\ndescription: opencode skill\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\noc-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\noc-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -262,7 +281,9 @@ def test_global_install_opencode_rule_stays_in_grim_home_and_registers_glob(
         {"oc-rule.md": "---\npaths: ['**']\n---\n# OpenCode rule\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[rules]\noc-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\noc-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -298,10 +319,14 @@ def test_global_install_copilot_skill_lands_in_home_dot_copilot(
     sk = make_artifact(
         repo,
         "skill",
-        {"cp-skill/SKILL.md": "---\nname: cp-skill\ndescription: copilot skill\n---\n# body\n"},
+        {
+            "cp-skill/SKILL.md": "---\nname: cp-skill\ndescription: copilot skill\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\ncp-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\ncp-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -324,7 +349,9 @@ def test_global_copilot_rule_installs_to_native_instructions_path(
     inert ``$GRIM_HOME`` workspace layout."""
     repo = f"{unique_repo}/cp-rule"
     ru = make_artifact(repo, "rule", {"cp-rule.md": "# guidance\n"}, tag="v1")
-    (grim_home / "grimoire.toml").write_text(f'[rules]\ncp-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\ncp-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -346,14 +373,18 @@ def test_global_copilot_rule_native_root_emits_no_fallback_warning(
     emitted."""
     repo = f"{unique_repo}/cp-warn-rule"
     ru = make_artifact(repo, "rule", {"cp-warn-rule.md": "# guidance\n"}, tag="v1")
-    (grim_home / "grimoire.toml").write_text(f'[rules]\ncp-warn-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\ncp-warn-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
     result = runner.run(
         "install", "--global", "--client", "copilot", format="json", log_level="warn"
     )
-    assert (runner.home / ".copilot/instructions/cp-warn-rule.instructions.md").is_file()
+    assert (
+        runner.home / ".copilot/instructions/cp-warn-rule.instructions.md"
+    ).is_file()
     assert "no resolvable Copilot root" not in result.stderr, (
         "a resolvable native root must not emit the workspace-fallback warning\n"
         f"stderr: {result.stderr.strip()}"
@@ -369,7 +400,9 @@ def test_global_copilot_rule_without_resolvable_root_warns_and_falls_back(
     installer warns."""
     repo = f"{unique_repo}/cp-nowarn-rule"
     ru = make_artifact(repo, "rule", {"cp-nowarn-rule.md": "# guidance\n"}, tag="v1")
-    (grim_home / "grimoire.toml").write_text(f'[rules]\ncp-nowarn-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\ncp-nowarn-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     # cwd in an isolated dir so the workspace-layout fallback write lands in
     # the temp tree, not the pytest working directory.
     workdir = tmp_path / "work"
@@ -382,7 +415,13 @@ def test_global_copilot_rule_without_resolvable_root_warns_and_falls_back(
     runner.json("lock", "--global")
 
     result = runner.run(
-        "install", "--global", "--client", "copilot", format="json", log_level="warn", check=False
+        "install",
+        "--global",
+        "--client",
+        "copilot",
+        format="json",
+        log_level="warn",
+        check=False,
     )
     assert "no resolvable Copilot root" in result.stderr, (
         "an unresolvable native root must emit the workspace-fallback warning\n"
@@ -401,7 +440,9 @@ def test_global_copilot_rule_layout_migration_reaps_old_output(
     ``status``/``uninstall`` round-trip cleanly."""
     repo = f"{unique_repo}/mig-rule"
     ru = make_artifact(repo, "rule", {"mig-rule.md": "# guidance\n"}, tag="v1")
-    (grim_home / "grimoire.toml").write_text(f'[rules]\nmig-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\nmig-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", "copilot")
@@ -460,7 +501,9 @@ def test_global_claude_install_honors_claude_config_dir(
     sk = make_artifact(
         repo_s,
         "skill",
-        {"env-skill/SKILL.md": "---\nname: env-skill\ndescription: env override\n---\n# body\n"},
+        {
+            "env-skill/SKILL.md": "---\nname: env-skill\ndescription: env override\n---\n# body\n"
+        },
         tag="v1",
     )
     ru = make_artifact(
@@ -470,7 +513,9 @@ def test_global_claude_install_honors_claude_config_dir(
         tag="v1",
     )
     (grim_home / "grimoire.toml").write_text(
-        f'[skills]\nenv-skill = "{sk.fq}"\n\n[rules]\nenv-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nenv-skill = "{sk.fq}"\n\n[rules]\nenv-rule = "{ru.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = GrimRunner(grim_binary, grim_home)
     config_dir = grim_home.parent / "claude-config"
@@ -503,10 +548,14 @@ def test_global_opencode_skill_honors_opencode_config_dir(
     sk = make_artifact(
         repo,
         "skill",
-        {"oc-env-skill/SKILL.md": "---\nname: oc-env-skill\ndescription: env override\n---\n# body\n"},
+        {
+            "oc-env-skill/SKILL.md": "---\nname: oc-env-skill\ndescription: env override\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\noc-env-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\noc-env-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     config_dir = grim_home.parent / "opencode-config"
     runner.env["OPENCODE_CONFIG_DIR"] = str(config_dir)
@@ -531,10 +580,14 @@ def test_global_copilot_skill_honors_copilot_home(
     sk = make_artifact(
         repo,
         "skill",
-        {"cp-env-skill/SKILL.md": "---\nname: cp-env-skill\ndescription: env override\n---\n# body\n"},
+        {
+            "cp-env-skill/SKILL.md": "---\nname: cp-env-skill\ndescription: env override\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\ncp-env-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\ncp-env-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     copilot_home = grim_home.parent / "copilot-home"
     runner.env["COPILOT_HOME"] = str(copilot_home)
@@ -560,10 +613,14 @@ def test_global_uninstall_removes_files_from_env_override_dir(
     sk = make_artifact(
         repo,
         "skill",
-        {"env-un-skill/SKILL.md": "---\nname: env-un-skill\ndescription: x\n---\n# body\n"},
+        {
+            "env-un-skill/SKILL.md": "---\nname: env-un-skill\ndescription: x\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nenv-un-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nenv-un-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     config_dir = grim_home.parent / "claude-config-un"
     runner.env["CLAUDE_CONFIG_DIR"] = str(config_dir)
@@ -592,10 +649,14 @@ def test_global_empty_env_override_is_treated_as_unset(
     sk = make_artifact(
         repo,
         "skill",
-        {"empty-env-skill/SKILL.md": "---\nname: empty-env-skill\ndescription: x\n---\n# body\n"},
+        {
+            "empty-env-skill/SKILL.md": "---\nname: empty-env-skill\ndescription: x\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nempty-env-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nempty-env-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     # Claude must be *detected* globally for the default target set to
     # include it; without any marker grim resolves to the generic `agents`
@@ -625,7 +686,9 @@ def test_global_update_rematerializes_into_env_override_dir(
         {"env-up-skill/SKILL.md": "---\nname: env-up-skill\ndescription: x\n---\nv1\n"},
         tag="stable",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nenv-up-skill = "{v1.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nenv-up-skill = "{v1.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     config_dir = grim_home.parent / "claude-config-up"
     runner.env["CLAUDE_CONFIG_DIR"] = str(config_dir)
@@ -669,7 +732,9 @@ def test_global_opencode_rule_honors_opencode_config_file(
         {"oc-cfg-rule.md": "---\npaths: ['**']\n---\n# rule\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[rules]\noc-cfg-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\noc-cfg-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     custom_cfg = grim_home.parent / "custom" / "oc.json"
     custom_cfg.parent.mkdir(parents=True)
@@ -682,7 +747,9 @@ def test_global_opencode_rule_honors_opencode_config_file(
     assert custom_cfg.is_file(), (
         "managed instructions glob must be registered in $OPENCODE_CONFIG"
     )
-    instructions = json.loads(custom_cfg.read_text(encoding="utf-8")).get("instructions", [])
+    instructions = json.loads(custom_cfg.read_text(encoding="utf-8")).get(
+        "instructions", []
+    )
     assert any(grim_home.as_posix() in e for e in instructions), (
         f"absolute glob missing from $OPENCODE_CONFIG; instructions={instructions}"
     )
@@ -720,7 +787,9 @@ def test_global_opencode_honors_custom_xdg_config_home(
         tag="v1",
     )
     (grim_home / "grimoire.toml").write_text(
-        f'[skills]\nxdg-skill = "{sk.fq}"\n\n[rules]\nxdg-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nxdg-skill = "{sk.fq}"\n\n[rules]\nxdg-rule = "{ru.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = GrimRunner(grim_binary, grim_home)
     xdg = grim_home.parent / "custom-xdg"
@@ -766,10 +835,14 @@ def test_global_install_codex_skill_lands_in_home_dot_agents(
     sk = make_artifact(
         repo,
         "skill",
-        {"cx-skill/SKILL.md": "---\nname: cx-skill\ndescription: codex skill\n---\n# body\n"},
+        {
+            "cx-skill/SKILL.md": "---\nname: cx-skill\ndescription: codex skill\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\ncx-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\ncx-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -793,8 +866,12 @@ def test_global_install_codex_agent_lands_in_home_dot_codex(
     import tomllib
 
     repo = f"{unique_repo}/cx-agent"
-    ag = make_artifact(repo, "agent", {"cx-agent.md": _codex_agent_doc("cx-agent")}, tag="v1")
-    (grim_home / "grimoire.toml").write_text(f'[agents]\ncx-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n")
+    ag = make_artifact(
+        repo, "agent", {"cx-agent.md": _codex_agent_doc("cx-agent")}, tag="v1"
+    )
+    (grim_home / "grimoire.toml").write_text(
+        f'[agents]\ncx-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -829,7 +906,9 @@ def test_global_codex_home_relocates_agent_but_not_skill(
         tag="v1",
     )
     (grim_home / "grimoire.toml").write_text(
-        f'[skills]\ncx2-skill = "{sk.fq}"\n[agents]\ncx2-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\ncx2-skill = "{sk.fq}"\n[agents]\ncx2-agent = "{ag.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     codex_home = grim_home.parent / "codex_home"
     runner = GrimRunner(grim_binary, grim_home)
@@ -867,7 +946,9 @@ def test_global_codex_home_relocates_mcp_config_too(
     descriptor = descriptor_dir / "mcp" / "grim-mcp.toml"
     descriptor.parent.mkdir(parents=True)
     descriptor.write_text(
-        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n', encoding="utf-8", newline="\n"
+        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     ref = f"{registry}/{unique_repo}/mcp/grim-mcp:1.0.0"
     codex_home = grim_home.parent / "codex_home"
@@ -875,13 +956,17 @@ def test_global_codex_home_relocates_mcp_config_too(
     runner.env["CODEX_HOME"] = str(codex_home)
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     install_rows = runner.json("install", "--global", "--client", "codex")["items"]
     assert install_rows[0]["status"] == "installed", install_rows
 
     config = codex_home / "config.toml"
-    assert config.is_file(), f"CODEX_HOME must relocate the Codex MCP config target; nothing at {config}"
+    assert config.is_file(), (
+        f"CODEX_HOME must relocate the Codex MCP config target; nothing at {config}"
+    )
     assert not (runner.home / ".codex/config.toml").exists(), (
         "with CODEX_HOME set, the MCP config must NOT land in the ~/.codex default"
     )
@@ -903,10 +988,14 @@ def test_global_no_client_flag_installs_to_detected_clients_only(
     sk = make_artifact(
         repo,
         "skill",
-        {"cx-only-skill/SKILL.md": "---\nname: cx-only-skill\ndescription: d\n---\n# body\n"},
+        {
+            "cx-only-skill/SKILL.md": "---\nname: cx-only-skill\ndescription: d\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\ncx-only-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\ncx-only-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
 
     codex_home = grim_home.parent / "codex_home"
@@ -953,7 +1042,9 @@ _MCP_STDIO_DESCRIPTOR = (
 )
 
 
-def _release_global_mcp(runner: GrimRunner, tmp_path: Path, registry: str, unique_repo: str) -> str:
+def _release_global_mcp(
+    runner: GrimRunner, tmp_path: Path, registry: str, unique_repo: str
+) -> str:
     descriptor = tmp_path / "mcp" / "grim-mcp.toml"
     descriptor.parent.mkdir(parents=True, exist_ok=True)
     descriptor.write_text(_MCP_STDIO_DESCRIPTOR, encoding="utf-8", newline="\n")
@@ -975,7 +1066,9 @@ def test_global_install_cursor_skill_lands_in_home_dot_cursor(
         {"cur-skill/SKILL.md": "---\nname: cur-skill\ndescription: d\n---\n# body\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\ncur-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\ncur-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -997,7 +1090,9 @@ def test_global_install_cursor_rule_lands_in_home_dot_cursor_rules(
         {"cur-rule.md": "---\npaths: ['**/*.rs']\n---\n# Cursor rule\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[rules]\ncur-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\ncur-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -1014,14 +1109,19 @@ def test_global_install_cursor_mcp_lands_in_home_dot_cursor(
     """Global Cursor MCP → ``$HOME/.cursor/mcp.json``."""
     runner = GrimRunner(grim_binary, grim_home)
     ref = _release_global_mcp(runner, tmp_path, registry, unique_repo)
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
 
     rows = runner.json("install", "--global", "--client", "cursor")["items"]
     assert rows[0]["status"] == "installed", rows
     cfg = runner.home / ".cursor/mcp.json"
     assert cfg.is_file(), "global Cursor MCP entry must land in $HOME/.cursor/mcp.json"
-    assert json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"] == "grim"
+    assert (
+        json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"]
+        == "grim"
+    )
 
 
 # ── Kiro ──────────────────────────────────────────────────────────────────
@@ -1037,7 +1137,9 @@ def test_global_install_kiro_skill_lands_in_home_dot_kiro(
         {"kiro-skill/SKILL.md": "---\nname: kiro-skill\ndescription: d\n---\n# body\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nkiro-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nkiro-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -1058,7 +1160,9 @@ def test_global_install_kiro_rule_lands_in_home_dot_kiro_steering(
         {"kiro-rule.md": "---\npaths: ['**/*.rs']\n---\n# Kiro steering\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[rules]\nkiro-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\nkiro-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -1091,7 +1195,9 @@ def test_global_kiro_home_relocates_the_whole_kiro_root(
         tag="v1",
     )
     (grim_home / "grimoire.toml").write_text(
-        f'[skills]\nkh-skill = "{sk.fq}"\n[rules]\nkh-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nkh-skill = "{sk.fq}"\n[rules]\nkh-rule = "{ru.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     kiro_home = grim_home.parent / "kiro_home"
     runner = GrimRunner(grim_binary, grim_home)
@@ -1144,7 +1250,9 @@ def test_global_kiro_home_naming_the_home_dir_migrates_from_0_15_1(
         tag="v1",
     )
     (grim_home / "grimoire.toml").write_text(
-        f'[skills]\nkh-skill = "{sk.fq}"\n[rules]\nkh-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nkh-skill = "{sk.fq}"\n[rules]\nkh-rule = "{ru.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     old = GrimRunner(old_bin, grim_home)
     home = old.home
@@ -1169,10 +1277,16 @@ def test_global_kiro_home_naming_the_home_dir_migrates_from_0_15_1(
 
     assert (home / ".kiro/skills/kh-skill/SKILL.md").is_file()
     assert (home / ".kiro/steering/kh-rule.md").is_file()
-    assert not (home / "skills/kh-skill").exists(), "the 0.15.1 skill copy must be swept"
-    assert not (home / "steering/kh-rule.md").exists(), "the 0.15.1 steering copy must be swept"
+    assert not (home / "skills/kh-skill").exists(), (
+        "the 0.15.1 skill copy must be swept"
+    )
+    assert not (home / "steering/kh-rule.md").exists(), (
+        "the 0.15.1 steering copy must be swept"
+    )
     assert mine.read_bytes() == b"# mine\n", "a user file beside grim's output stays"
-    assert pool.read_bytes() == b"# pooled\n", "the shared skill pool is not a Kiro output"
+    assert pool.read_bytes() == b"# pooled\n", (
+        "the shared skill pool is not a Kiro output"
+    )
     assert new.json("status", "--global")["items"][0]["state"] == "installed"
     second = new.json("install", "--global", "--client", "kiro")["items"]
     assert all(r["status"] == "unchanged" for r in second), second
@@ -1195,7 +1309,9 @@ def test_global_kiro_home_naming_the_home_dir_autodetects_and_migrates_from_0_15
         {"ka-skill/SKILL.md": "---\nname: ka-skill\ndescription: d\n---\n# body\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nka-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nka-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     old = GrimRunner(old_bin, grim_home)
     home = old.home
     old.env["KIRO_HOME"] = str(home)
@@ -1210,7 +1326,9 @@ def test_global_kiro_home_naming_the_home_dir_autodetects_and_migrates_from_0_15
     new.json("install", "--global")
 
     assert (home / ".kiro/skills/ka-skill/SKILL.md").is_file()
-    assert not (home / "skills/ka-skill").exists(), "the 0.15.1 skill copy must be swept"
+    assert not (home / "skills/ka-skill").exists(), (
+        "the 0.15.1 skill copy must be swept"
+    )
     assert new.json("status", "--global")["items"][0]["state"] == "installed"
 
 
@@ -1225,7 +1343,9 @@ def test_global_kiro_home_relocates_mcp_config_too(
     descriptor = descriptor_dir / "mcp" / "kh-mcp.toml"
     descriptor.parent.mkdir(parents=True)
     descriptor.write_text(
-        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n', encoding="utf-8", newline="\n"
+        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     ref = f"{registry}/{unique_repo}/mcp/kh-mcp:1.0.0"
     kiro_home = grim_home.parent / "kiro_home_mcp"
@@ -1233,7 +1353,9 @@ def test_global_kiro_home_relocates_mcp_config_too(
     runner.env["KIRO_HOME"] = str(kiro_home)
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\nkh-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\nkh-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     install_rows = runner.json("install", "--global", "--client", "kiro")["items"]
     assert install_rows[0]["status"] == "installed", install_rows
@@ -1272,7 +1394,9 @@ def test_global_gemini_cli_home_relocates_config_root_but_not_the_shared_pool(
         tag="v1",
     )
     (grim_home / "grimoire.toml").write_text(
-        f'[skills]\ngch-skill = "{sk.fq}"\n[agents]\ngch-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\ngch-skill = "{sk.fq}"\n[agents]\ngch-agent = "{ag.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     gemini_cli_home = grim_home.parent / "gemini_cli_home"
     runner = GrimRunner(grim_binary, grim_home)
@@ -1335,7 +1459,9 @@ def test_global_kiro_home_upgrade_reaps_the_pre_override_root(
         tag="v1",
     )
     (grim_home / "grimoire.toml").write_text(
-        f'[skills]\nkmig-skill = "{sk.fq}"\n[rules]\nkmig-rule = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nkmig-skill = "{sk.fq}"\n[rules]\nkmig-rule = "{ru.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
@@ -1367,9 +1493,14 @@ def test_global_kiro_home_upgrade_reaps_the_pre_override_root(
     # The anchor never moved — only its root did. That is the whole point.
     state = json.loads((grim_home / "state/global.json").read_text(encoding="utf-8"))
     anchors = {
-        o["target"]["anchor"] for r in state["records"] if r["name"].startswith("kmig-") for o in r["outputs"]
+        o["target"]["anchor"]
+        for r in state["records"]
+        if r["name"].startswith("kmig-")
+        for o in r["outputs"]
     }
-    assert anchors == {"kiro-root"}, f"the recorded anchor must be unchanged, got {anchors}"
+    assert anchors == {"kiro-root"}, (
+        f"the recorded anchor must be unchanged, got {anchors}"
+    )
 
     status = runner.json("status", "--global")["items"]
     assert all(r["state"] == "installed" for r in status), status
@@ -1404,7 +1535,9 @@ def test_global_gemini_cli_home_upgrade_reaps_the_pre_override_root(
         {"gmig-agent.md": "---\nname: gmig-agent\ndescription: d\n---\n# body\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[agents]\ngmig-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[agents]\ngmig-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -1446,10 +1579,14 @@ def test_global_kiro_home_upgrade_keeps_the_only_copy_when_kiro_is_not_written(
     sk = make_artifact(
         f"{unique_repo}/kkeep-skill",
         "skill",
-        {"kkeep-skill/SKILL.md": "---\nname: kkeep-skill\ndescription: d\n---\n# body\n"},
+        {
+            "kkeep-skill/SKILL.md": "---\nname: kkeep-skill\ndescription: d\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nkkeep-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nkkeep-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", "kiro")
@@ -1486,19 +1623,28 @@ def test_global_kiro_home_upgrade_unsplices_the_stranded_mcp_entry(
     descriptor = descriptor_dir / "mcp" / "kmig-mcp.toml"
     descriptor.parent.mkdir(parents=True)
     descriptor.write_text(
-        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n', encoding="utf-8", newline="\n"
+        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     ref = f"{registry}/{unique_repo}/mcp/kmig-mcp:1.0.0"
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\nkmig-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\nkmig-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     rows = runner.json("install", "--global", "--client", "kiro")["items"]
     assert rows[0]["status"] == "installed", rows
 
     old_config = runner.home / ".kiro/settings/mcp.json"
-    assert json.loads(old_config.read_text(encoding="utf-8"))["mcpServers"]["kmig-mcp"]["command"] == "grim"
+    assert (
+        json.loads(old_config.read_text(encoding="utf-8"))["mcpServers"]["kmig-mcp"][
+            "command"
+        ]
+        == "grim"
+    )
     # A foreign member the user owns, which must survive the un-splice.
     parsed = json.loads(old_config.read_text(encoding="utf-8"))
     parsed["mcpServers"]["user-server"] = {"command": "keep-me"}
@@ -1511,9 +1657,12 @@ def test_global_kiro_home_upgrade_unsplices_the_stranded_mcp_entry(
     runner.json("update", "--global", "--client", "kiro")
 
     new_config = kiro_home / "settings/mcp.json"
-    assert json.loads(new_config.read_text(encoding="utf-8"))["mcpServers"]["kmig-mcp"]["command"] == "grim", (
-        "the registration must move to the honored override"
-    )
+    assert (
+        json.loads(new_config.read_text(encoding="utf-8"))["mcpServers"]["kmig-mcp"][
+            "command"
+        ]
+        == "grim"
+    ), "the registration must move to the honored override"
     assert old_config.is_file(), "the user's config file must NEVER be deleted"
     left = json.loads(old_config.read_text(encoding="utf-8"))
     assert "kmig-mcp" not in left["mcpServers"], (
@@ -1534,10 +1683,14 @@ def test_global_install_junie_skill_lands_in_home_dot_junie(
     sk = make_artifact(
         f"{unique_repo}/junie-skill",
         "skill",
-        {"junie-skill/SKILL.md": "---\nname: junie-skill\ndescription: d\n---\n# body\n"},
+        {
+            "junie-skill/SKILL.md": "---\nname: junie-skill\ndescription: d\n---\n# body\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\njunie-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\njunie-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -1554,14 +1707,21 @@ def test_global_install_junie_mcp_lands_in_home_dot_junie_mcp(
     """Global Junie MCP → ``$HOME/.junie/mcp/mcp.json``."""
     runner = GrimRunner(grim_binary, grim_home)
     ref = _release_global_mcp(runner, tmp_path, registry, unique_repo)
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
 
     rows = runner.json("install", "--global", "--client", "junie")["items"]
     assert rows[0]["status"] == "installed", rows
     cfg = runner.home / ".junie/mcp/mcp.json"
-    assert cfg.is_file(), "global Junie MCP entry must land in $HOME/.junie/mcp/mcp.json"
-    assert json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"] == "grim"
+    assert cfg.is_file(), (
+        "global Junie MCP entry must land in $HOME/.junie/mcp/mcp.json"
+    )
+    assert (
+        json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]["command"]
+        == "grim"
+    )
 
 
 # ── Gemini (skills via shared pool; native agents) ─────────────────────────
@@ -1578,7 +1738,9 @@ def test_global_install_gemini_skill_lands_in_shared_agents_skills(
         {"gem-skill/SKILL.md": "---\nname: gem-skill\ndescription: d\n---\n# body\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\ngem-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\ngem-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -1599,10 +1761,14 @@ def test_global_install_gemini_agent_lands_in_home_dot_gemini(
     ag = make_artifact(
         f"{unique_repo}/gem-agent",
         "agent",
-        {"gem-agent.md": "---\nname: gem-agent\ndescription: d\nmodel: sonnet\n---\n# a\nbody\n"},
+        {
+            "gem-agent.md": "---\nname: gem-agent\ndescription: d\nmodel: sonnet\n---\n# a\nbody\n"
+        },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[agents]\ngem-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[agents]\ngem-agent = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -1626,7 +1792,9 @@ def test_global_install_zed_skill_lands_in_shared_agents_skills(
         {"zed-skill/SKILL.md": "---\nname: zed-skill\ndescription: d\n---\n# body\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nzed-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nzed-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -1644,17 +1812,26 @@ def test_global_install_zed_mcp_lands_in_config_zed_settings(
     on Windows), key ``context_servers`` — proving the Zed global root."""
     runner = GrimRunner(grim_binary, grim_home)
     ref = _release_global_mcp(runner, tmp_path, registry, unique_repo)
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
 
     rows = runner.json("install", "--global", "--client", "zed")["items"]
     assert rows[0]["status"] == "installed", rows
     zed_root = (
-        Path(runner.env["APPDATA"]) / "Zed" if sys.platform == "win32" else runner.home / ".config/zed"
+        Path(runner.env["APPDATA"]) / "Zed"
+        if sys.platform == "win32"
+        else runner.home / ".config/zed"
     )
     cfg = zed_root / "settings.json"
     assert cfg.is_file(), f"global Zed MCP entry must land in {cfg}"
-    assert json.loads(cfg.read_text(encoding="utf-8"))["context_servers"]["grim-mcp"]["command"] == "grim"
+    assert (
+        json.loads(cfg.read_text(encoding="utf-8"))["context_servers"]["grim-mcp"][
+            "command"
+        ]
+        == "grim"
+    )
 
 
 # ── Amp (skills via shared pool; MCP under ~/.config/amp) ───────────────────
@@ -1670,7 +1847,9 @@ def test_global_install_amp_skill_lands_in_shared_agents_skills(
         {"amp-skill/SKILL.md": "---\nname: amp-skill\ndescription: d\n---\n# body\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\namp-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\namp-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
 
@@ -1688,15 +1867,21 @@ def test_global_install_amp_mcp_lands_in_config_amp_settings(
     key ``amp.mcpServers`` — proving the ``~/.config/amp`` global root."""
     runner = GrimRunner(grim_binary, grim_home)
     ref = _release_global_mcp(runner, tmp_path, registry, unique_repo)
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\ngrim-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
 
     rows = runner.json("install", "--global", "--client", "amp")["items"]
     assert rows[0]["status"] == "installed", rows
     cfg = runner.home / ".config/amp/settings.json"
-    assert cfg.is_file(), "global Amp MCP entry must land in $HOME/.config/amp/settings.json"
+    assert cfg.is_file(), (
+        "global Amp MCP entry must land in $HOME/.config/amp/settings.json"
+    )
     doc = json.loads(cfg.read_text(encoding="utf-8"))
-    assert "amp.mcpServers" in doc, f"Amp global container key must be 'amp.mcpServers': {list(doc)}"
+    assert "amp.mcpServers" in doc, (
+        f"Amp global container key must be 'amp.mcpServers': {list(doc)}"
+    )
     assert doc["amp.mcpServers"]["grim-mcp"]["command"] == "grim"
 
 
@@ -1715,7 +1900,9 @@ def test_global_kiro_home_upgrade_uninstall_reaps_the_pre_override_root(
         {"kuni-skill/SKILL.md": "---\nname: kuni-skill\ndescription: d\n---\n# body\n"},
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[skills]\nkuni-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[skills]\nkuni-skill = "{sk.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", "kiro")
@@ -1750,17 +1937,23 @@ def test_global_kiro_home_upgrade_uninstall_preserves_a_hand_edited_stray(
     edited = make_artifact(
         f"{unique_repo}/kedit-skill",
         "skill",
-        {"kedit-skill/SKILL.md": "---\nname: kedit-skill\ndescription: d\n---\n# body\n"},
+        {
+            "kedit-skill/SKILL.md": "---\nname: kedit-skill\ndescription: d\n---\n# body\n"
+        },
         tag="v1",
     )
     control = make_artifact(
         f"{unique_repo}/kctrl-skill",
         "skill",
-        {"kctrl-skill/SKILL.md": "---\nname: kctrl-skill\ndescription: d\n---\n# body\n"},
+        {
+            "kctrl-skill/SKILL.md": "---\nname: kctrl-skill\ndescription: d\n---\n# body\n"
+        },
         tag="v1",
     )
     (grim_home / "grimoire.toml").write_text(
-        f'[skills]\nkedit-skill = "{edited.fq}"\nkctrl-skill = "{control.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\nkedit-skill = "{edited.fq}"\nkctrl-skill = "{control.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
@@ -1769,7 +1962,11 @@ def test_global_kiro_home_upgrade_uninstall_preserves_a_hand_edited_stray(
     edited_doc = runner.home / ".kiro/skills/kedit-skill/SKILL.md"
     control_dir = runner.home / ".kiro/skills/kctrl-skill"
     assert edited_doc.is_file() and (control_dir / "SKILL.md").is_file()
-    edited_doc.write_text("---\nname: kedit-skill\ndescription: d\n---\n# MINE\n", encoding="utf-8", newline="\n")
+    edited_doc.write_text(
+        "---\nname: kedit-skill\ndescription: d\n---\n# MINE\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
     kiro_home = grim_home.parent / "kiro_home_uninstall_edit"
     kiro_home.mkdir()
@@ -1789,9 +1986,9 @@ def test_global_kiro_home_upgrade_uninstall_preserves_a_hand_edited_stray(
     # removed by hand. Dropping the record while silently leaving the file
     # would make that promise false exactly when it matters.
     retained = [Path(p).resolve() for p in edited_report["retained"]]
-    assert edited_doc.parent.resolve() in retained or edited_doc.resolve() in retained, (
-        f"the preserved stray must be reported in `retained`: {edited_report}"
-    )
+    assert (
+        edited_doc.parent.resolve() in retained or edited_doc.resolve() in retained
+    ), f"the preserved stray must be reported in `retained`: {edited_report}"
     assert control_report["retained"] == [], (
         f"a fully reaped uninstall must report no divergence: {control_report}"
     )
@@ -1808,13 +2005,17 @@ def test_global_kiro_home_upgrade_uninstall_abandons_a_hand_edited_stranded_entr
     descriptor = tmp_path / "kaband_src" / "mcp" / "kaband-mcp.toml"
     descriptor.parent.mkdir(parents=True)
     descriptor.write_text(
-        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n', encoding="utf-8", newline="\n"
+        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     ref = f"{registry}/{unique_repo}/mcp/kaband-mcp:1.0.0"
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
 
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\nkaband-mcp = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\nkaband-mcp = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", "kiro")
 
@@ -1844,6 +2045,8 @@ def test_global_kiro_home_upgrade_uninstall_abandons_a_hand_edited_stranded_entr
     assert report["retained"] == [], (
         f"a config file the user owns is never grim's to name in `retained`: {report}"
     )
+
+
 # ---------------------------------------------------------------------------
 # Legacy-root reaper for the roots honored since 2026-09-27: JUNIE_HOME,
 # OPENCLAW_HOME, and CLAUDE_CONFIG_DIR set in Claude's own settings `env`.
@@ -1918,7 +2121,9 @@ def _write_moved_skills(grim_home: Path, unique_repo: str, *names: str) -> None:
             tag="v1",
         )
         lines.append(f'{name} = "{sk.fq}"\n')
-    (grim_home / "grimoire.toml").write_text("[skills]\n" + "".join(lines), encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        "[skills]\n" + "".join(lines), encoding="utf-8", newline="\n"
+    )
 
 
 def _write_moved_mcp(
@@ -1933,11 +2138,15 @@ def _write_moved_mcp(
     descriptor = tmp_path / f"{name}_src" / "mcp" / f"{name}.toml"
     descriptor.parent.mkdir(parents=True)
     descriptor.write_text(
-        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n', encoding="utf-8", newline="\n"
+        'description = "d"\n\n[server]\ntransport = "stdio"\ncommand = "grim"\nargs = ["mcp"]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     ref = f"{registry}/{unique_repo}/mcp/{name}:1.0.0"
     runner.json("release", str(descriptor), ref, "--kind", "mcp")
-    (grim_home / "grimoire.toml").write_text(f'[mcp]\n{name} = "{ref}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[mcp]\n{name} = "{ref}"\n', encoding="utf-8", newline="\n"
+    )
 
 
 @pytest.mark.parametrize("case", list(_MOVED_ROOTS))
@@ -2044,7 +2253,10 @@ def test_global_moved_root_upgrade_unsplices_the_stranded_mcp_entry(
 
     new_config = new_root / new_mcp
     assert (
-        json.loads(new_config.read_text(encoding="utf-8"))["mcpServers"]["mv-mcp"]["command"] == "grim"
+        json.loads(new_config.read_text(encoding="utf-8"))["mcpServers"]["mv-mcp"][
+            "command"
+        ]
+        == "grim"
     ), "the registration must move to the honored root"
     left = json.loads(old_config.read_text(encoding="utf-8"))
     assert "mv-mcp" not in left["mcpServers"], (
@@ -2100,7 +2312,11 @@ def test_global_moved_root_upgrade_uninstall_preserves_a_hand_edited_stray(
     edited_doc = runner.home / old_rel / "skills/mv-edit/SKILL.md"
     control_dir = runner.home / old_rel / "skills/mv-ctrl"
     assert edited_doc.is_file() and (control_dir / "SKILL.md").is_file()
-    edited_doc.write_text("---\nname: mv-edit\ndescription: d\n---\n# MINE\n", encoding="utf-8", newline="\n")
+    edited_doc.write_text(
+        "---\nname: mv-edit\ndescription: d\n---\n# MINE\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
     relocate(runner, tmp_path)
     edited_report = runner.json("uninstall", "--global", "skill", "mv-edit")
@@ -2271,7 +2487,9 @@ def test_global_moved_root_uninstall_keeps_an_adopted_stranded_entry(
     _write_moved_mcp(runner, grim_home, "mv-adopt", registry, unique_repo, tmp_path)
     old_config = runner.home / ".claude.json"
     hand_authored = {"mcpServers": {"mv-adopt": {"command": "grim", "args": ["mcp"]}}}
-    old_config.write_text(json.dumps(hand_authored, indent=2), encoding="utf-8", newline="\n")
+    old_config.write_text(
+        json.dumps(hand_authored, indent=2), encoding="utf-8", newline="\n"
+    )
     runner.json("lock", "--global")
     installed = runner.json("install", "--global", "--client", "claude")
     assert {r["status"] for r in installed["items"]} == {"unchanged"}, (
@@ -2321,7 +2539,9 @@ def test_global_claude_settings_env_beats_the_shell_export(
     settings_dir.mkdir()
     runner.env["CLAUDE_CONFIG_DIR"] = str(shell_dir)
     (shell_dir / "settings.json").write_text(
-        json.dumps({"env": {"CLAUDE_CONFIG_DIR": str(settings_dir)}}), encoding="utf-8", newline="\n"
+        json.dumps({"env": {"CLAUDE_CONFIG_DIR": str(settings_dir)}}),
+        encoding="utf-8",
+        newline="\n",
     )
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", "claude")
@@ -2338,7 +2558,11 @@ def test_global_claude_settings_env_relative_value_is_ignored(
     _write_moved_skills(grim_home, unique_repo, "cc-rel")
     settings = runner.home / ".claude/settings.json"
     settings.parent.mkdir(parents=True)
-    settings.write_text(json.dumps({"env": {"CLAUDE_CONFIG_DIR": "relative/dir"}}), encoding="utf-8", newline="\n")
+    settings.write_text(
+        json.dumps({"env": {"CLAUDE_CONFIG_DIR": "relative/dir"}}),
+        encoding="utf-8",
+        newline="\n",
+    )
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", "claude")
     assert (runner.home / ".claude/skills/cc-rel/SKILL.md").is_file()
@@ -2354,7 +2578,9 @@ def _write_support_dir_rule(grim_home: Path, unique_repo: str, name: str) -> Non
         },
         tag="v1",
     )
-    (grim_home / "grimoire.toml").write_text(f'[rules]\n{name} = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[rules]\n{name} = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
 
 
 def test_global_claude_settings_env_moves_the_claude_md_excludes_element(
@@ -2373,10 +2599,12 @@ def test_global_claude_settings_env_moves_the_claude_md_excludes_element(
     runner.json("install", "--global", "--client", "claude")
 
     assert (new_root / "rules/cc-excl/ex.md").is_file()
-    assert json.loads((new_root / "settings.json").read_text(encoding="utf-8"))["claudeMdExcludes"] == [
-        f"{new_root.as_posix()}/rules/cc-excl/**"
-    ]
-    assert user_settings.read_bytes() == before, "the file holding the env block must stay byte-intact"
+    assert json.loads((new_root / "settings.json").read_text(encoding="utf-8"))[
+        "claudeMdExcludes"
+    ] == [f"{new_root.as_posix()}/rules/cc-excl/**"]
+    assert user_settings.read_bytes() == before, (
+        "the file holding the env block must stay byte-intact"
+    )
 
 
 def test_global_claude_md_excludes_registers_into_a_bom_prefixed_settings_file(
@@ -2389,7 +2617,9 @@ def test_global_claude_md_excludes_registers_into_a_bom_prefixed_settings_file(
     _write_support_dir_rule(grim_home, unique_repo, "cc-excl-bom")
     new_root = _relocate_claude(runner, tmp_path)
     settings = new_root / "settings.json"
-    settings.write_bytes(b"\xef\xbb\xbf" + json.dumps({"theme": "dark"}).encode("utf-8"))
+    settings.write_bytes(
+        b"\xef\xbb\xbf" + json.dumps({"theme": "dark"}).encode("utf-8")
+    )
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", "claude")
 
@@ -2414,14 +2644,20 @@ def test_global_claude_settings_env_upgrade_moves_the_claude_md_excludes_element
     runner.json("install", "--global", "--client", "claude")
     user_settings = runner.home / ".claude/settings.json"
     old_element = f"{(runner.home / '.claude').as_posix()}/rules/cc-excl-up/**"
-    assert json.loads(user_settings.read_text(encoding="utf-8"))["claudeMdExcludes"] == [old_element]
+    assert json.loads(user_settings.read_text(encoding="utf-8"))[
+        "claudeMdExcludes"
+    ] == [old_element]
 
     new_root = _relocate_claude(runner, tmp_path)
     before = user_settings.read_bytes()
     runner.json("update", "--global", "--client", "claude")
 
-    assert json.loads((new_root / "settings.json").read_text(encoding="utf-8"))["claudeMdExcludes"] == [
-        f"{new_root.as_posix()}/rules/cc-excl-up/**"
-    ]
-    assert not (runner.home / ".claude/rules/cc-excl-up").exists(), "the unmodified old copy is reaped"
-    assert user_settings.read_bytes() == before, "the file holding the env block must stay byte-intact"
+    assert json.loads((new_root / "settings.json").read_text(encoding="utf-8"))[
+        "claudeMdExcludes"
+    ] == [f"{new_root.as_posix()}/rules/cc-excl-up/**"]
+    assert not (runner.home / ".claude/rules/cc-excl-up").exists(), (
+        "the unmodified old copy is reaped"
+    )
+    assert user_settings.read_bytes() == before, (
+        "the file holding the env block must stay byte-intact"
+    )

@@ -26,6 +26,7 @@ Behaviors covered:
 - End-to-end (global): ``--global registry add corp --oci <host>`` writes
   to ``$GRIM_HOME/grimoire.toml``.
 """
+
 from __future__ import annotations
 
 import sys
@@ -46,7 +47,9 @@ from src.runner import GrimRunner
 
 def _minimal_global_config(grim_home: Path) -> None:
     """Write a minimal valid ``grimoire.toml`` in ``$GRIM_HOME``."""
-    (grim_home / "grimoire.toml").write_text("[skills]\n\n[rules]\n", encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -164,12 +167,21 @@ def test_registry_use_transfers_default_at_most_one(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme", "--default",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
+        "--default",
     )
     runner.run(
-        "config", "registry", "add", "corp",
-        "--oci", "registry.corp/team",
+        "config",
+        "registry",
+        "add",
+        "corp",
+        "--oci",
+        "registry.corp/team",
     )
 
     runner.run("config", "registry", "use", "corp")
@@ -209,7 +221,12 @@ def test_registry_add_duplicate_alias_exits_64(
     runner.run("config", "registry", "add", "acme", "--oci", "ghcr.io/acme")
 
     result = runner.run(
-        "config", "registry", "add", "acme", "--oci", "ghcr.io/acme-v2",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme-v2",
         check=False,
     )
     assert result.returncode == 64, (
@@ -255,9 +272,7 @@ def test_registry_show_missing_alias_exits_64(
     write_config(project_dir)
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
-    result = runner.run(
-        "config", "registry", "show", "nonexistent", check=False
-    )
+    result = runner.run("config", "registry", "show", "nonexistent", check=False)
     assert result.returncode == 64, (
         f"show of missing alias must exit 64; "
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
@@ -276,9 +291,7 @@ def test_registry_rm_missing_alias_exits_64(
     write_config(project_dir)
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
-    result = runner.run(
-        "config", "registry", "rm", "nonexistent", check=False
-    )
+    result = runner.run("config", "registry", "rm", "nonexistent", check=False)
     assert result.returncode == 64, (
         f"rm of missing alias must exit 64; "
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
@@ -297,9 +310,7 @@ def test_registry_use_missing_alias_exits_64(
     write_config(project_dir)
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
-    result = runner.run(
-        "config", "registry", "use", "nonexistent", check=False
-    )
+    result = runner.run("config", "registry", "use", "nonexistent", check=False)
     assert result.returncode == 64, (
         f"use of missing alias must exit 64; "
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
@@ -354,7 +365,10 @@ def test_dotted_set_registry_url_on_missing_alias_exits_64(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     result = runner.run(
-        "config", "set", "registry.phantom.oci", "ghcr.io/phantom",
+        "config",
+        "set",
+        "registry.phantom.oci",
+        "ghcr.io/phantom",
         check=False,
     )
     assert result.returncode == 64, (
@@ -406,8 +420,13 @@ def test_registry_add_then_grim_add_resolves_alias(
 
     # Register the test registry under the "corp" alias.
     runner.run(
-        "config", "registry", "add", "corp",
-        "--oci", f"{REGISTRY_HOST}/{ns}", "--default",
+        "config",
+        "registry",
+        "add",
+        "corp",
+        "--oci",
+        f"{REGISTRY_HOST}/{ns}",
+        "--default",
     )
 
     # Add via the alias-qualified reference; grim must expand corp → the URL.
@@ -416,9 +435,7 @@ def test_registry_add_then_grim_add_resolves_alias(
     assert out.get("status") == "added", (
         f"grim add via config-registered alias must succeed; got: {out!r}"
     )
-    assert out.get("kind") == "skill", (
-        f"kind must be 'skill'; got: {out!r}"
-    )
+    assert out.get("kind") == "skill", f"kind must be 'skill'; got: {out!r}"
 
 
 # ---------------------------------------------------------------------------
@@ -444,18 +461,22 @@ def test_global_registry_add_writes_grim_home_config(
     runner.env.pop("GRIM_DEFAULT_REGISTRY", None)
 
     runner.run(
-        "config", "--global", "registry", "add", "corp",
-        "--oci", f"{REGISTRY_HOST}/grim-test/e2e", "--default",
+        "config",
+        "--global",
+        "registry",
+        "add",
+        "corp",
+        "--oci",
+        f"{REGISTRY_HOST}/grim-test/e2e",
+        "--default",
     )
 
     cfg_text = (grim_home / "grimoire.toml").read_text(encoding="utf-8")
     assert "corp" in cfg_text, (
-        f"$GRIM_HOME/grimoire.toml must contain the alias 'corp'; "
-        f"got:\n{cfg_text}"
+        f"$GRIM_HOME/grimoire.toml must contain the alias 'corp'; got:\n{cfg_text}"
     )
     assert REGISTRY_HOST in cfg_text, (
-        f"$GRIM_HOME/grimoire.toml must contain the registry host; "
-        f"got:\n{cfg_text}"
+        f"$GRIM_HOME/grimoire.toml must contain the registry host; got:\n{cfg_text}"
     )
 
 
@@ -493,8 +514,12 @@ def test_injection_via_registry_add_url_is_rejected_or_harmless(
     injection = 'legit.io"\n[[registries]]\nalias="evil"\nurl="attacker.io"'
 
     result = runner.run(
-        "config", "registry", "add", "probe",
-        "--oci", injection,
+        "config",
+        "registry",
+        "add",
+        "probe",
+        "--oci",
+        injection,
         check=False,
     )
 
@@ -507,11 +532,11 @@ def test_injection_via_registry_add_url_is_rejected_or_harmless(
         except tomllib.TOMLDecodeError as exc:
             raise AssertionError(
                 f"grimoire.toml is invalid TOML after injection attempt:\n"
-                f"{cfg_path.read_text(encoding="utf-8")}\nError: {exc}"
+                f"{cfg_path.read_text(encoding='utf-8')}\nError: {exc}"
             ) from exc
         assert count == 1, (
             f"injection must not create extra [[registries]] entries; "
-            f"got {count} entries.\nConfig:\n{cfg_path.read_text(encoding="utf-8")}"
+            f"got {count} entries.\nConfig:\n{cfg_path.read_text(encoding='utf-8')}"
         )
     else:
         # Command rejected the value (exit 65 = DataError expected for control chars).
@@ -536,7 +561,10 @@ def test_injection_via_set_default_registry_is_rejected(
     injection = 'legit.io"\ndefault_registry = "pwned'
 
     result = runner.run(
-        "config", "set", "options.default_registry", injection,
+        "config",
+        "set",
+        "options.default_registry",
+        injection,
         check=False,
     )
 
@@ -548,7 +576,7 @@ def test_injection_via_set_default_registry_is_rejected(
         except tomllib.TOMLDecodeError as exc:
             raise AssertionError(
                 f"grimoire.toml is invalid TOML after injection: {exc}\n"
-                f"Content:\n{cfg_path.read_text(encoding="utf-8")}"
+                f"Content:\n{cfg_path.read_text(encoding='utf-8')}"
             ) from exc
         options = parsed.get("options", {})
         assert options.get("default_registry") != "pwned", (
@@ -625,10 +653,15 @@ def test_injection_via_grim_add_tag_is_rejected(
 
     # Injection payload in the tag position — would create a second [[registries]]
     # block if the value were written unescaped.
-    injection_ref = 'ghcr.io/x/y:tag"\n[[registries]]\nalias="evil"\nurl="attacker.io"\n# '
+    injection_ref = (
+        'ghcr.io/x/y:tag"\n[[registries]]\nalias="evil"\nurl="attacker.io"\n# '
+    )
 
     result = runner.run(
-        "add", injection_ref, "--kind", "skill",
+        "add",
+        injection_ref,
+        "--kind",
+        "skill",
         check=False,
     )
 
@@ -640,12 +673,12 @@ def test_injection_via_grim_add_tag_is_rejected(
         except Exception as exc:
             raise AssertionError(
                 f"grimoire.toml is invalid TOML after injection attempt — "
-                f"injection succeeded:\n{cfg_path.read_text(encoding="utf-8")}\nError: {exc}"
+                f"injection succeeded:\n{cfg_path.read_text(encoding='utf-8')}\nError: {exc}"
             ) from exc
         registry_count = len(data.get("registries", []))
         assert registry_count == 0, (
             f"injection must not create [[registries]] entries; "
-            f"got {registry_count}.\nConfig:\n{cfg_path.read_text(encoding="utf-8")}"
+            f"got {registry_count}.\nConfig:\n{cfg_path.read_text(encoding='utf-8')}"
         )
     else:
         # No config file written — command must have exited non-zero.
@@ -708,9 +741,7 @@ def test_unset_registry_alias_url_exits_64(
 
     runner.run("config", "registry", "add", "acme", "--oci", "ghcr.io/acme")
 
-    result = runner.run(
-        "config", "unset", "registry.acme.oci", check=False
-    )
+    result = runner.run("config", "unset", "registry.acme.oci", check=False)
     assert result.returncode == 64, (
         f"unset registry.acme.oci must exit 64 (UsageError); "
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
@@ -739,7 +770,12 @@ def test_registry_add_slash_alias_exits_64(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     result = runner.run(
-        "config", "registry", "add", "a/b", "--oci", "ghcr.io/test",
+        "config",
+        "registry",
+        "add",
+        "a/b",
+        "--oci",
+        "ghcr.io/test",
         check=False,
     )
     assert result.returncode == 64, (
@@ -865,11 +901,18 @@ def test_registry_add_accumulates_repeated_filter_flags(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme",
-        "--include", "acme/platform/**",
-        "--include", "acme/{tools,labs}/**",
-        "--exclude", "acme/platform/legacy/**",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
+        "--include",
+        "acme/platform/**",
+        "--include",
+        "acme/{tools,labs}/**",
+        "--exclude",
+        "acme/platform/legacy/**",
     )
 
     shown = runner.json("config", "registry", "show", "acme")
@@ -897,9 +940,14 @@ def test_registry_add_never_comma_splits_a_filter_flag(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme",
-        "--include", "a,b",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
+        "--include",
+        "a,b",
     )
 
     shown = runner.json("config", "registry", "show", "acme")
@@ -923,10 +971,16 @@ def test_set_registry_include_replaces_the_list_with_exactly_one_pattern(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme",
-        "--include", "stale/**",
-        "--include", "also-stale/**",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
+        "--include",
+        "stale/**",
+        "--include",
+        "also-stale/**",
     )
     runner.run("config", "set", "registry.acme.include", "acme/{platform,tools}/**")
 
@@ -989,24 +1043,27 @@ def test_set_registry_include_with_a_bad_pattern_writes_nothing(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme",
-        "--include", "acme/platform/**",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
+        "--include",
+        "acme/platform/**",
     )
     cfg_path = project_dir / "grimoire.toml"
     before = cfg_path.read_bytes()
 
     for bad in ("acme{unclosed", "", "   "):
-        result = runner.run(
-            "config", "set", "registry.acme.include", bad, check=False
-        )
+        result = runner.run("config", "set", "registry.acme.include", bad, check=False)
         assert result.returncode == 65, (
             f"a rejected browse pattern {bad!r} must exit 65 (DataError); "
             f"got {result.returncode}; stderr: {result.stderr.strip()}"
         )
         assert cfg_path.read_bytes() == before, (
             f"nothing may be written when {bad!r} is rejected; config is now:\n"
-            f"{cfg_path.read_text(encoding="utf-8")}"
+            f"{cfg_path.read_text(encoding='utf-8')}"
         )
 
     # The surviving value is the one that was there before the failed writes.
@@ -1052,8 +1109,12 @@ def test_registry_add_over_the_aggregate_pattern_budget_exits_65(
         flags += ["--include", "a" * 1024]
 
     result = runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
         *flags,
         check=False,
     )
@@ -1068,7 +1129,7 @@ def test_registry_add_over_the_aggregate_pattern_budget_exits_65(
     )
     assert cfg_path.read_bytes() == before, (
         f"nothing may be written when the list is rejected; config is now:\n"
-        f"{cfg_path.read_text(encoding="utf-8")}"
+        f"{cfg_path.read_text(encoding='utf-8')}"
     )
 
 
@@ -1086,9 +1147,14 @@ def test_unset_registry_include_clears_the_list_and_keeps_the_entry(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme",
-        "--include", "acme/platform/**",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
+        "--include",
+        "acme/platform/**",
     )
     runner.run("config", "unset", "registry.acme.include")
 
@@ -1117,7 +1183,9 @@ def test_load_registry_hostile_locator_exits_78_without_raw_escape(
 
     # ESC reaches the locator through the both-sources-set arm.
     cfg.write_text(
-        '[[registries]]\noci = "\\u001b[2Jghcr.io/x"\nindex = "https://y"\n', encoding="utf-8", newline="\n"
+        '[[registries]]\noci = "\\u001b[2Jghcr.io/x"\nindex = "https://y"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     result = runner.run("config", "list", check=False)
     assert result.returncode == 78, (
@@ -1125,19 +1193,19 @@ def test_load_registry_hostile_locator_exits_78_without_raw_escape(
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
     )
     assert "\x1b" not in result.stderr, (
-        f"error must not echo the raw ESC byte to the terminal; "
-        f"got: {result.stderr!r}"
+        f"error must not echo the raw ESC byte to the terminal; got: {result.stderr!r}"
     )
     assert r"\u{1b}[2Jghcr.io/x" in result.stderr, (
-        f"error must still name the offending locator, escaped; "
-        f"got: {result.stderr!r}"
+        f"error must still name the offending locator, escaped; got: {result.stderr!r}"
     )
 
     # U+202E is not a control character, so it survives the alias control-char
     # guard and reaches the duplicate-alias arm intact.
     cfg.write_text(
         '[[registries]]\nalias = "a\\u202Eb"\noci = "ghcr.io/x"\n\n'
-        '[[registries]]\nalias = "a\\u202Eb"\noci = "ghcr.io/y"\n', encoding="utf-8", newline="\n"
+        '[[registries]]\nalias = "a\\u202Eb"\noci = "ghcr.io/y"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     result = runner.run("config", "list", check=False)
     assert result.returncode == 78, (
@@ -1145,12 +1213,10 @@ def test_load_registry_hostile_locator_exits_78_without_raw_escape(
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
     )
     assert "\u202e" not in result.stderr, (
-        f"error must not echo the raw override to the terminal; "
-        f"got: {result.stderr!r}"
+        f"error must not echo the raw override to the terminal; got: {result.stderr!r}"
     )
     assert r"a\u{202e}b" in result.stderr, (
-        f"error must still name the offending alias, escaped; "
-        f"got: {result.stderr!r}"
+        f"error must still name the offending alias, escaped; got: {result.stderr!r}"
     )
 
 
@@ -1173,7 +1239,12 @@ def test_registry_add_duplicate_hostile_alias_exits_64_without_raw_override(
     runner.run("config", "registry", "add", alias, "--oci", "ghcr.io/acme")
 
     result = runner.run(
-        "config", "registry", "add", alias, "--oci", "ghcr.io/acme-v2",
+        "config",
+        "registry",
+        "add",
+        alias,
+        "--oci",
+        "ghcr.io/acme-v2",
         check=False,
     )
     assert result.returncode == 64, (
@@ -1181,12 +1252,10 @@ def test_registry_add_duplicate_hostile_alias_exits_64_without_raw_override(
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
     )
     assert "\u202e" not in result.stderr, (
-        f"error must not echo the raw override to the terminal; "
-        f"got: {result.stderr!r}"
+        f"error must not echo the raw override to the terminal; got: {result.stderr!r}"
     )
     assert r"a\u{202e}b" in result.stderr, (
-        f"error must still name the duplicated alias, escaped; "
-        f"got: {result.stderr!r}"
+        f"error must still name the duplicated alias, escaped; got: {result.stderr!r}"
     )
 
 
@@ -1213,10 +1282,16 @@ def test_registry_set_accumulates_repeated_filter_flags(
 
     runner.run("config", "registry", "add", "acme", "--oci", "ghcr.io/acme")
     runner.run(
-        "config", "registry", "set", "acme",
-        "--include", "acme/platform/**",
-        "--include", "acme/{tools,labs}/**",
-        "--exclude", "acme/platform/legacy/**",
+        "config",
+        "registry",
+        "set",
+        "acme",
+        "--include",
+        "acme/platform/**",
+        "--include",
+        "acme/{tools,labs}/**",
+        "--exclude",
+        "acme/platform/legacy/**",
     )
 
     shown = runner.json("config", "registry", "show", "acme")
@@ -1243,10 +1318,17 @@ def test_registry_set_leaves_fields_it_was_not_given(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme", "--default",
-        "--include", "stale/**",
-        "--exclude", "legacy/**",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
+        "--default",
+        "--include",
+        "stale/**",
+        "--exclude",
+        "legacy/**",
     )
     runner.run("config", "registry", "set", "acme", "--include", "platform/**")
 
@@ -1292,8 +1374,7 @@ def test_registry_set_keeps_the_entry_in_place_so_the_default_cannot_move(
         f"an in-place edit must not reorder [[registries]]; got: {order!r}"
     )
     assert runner.json("context")["default_registry"] == before, (
-        f"the implicit default must not move when an entry is edited; "
-        f"was {before!r}"
+        f"the implicit default must not move when an entry is edited; was {before!r}"
     )
 
 
@@ -1312,8 +1393,12 @@ def test_registry_set_swaps_the_locator_kind(
 
     runner.run("config", "registry", "add", "acme", "--oci", "ghcr.io/acme")
     runner.run(
-        "config", "registry", "set", "acme",
-        "--index", "https://index.acme.internal",
+        "config",
+        "registry",
+        "set",
+        "acme",
+        "--index",
+        "https://index.acme.internal",
     )
 
     shown = runner.json("config", "registry", "show", "acme")
@@ -1334,8 +1419,13 @@ def test_registry_set_default_leaves_exactly_one_default(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme", "--default",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
+        "--default",
     )
     runner.run("config", "registry", "add", "corp", "--oci", "registry.corp/team")
 
@@ -1364,7 +1454,12 @@ def test_registry_set_missing_alias_exits_64(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     result = runner.run(
-        "config", "registry", "set", "ghost", "--include", "a/**",
+        "config",
+        "registry",
+        "set",
+        "ghost",
+        "--include",
+        "a/**",
         check=False,
     )
     assert result.returncode == 64, (
@@ -1395,8 +1490,7 @@ def test_registry_set_naming_no_field_exits_64(
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
     )
     assert "grim config unset" in result.stderr, (
-        f"the message must route clearing a filter to unset; "
-        f"got: {result.stderr!r}"
+        f"the message must route clearing a filter to unset; got: {result.stderr!r}"
     )
     # S-015 / C-015: the guard widened to admit a clear-only edit, so its
     # message must enumerate the clear flags too.  A message listing five
@@ -1431,13 +1525,24 @@ def test_registry_set_with_a_bad_pattern_writes_nothing(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme", "--include", "good/**",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
+        "--include",
+        "good/**",
     )
     before = (project_dir / "grimoire.toml").read_text(encoding="utf-8")
 
     result = runner.run(
-        "config", "registry", "set", "acme", "--include", "acme{unclosed",
+        "config",
+        "registry",
+        "set",
+        "acme",
+        "--include",
+        "acme{unclosed",
         check=False,
     )
     assert result.returncode == 65, (
@@ -1464,9 +1569,16 @@ def test_registry_set_then_unset_clears_the_list_and_keeps_the_entry(
 
     runner.run("config", "registry", "add", "acme", "--oci", "ghcr.io/acme")
     runner.run(
-        "config", "registry", "set", "acme",
-        "--include", "a/**", "--include", "b/**",
-        "--exclude", "legacy/**",
+        "config",
+        "registry",
+        "set",
+        "acme",
+        "--include",
+        "a/**",
+        "--include",
+        "b/**",
+        "--exclude",
+        "legacy/**",
     )
     runner.run("config", "unset", "registry.acme.include")
 
@@ -1519,10 +1631,18 @@ def _acme_with_both_filters(runner: GrimRunner) -> None:
     side could not tell them apart.
     """
     runner.run(
-        "config", "registry", "add", "acme",
-        "--oci", "ghcr.io/acme",
-        "--include", "a/**", "--include", "b/**",
-        "--exclude", "legacy/**",
+        "config",
+        "registry",
+        "add",
+        "acme",
+        "--oci",
+        "ghcr.io/acme",
+        "--include",
+        "a/**",
+        "--include",
+        "b/**",
+        "--exclude",
+        "legacy/**",
     )
 
 
@@ -1587,8 +1707,13 @@ def test_registry_set_clear_and_include_together_exit_64_from_clap(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     result = runner.run(
-        "config", "registry", "set", "ghost",
-        "--clear-include", "--include", "a/**",
+        "config",
+        "registry",
+        "set",
+        "ghost",
+        "--clear-include",
+        "--include",
+        "a/**",
         check=False,
     )
     assert result.returncode == 64, (
@@ -1733,9 +1858,14 @@ def test_registry_set_reports_one_fields_element_per_touched_field(
     _acme_with_both_filters(runner)
 
     doc = runner.json(
-        "config", "registry", "set", "acme",
-        "--oci", "ghcr.io/moved",
-        "--include", "x/**",
+        "config",
+        "registry",
+        "set",
+        "acme",
+        "--oci",
+        "ghcr.io/moved",
+        "--include",
+        "x/**",
         "--clear-exclude",
         "--default",
     )
@@ -1746,12 +1876,14 @@ def test_registry_set_reports_one_fields_element_per_touched_field(
         {"field": "exclude", "action": "cleared"},
     ], f"got: {doc!r}"
     assert [f["field"] for f in doc["fields"]] != [
-        "oci", "include", "exclude", "default",
+        "oci",
+        "include",
+        "exclude",
+        "default",
     ], f"declaration order is the trap — iterate ALL, never the enum; got: {doc!r}"
     cleared = doc["fields"][-1]
     assert "value" not in cleared, (
-        f"a cleared element must carry no value key at all — not null; "
-        f"got: {cleared!r}"
+        f"a cleared element must carry no value key at all — not null; got: {cleared!r}"
     )
 
     # `fields` is re-derived from the flags rather than emitted at the write
@@ -1805,8 +1937,7 @@ def test_config_set_carries_an_empty_fields_array(
 
     doc = runner.json("config", "set", "registry.acme.include", "a/**")
     assert doc["fields"] == [], (
-        f"a released verb must emit an empty fields array, never omit it; "
-        f"got: {doc!r}"
+        f"a released verb must emit an empty fields array, never omit it; got: {doc!r}"
     )
 
 
@@ -1828,8 +1959,12 @@ def test_registry_add_insecure_round_trips_through_show_and_list(
     write_config(project_dir)
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
     runner.run(
-        "config", "registry", "add", "local",
-        "--oci", "localhost:5050/grimoire",
+        "config",
+        "registry",
+        "add",
+        "local",
+        "--oci",
+        "localhost:5050/grimoire",
         "--insecure",
     )
 
@@ -1888,8 +2023,12 @@ def test_registry_set_without_the_flags_leaves_insecure_alone(
     write_config(project_dir)
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
     runner.run(
-        "config", "registry", "add", "local",
-        "--oci", "localhost:5050/grimoire",
+        "config",
+        "registry",
+        "add",
+        "local",
+        "--oci",
+        "localhost:5050/grimoire",
         "--insecure",
     )
 
@@ -1933,15 +2072,21 @@ def test_insecure_on_an_index_entry_is_rejected_everywhere(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     r = runner.run(
-        "config", "registry", "add", "hub",
-        "--index", "https://index.grimoire.rs",
+        "config",
+        "registry",
+        "add",
+        "hub",
+        "--index",
+        "https://index.grimoire.rs",
         "--insecure",
         check=False,
     )
     assert r.returncode == 65, f"rc={r.returncode} stderr={r.stderr!r}"
     assert "insecure" not in (project_dir / "grimoire.toml").read_text(encoding="utf-8")
 
-    runner.run("config", "registry", "add", "hub", "--index", "https://index.grimoire.rs")
+    runner.run(
+        "config", "registry", "add", "hub", "--index", "https://index.grimoire.rs"
+    )
     for args in (
         ("config", "registry", "set", "hub", "--insecure"),
         ("config", "set", "registry.hub.insecure", "true"),
@@ -1954,8 +2099,10 @@ def test_insecure_on_an_index_entry_is_rejected_everywhere(
 
     # Hand-written file: the same pairing is a config error at load.
     (project_dir / "grimoire.toml").write_text(
-        '[skills]\n\n[rules]\n\n[[registries]]\n'
-        'index = "https://index.grimoire.rs"\ninsecure = true\n', encoding="utf-8", newline="\n"
+        "[skills]\n\n[rules]\n\n[[registries]]\n"
+        'index = "https://index.grimoire.rs"\ninsecure = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     r = runner.run("config", "registry", "list", check=False)
     assert r.returncode == 78, f"rc={r.returncode} stderr={r.stderr!r}"
@@ -1988,7 +2135,9 @@ def test_insecure_alone_reaches_a_plain_http_registry(
     make_artifact(
         f"{ns}/http-skill",
         "skill",
-        {"http-skill/SKILL.md": "---\nname: http-skill\ndescription: transport e2e\n---\n# http\n"},
+        {
+            "http-skill/SKILL.md": "---\nname: http-skill\ndescription: transport e2e\n---\n# http\n"
+        },
         tag="v1",
     )
 
@@ -1999,8 +2148,13 @@ def test_insecure_alone_reaches_a_plain_http_registry(
     runner.env.pop("GRIM_INSECURE_REGISTRIES", None)
 
     runner.run(
-        "config", "registry", "add", "corp",
-        "--oci", f"{REGISTRY_HOST}/{ns}", "--default",
+        "config",
+        "registry",
+        "add",
+        "corp",
+        "--oci",
+        f"{REGISTRY_HOST}/{ns}",
+        "--default",
     )
 
     # Without the opt-in grim must attempt HTTPS against a plain-HTTP port.

@@ -38,13 +38,17 @@ def _skill(root: Path, name: str) -> None:
     path = root / "skills" / name
     path.mkdir(parents=True, exist_ok=True)
     (path / "SKILL.md").write_text(
-        f"---\nname: {name}\ndescription: d\n---\n# {name}\n", encoding="utf-8", newline="\n"
+        f"---\nname: {name}\ndescription: d\n---\n# {name}\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
 def _declare(root: Path, *names: str) -> None:
     lines = "".join(f'{n} = "./skills/{n}"\n' for n in names)
-    (root / "grimoire.toml").write_text(f"[skills]\n{lines}", encoding="utf-8", newline="\n")
+    (root / "grimoire.toml").write_text(
+        f"[skills]\n{lines}", encoding="utf-8", newline="\n"
+    )
 
 
 def _workspace(grim_at, root: Path) -> GrimRunner:
@@ -72,7 +76,11 @@ def _snapshot(root: Path) -> dict[str, bytes]:
 def _lock_body(root: Path) -> str:
     """The lock without its `generated_at` line, which two runs never share."""
     text = (root / "grimoire.lock").read_text(encoding="utf-8")
-    return "".join(line for line in text.splitlines(keepends=True) if not line.startswith("generated_at"))
+    return "".join(
+        line
+        for line in text.splitlines(keepends=True)
+        if not line.startswith("generated_at")
+    )
 
 
 def _error(result: subprocess.CompletedProcess[str], exit_code: int) -> dict:
@@ -138,7 +146,10 @@ def test_in_sync_the_flag_changes_nothing(
     without = plain.run(*command, check=False)
     with_flag = locked.run("--locked", *command, check=False)
 
-    assert with_flag.returncode == without.returncode == 0, (without.stderr, with_flag.stderr)
+    assert with_flag.returncode == without.returncode == 0, (
+        without.stderr,
+        with_flag.stderr,
+    )
     assert _lock_body(tmp_path / "locked") == _lock_body(tmp_path / "plain")
 
 
@@ -165,11 +176,15 @@ def test_with_grim_locked_set_the_printed_remedy_runs_once_it_is_unset(
     runner.env["GRIM_LOCKED"] = "1"
     command = COMMANDS["add"]
 
-    remedy = re.search(REMEDY, _error(runner.run(*command, format="json", check=False), 65)["message"])
+    remedy = re.search(
+        REMEDY, _error(runner.run(*command, format="json", check=False), 65)["message"]
+    )
     assert remedy, "the refusal names its remedy"
     remedy_argv = printed_argv(remedy.group(1))[1:]
     still_set = runner.run(*remedy_argv, check=False)
-    assert still_set.returncode == 65, "the remedy itself refuses while GRIM_LOCKED is set"
+    assert still_set.returncode == 65, (
+        "the remedy itself refuses while GRIM_LOCKED is set"
+    )
 
     del runner.env["GRIM_LOCKED"]
     followed = runner.run(*remedy_argv, check=False)
@@ -213,25 +228,33 @@ def test_grim_locked_off_relocks_as_without_it(grim_at, project_dir: Path) -> No
 
 
 @pytest.mark.parametrize("verb", ["remove", "uninstall"])
-def test_no_relock_does_not_skip_the_check(grim_at, project_dir: Path, verb: str) -> None:
+def test_no_relock_does_not_skip_the_check(
+    grim_at, project_dir: Path, verb: str
+) -> None:
     runner = _workspace(grim_at, project_dir)
     _make_stale(project_dir)
     before = _snapshot(project_dir)
 
-    result = runner.run("--locked", verb, "--no-relock", "skill", "b", format="json", check=False)
+    result = runner.run(
+        "--locked", verb, "--no-relock", "skill", "b", format="json", check=False
+    )
 
     assert _error(result, 65)["reason"] == "stale-lock"
     assert _snapshot(project_dir) == before
 
 
-def test_a_global_refusal_names_the_global_lock(grim: GrimRunner, grim_home: Path) -> None:
+def test_a_global_refusal_names_the_global_lock(
+    grim: GrimRunner, grim_home: Path
+) -> None:
     for name in "ab":
         _skill(grim_home, name)
     _declare(grim_home, "a")
     grim.run("--global", "lock")
     _declare(grim_home, "a", "b")
 
-    error = _error(grim.run("--global", "--locked", "lock", format="json", check=False), 65)
+    error = _error(
+        grim.run("--global", "--locked", "lock", format="json", check=False), 65
+    )
 
     remedy = re.search(REMEDY, error["message"])
     assert remedy and remedy.group(1) == "grim --global lock", error

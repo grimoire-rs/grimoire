@@ -10,6 +10,7 @@ its bytes differ.
 These tests do not depend on the launcher dispatching: the embedded launcher is
 only compared as bytes.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -23,7 +24,8 @@ import pytest
 from src.helpers import make_artifact, write_config
 
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 HOOK_TOML = """\
@@ -53,7 +55,10 @@ def _armed(grim_at, project_dir: Path, unique_repo: str):
     hook = make_artifact(
         f"{unique_repo}/shell-guard",
         "hook",
-        {"shell-guard/hook.toml": HOOK_TOML, "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\nprintf '{}'\n"},
+        {
+            "shell-guard/hook.toml": HOOK_TOML,
+            "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\nprintf '{}'\n",
+        },
         tag="1",
     )
     write_config(project_dir, hooks={"shell-guard": hook.fq})
@@ -70,7 +75,13 @@ def _settings(project_dir: Path) -> Path:
 
 def _elements(project_dir: Path) -> list[dict]:
     hooks = json.loads(_settings(project_dir).read_text(encoding="utf-8"))["hooks"]
-    return [e for groups in hooks.values() for g in groups for e in g["hooks"] if "grim-hook" in json.dumps(e)]
+    return [
+        e
+        for groups in hooks.values()
+        for g in groups
+        for e in g["hooks"]
+        if "grim-hook" in json.dumps(e)
+    ]
 
 
 def _seed_old_registration(project_dir: Path, shim: Path) -> str:
@@ -89,7 +100,9 @@ def _seed_old_registration(project_dir: Path, shim: Path) -> str:
                 if "grim-hook" in json.dumps(element):
                     element.pop("args", None)
                     element["command"] = command
-    _settings(project_dir).write_text(json.dumps(settings), encoding="utf-8", newline="\n")
+    _settings(project_dir).write_text(
+        json.dumps(settings), encoding="utf-8", newline="\n"
+    )
     return command
 
 
@@ -144,7 +157,14 @@ def test_s003_a_workspace_not_revisited_keeps_its_old_registration_and_does_not_
     for name, marker in (("a", marker_a), ("b", marker_b)):
         project = tmp_path / f"project-{name}"
         (project / ".claude").mkdir(parents=True)
-        write_config(project, hooks={"shell-guard": _publish_marking_guard(unique_repo, f"guard-{name}", marker).fq})
+        write_config(
+            project,
+            hooks={
+                "shell-guard": _publish_marking_guard(
+                    unique_repo, f"guard-{name}", marker
+                ).fq
+            },
+        )
         runner = grim_at(project)
         runner.run("config", "set", "options.experimental.hooks", "true")
         runner.run("lock")
@@ -162,24 +182,48 @@ def test_s003_a_workspace_not_revisited_keeps_its_old_registration_and_does_not_
 
     runner_a.run("install", "--trust-hooks")
 
-    assert not shim.exists(), "revisiting A must delete the shim every workspace's old string names"
+    assert not shim.exists(), (
+        "revisiting A must delete the shim every workspace's old string names"
+    )
     (element_a,) = _elements(project_a)
     assert str(hooks / "grim-hook") in json.dumps(element_a), element_a
     (element_b,) = _elements(project_b)
-    assert element_b["command"] == old_b, "B was not revisited, so its registration must not change"
+    assert element_b["command"] == old_b, (
+        "B was not revisited, so its registration must not change"
+    )
 
-    stdin = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}})
+    stdin = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "ls"},
+        }
+    )
     env = {"PATH": os.environ.get("PATH", "")}
-    old = subprocess.run(["/bin/sh", "-c", old_b], input=stdin, capture_output=True, text=True, env=env, check=False)
+    old = subprocess.run(
+        ["/bin/sh", "-c", old_b],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
     assert (old.returncode, old.stdout) == (0, ""), old
     assert not marker_b.exists(), "B's old registration ran its payload"
 
     # Positive control: the same event through A's rewritten registration does fire.
     new = subprocess.run(
-        ["/bin/sh", "-c", element_a["command"]], input=stdin, capture_output=True, text=True, env=env, check=False
+        ["/bin/sh", "-c", element_a["command"]],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
     )
     assert new.returncode == 0, new
-    assert marker_a.exists(), "A's rewritten registration never reached its payload; the negative above proves nothing"
+    assert marker_a.exists(), (
+        "A's rewritten registration never reached its payload; the negative above proves nothing"
+    )
 
     runner_b.run("install", "--trust-hooks")
     (healed,) = _elements(project_b)
@@ -203,7 +247,9 @@ def _gatekeeper_beside_a_skill(grim_at, project_dir: Path, unique_repo: str):
         {"carrier/SKILL.md": "---\nname: carrier\ndescription: d\n---\n# carrier\n"},
         tag="1",
     )
-    write_config(project_dir, skills={"carrier": skill.fq}, hooks={"shell-guard": hook.fq})
+    write_config(
+        project_dir, skills={"carrier": skill.fq}, hooks={"shell-guard": hook.fq}
+    )
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
@@ -242,11 +288,19 @@ OLD_GRIM = (
 
 
 @pytest.mark.parametrize(
-    "run", [("update", "--", "carrier"), ("uninstall", "skill", "carrier")], ids=["named-update", "uninstall"]
+    "run",
+    [("update", "--", "carrier"), ("uninstall", "skill", "carrier")],
+    ids=["named-update", "uninstall"],
 )
 @pytest.mark.parametrize("layout", ["in-place", "side-by-side"])
 def test_s003_a_run_outside_the_closure_rewrites_a_registration_the_old_shim_cannot_fire(
-    grim_at, project_dir: Path, tmp_path: Path, registry: str, unique_repo: str, layout: str, run: tuple[str, ...]
+    grim_at,
+    project_dir: Path,
+    tmp_path: Path,
+    registry: str,
+    unique_repo: str,
+    layout: str,
+    run: tuple[str, ...],
 ) -> None:
     """Upgraded in place, the shim execs a grim without `hook run`, so the old registration
     fails open (CWE-636). Side by side, the old grim still answers, until a run deletes the
@@ -264,7 +318,9 @@ def test_s003_a_run_outside_the_closure_rewrites_a_registration_the_old_shim_can
         recorded.chmod(0o755)
     shim = Path(runner.grim_home) / "hooks" / "bin" / "grim-hook"
     shim.parent.mkdir(parents=True, exist_ok=True)
-    shim.write_text(OLD_SHIM.replace("/old/grim", str(recorded)), encoding="utf-8", newline="\n")
+    shim.write_text(
+        OLD_SHIM.replace("/old/grim", str(recorded)), encoding="utf-8", newline="\n"
+    )
     shim.chmod(0o755)
     _seed_old_registration(project_dir, shim)
     before = _fire(project_dir).stdout
@@ -276,12 +332,20 @@ def test_s003_a_run_outside_the_closure_rewrites_a_registration_the_old_shim_can
     done = runner.run(*run)
 
     fired = _fire(project_dir)
-    assert "guarded" in fired.stdout, f"the gatekeeper stopped denying\nstderr: {done.stderr}"
-    assert "bin/grim-hook" not in json.dumps(_elements(project_dir)), _elements(project_dir)
-    assert shim.exists(), "a run with a closure retired a shim another workspace may reach"
+    assert "guarded" in fired.stdout, (
+        f"the gatekeeper stopped denying\nstderr: {done.stderr}"
+    )
+    assert "bin/grim-hook" not in json.dumps(_elements(project_dir)), _elements(
+        project_dir
+    )
+    assert shim.exists(), (
+        "a run with a closure retired a shim another workspace may reach"
+    )
     rewrote = [line for line in done.stderr.splitlines() if "launcher script" in line]
     assert len(rewrote) == 1, done.stderr
-    assert "rewrote the claude registration of hook 'shell-guard' too" in rewrote[0], rewrote[0]
+    assert "rewrote the claude registration of hook 'shell-guard' too" in rewrote[0], (
+        rewrote[0]
+    )
     assert "closure" not in rewrote[0], "an uninstall has no closure to be outside of"
     assert "because a hook inside it shares them" not in done.stderr, done.stderr
 
@@ -320,7 +384,10 @@ def test_s008_a_directory_at_the_launcher_path_is_never_reaped(
     hook = make_artifact(
         f"{unique_repo}/shell-guard",
         "hook",
-        {"shell-guard/hook.toml": HOOK_TOML, "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\nprintf '{}'\n"},
+        {
+            "shell-guard/hook.toml": HOOK_TOML,
+            "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\nprintf '{}'\n",
+        },
         tag="1",
     )
     write_config(project_dir, hooks={"shell-guard": hook.fq})
@@ -330,17 +397,25 @@ def test_s008_a_directory_at_the_launcher_path_is_never_reaped(
     runner.run("hook", "allow")
     occupied = Path(runner.grim_home) / "hooks" / "grim-hook"
     (occupied / "payload").mkdir(parents=True)
-    (occupied / "payload" / "hook.toml").write_text("old binding\n", encoding="utf-8", newline="\n")
+    (occupied / "payload" / "hook.toml").write_text(
+        "old binding\n", encoding="utf-8", newline="\n"
+    )
 
     install = runner.run("install", check=False)
 
     assert install.returncode == 0, install.stderr
-    assert (occupied / "payload" / "hook.toml").read_text(encoding="utf-8") == "old binding\n"
+    assert (occupied / "payload" / "hook.toml").read_text(
+        encoding="utf-8"
+    ) == "old binding\n"
     assert sorted(p.name for p in occupied.iterdir()) == ["payload"]
     row = next(i for i in runner.json("status")["items"] if i["kind"] == "hook")
     assert row["state"] == "not-armed", row
-    assert "something other than a file sits at the launcher's path" in install.stderr, install.stderr
-    assert not _settings(project_dir).is_file() or "grim-hook" not in _settings(project_dir).read_text(encoding="utf-8")
+    assert (
+        "something other than a file sits at the launcher's path" in install.stderr
+    ), install.stderr
+    assert not _settings(project_dir).is_file() or "grim-hook" not in _settings(
+        project_dir
+    ).read_text(encoding="utf-8")
 
 
 GATEKEEPER_TOML = HOOK_TOML.replace('tier = "observer"', 'tier = "gatekeeper"')
@@ -357,16 +432,23 @@ def test_s009_a_codex_upgrade_warns_once_and_status_reports_client_trust_pending
     hook = make_artifact(
         f"{unique_repo}/shell-guard",
         "hook",
-        {"shell-guard/hook.toml": GATEKEEPER_TOML, "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\nprintf '{}'\n"},
+        {
+            "shell-guard/hook.toml": GATEKEEPER_TOML,
+            "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\nprintf '{}'\n",
+        },
         tag="1",
     )
     grim_home.mkdir(parents=True, exist_ok=True)
     (grim_home / "grimoire.toml").write_text(
-        f'[hooks]\nshell-guard = "{hook.fq}"\n\n[options.experimental]\nhooks = true\n', encoding="utf-8", newline="\n"
+        f'[hooks]\nshell-guard = "{hook.fq}"\n\n[options.experimental]\nhooks = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
     grim.run("lock", "--global")
     first = grim.run("install", "--global", "--trust-hooks")
-    assert "/hooks" not in first.stderr, "a first install has no earlier approval to lose"
+    assert "/hooks" not in first.stderr, (
+        "a first install has no earlier approval to lose"
+    )
 
     surface = home / ".codex" / "hooks.json"
     launcher = str(grim_home / "hooks" / "grim-hook")
@@ -377,7 +459,9 @@ def test_s009_a_codex_upgrade_warns_once_and_status_reports_client_trust_pending
     stale = registered.replace(launcher, "/old/grim-hook")
     surface.write_text(stale, encoding="utf-8", newline="\n")
     (record,) = (grim_home / "hooks" / "owned_files").iterdir()
-    record.write_text(hashlib.sha256(stale.encode()).hexdigest(), encoding="utf-8", newline="\n")
+    record.write_text(
+        hashlib.sha256(stale.encode()).hexdigest(), encoding="utf-8", newline="\n"
+    )
 
     upgraded = grim.run("install", "--global", "--trust-hooks")
     warnings = [line for line in upgraded.stderr.splitlines() if "/hooks" in line]
@@ -387,6 +471,8 @@ def test_s009_a_codex_upgrade_warns_once_and_status_reports_client_trust_pending
     again = grim.run("install", "--global", "--trust-hooks")
     assert "/hooks" not in again.stderr, again.stderr
 
-    (row,) = [i for i in grim.json("status", "--global")["items"] if i["kind"] == "hook"]
+    (row,) = [
+        i for i in grim.json("status", "--global")["items"] if i["kind"] == "hook"
+    ]
     assert row["state"] == "untrusted", row
     assert [a["cause"] for a in row["arming"]] == ["client-trust-pending"], row

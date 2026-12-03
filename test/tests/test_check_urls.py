@@ -19,6 +19,7 @@ Expectations are hard-coded below instead of imported from the module under
 test: a test that reads its expectations from the implementation asserts
 nothing.
 """
+
 from __future__ import annotations
 
 import json
@@ -206,7 +207,7 @@ def _html(title: str, body: str = "") -> str:
     """A minimal built page, carrying one href of every classified bucket."""
     return (
         '<!doctype html>\n<html lang="en">\n'
-        f"<head><meta charset=\"utf-8\"><title>{title}</title></head>\n"
+        f'<head><meta charset="utf-8"><title>{title}</title></head>\n'
         f"<body>\n<h1>{title}</h1>\n{_NAV}\n{body}\n</body>\n</html>\n"
     )
 
@@ -322,8 +323,7 @@ def _clean_tree(root: Path) -> Path:
     # A catalog link back to a real page and fragment (C-010 item 4).
     _write(
         root / "catalog" / "skills" / "x" / "SKILL.md",
-        "# x\n\nSee [batch publishing]"
-        f"({_SITE}/publishing.html#batch-publish).\n",
+        f"# x\n\nSee [batch publishing]({_SITE}/publishing.html#batch-publish).\n",
     )
     _write(
         dist / "publishing.html",
@@ -384,7 +384,12 @@ def test_sitemap_without_static_page_exits_one(clean_root: Path) -> None:
     goes, with every other check still green.
     """
     sitemap = clean_root / "docs" / "dist" / "sitemap.xml"
-    _write(sitemap, sitemap.read_text(encoding="utf-8").replace(f"<loc>{_SITE}/start.html</loc>", ""))
+    _write(
+        sitemap,
+        sitemap.read_text(encoding="utf-8").replace(
+            f"<loc>{_SITE}/start.html</loc>", ""
+        ),
+    )
     result = _run(clean_root)
     assert result.returncode == 1, (
         f"sitemap missing a static page should exit 1, got {result.returncode}\n"

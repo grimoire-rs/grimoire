@@ -8,6 +8,7 @@ still reaches stays. Fixtures publish dependents with `make_dependent` and
 lock/install them with the real commands; only the incomputable case edits the
 lock by hand.
 """
+
 from __future__ import annotations
 
 import json
@@ -74,7 +75,9 @@ def _drop_lock_entry(project_dir: Path, name: str) -> None:
 
 def _tree(root: Path) -> dict[str, bytes]:
     return {
-        str(p): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file() and not p.is_symlink()
+        str(p): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and not p.is_symlink()
     }
 
 
@@ -151,7 +154,9 @@ def test_remove_offline_incomputable_keeps_files(
     )
     # The note names the artifacts it could not judge: `c`, and `keep`.
     match = KEPT_NOTE.search(result.stderr)
-    assert match and match.group(1).endswith("skill 'c' and skill 'keep'"), result.stderr
+    assert match and match.group(1).endswith("skill 'c' and skill 'keep'"), (
+        result.stderr
+    )
     assert _declared(project_dir) == {"a"}
     assert _lock_names(project_dir) == {"a", "c", "keep"}, "no entry left the lock"
     for name, block in untouched.items():
@@ -211,7 +216,9 @@ def test_uninstall_dependency_only_kept(
     both = _leaf(unique_repo, "both")
     member = _leaf(unique_repo, "member")
     parent = _dependent(unique_repo, "parent", "dep", "both")
-    bundle = make_bundle(f"{unique_repo}/pack", [("skill", "member", member.fq)], tag="1")
+    bundle = make_bundle(
+        f"{unique_repo}/pack", [("skill", "member", member.fq)], tag="1"
+    )
     write_config(
         project_dir,
         skills={"parent": parent.fq, "both": both.fq},
@@ -248,9 +255,15 @@ def test_uninstall_direct_rule_also_required_names_no_bundle(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
     """A declaration kept only by a dependency never blames a bundle."""
-    beta = make_artifact(f"{unique_repo}/beta", "rule", {"beta.md": "# beta\n"}, tag="1")
+    beta = make_artifact(
+        f"{unique_repo}/beta", "rule", {"beta.md": "# beta\n"}, tag="1"
+    )
     gamma = make_dependent(
-        f"{unique_repo}/gamma", "1", "skill", _files("gamma"), [("rule", "beta", "./beta:1")]
+        f"{unique_repo}/gamma",
+        "1",
+        "skill",
+        _files("gamma"),
+        [("rule", "beta", "./beta:1")],
     )
     write_config(project_dir, skills={"gamma": gamma.fq}, rules={"beta": beta.fq})
     runner = grim_at(project_dir)
@@ -264,9 +277,15 @@ def test_uninstall_direct_rule_also_required_names_no_bundle(
 
 
 def _gamma_requires_beta(project_dir: Path, unique_repo: str):
-    beta = make_artifact(f"{unique_repo}/beta", "rule", {"beta.md": "# beta\n"}, tag="1")
+    beta = make_artifact(
+        f"{unique_repo}/beta", "rule", {"beta.md": "# beta\n"}, tag="1"
+    )
     gamma = make_dependent(
-        f"{unique_repo}/gamma", "1", "skill", _files("gamma"), [("rule", "beta", "./beta:1")]
+        f"{unique_repo}/gamma",
+        "1",
+        "skill",
+        _files("gamma"),
+        [("rule", "beta", "./beta:1")],
     )
     write_config(project_dir, skills={"gamma": gamma.fq})
     (project_dir / ".claude").mkdir(exist_ok=True)
@@ -310,7 +329,9 @@ def test_uninstall_bundle_and_requirer_note_names_both(
     """A member a bundle provides and a skill requires: the note names both holders."""
     x = make_artifact(f"{unique_repo}/x", "rule", {"x.md": "# x\n"}, tag="1")
     tb = make_bundle(f"{unique_repo}/tb", [("rule", "x", x.fq)], tag="1")
-    ts = make_dependent(f"{unique_repo}/ts", "1", "skill", _files("ts"), [("rule", "x", "./x:1")])
+    ts = make_dependent(
+        f"{unique_repo}/ts", "1", "skill", _files("ts"), [("rule", "x", "./x:1")]
+    )
     write_config(project_dir, skills={"ts": ts.fq}, bundles={"tb": tb.fq})
     (project_dir / ".claude").mkdir(exist_ok=True)
     runner = grim_at(project_dir)
@@ -333,7 +354,11 @@ def test_uninstall_member_of_a_required_bundle_is_kept_by_dependency(
     m1 = _leaf(unique_repo, "m1")
     inner = make_bundle(f"{unique_repo}/inner", [("skill", "m1", m1.fq)], tag="1")
     sb = make_dependent(
-        f"{unique_repo}/sb", "1", "skill", _files("sb"), [("bundle", "inner", "./inner:1")]
+        f"{unique_repo}/sb",
+        "1",
+        "skill",
+        _files("sb"),
+        [("bundle", "inner", "./inner:1")],
     )
     write_config(project_dir, skills={"sb": sb.fq})
     (project_dir / ".claude").mkdir(exist_ok=True)

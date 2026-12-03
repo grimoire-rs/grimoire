@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim init` acceptance tests."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -102,15 +103,12 @@ def test_init_writes_no_client_set_when_nothing_is_detected(
     assert runner.json("context")["clients"] == ["agents"]
 
 
-def test_init_refuses_existing_config_exit_64(
-    grim_at, project_dir: Path
-) -> None:
+def test_init_refuses_existing_config_exit_64(grim_at, project_dir: Path) -> None:
     runner = grim_at(project_dir)
     runner.run("init", check=False)
     second = runner.run("init", check=False)
     assert second.returncode == 64, (
-        f"re-init must be EX_USAGE 64, got {second.returncode}; "
-        f"{second.stderr}"
+        f"re-init must be EX_USAGE 64, got {second.returncode}; {second.stderr}"
     )
 
 
@@ -126,9 +124,7 @@ def test_init_json_shape(grim_at, project_dir: Path) -> None:
     assert obj["path"].endswith("grimoire.toml")
 
 
-def test_global_init_uses_grim_home(
-    grim_binary: Path, grim_home: Path
-) -> None:
+def test_global_init_uses_grim_home(grim_binary: Path, grim_home: Path) -> None:
     runner = GrimRunner(grim_binary, grim_home)
     result = runner.run("--format", "json", "init", "--global", check=False)
     assert result.returncode == 0

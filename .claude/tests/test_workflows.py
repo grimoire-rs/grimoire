@@ -35,7 +35,10 @@ def test_dist_still_checks_release_yml() -> None:
 
 def _id_token_sites() -> set[tuple[str, str]]:
     sites: set[tuple[str, str]] = set()
-    files = [*WORKFLOWS.glob("*.y*ml"), *(ROOT / ".github" / "actions").glob("**/*.y*ml")]
+    files = [
+        *WORKFLOWS.glob("*.y*ml"),
+        *(ROOT / ".github" / "actions").glob("**/*.y*ml"),
+    ]
     for path in files:
         job = "<workflow>"
         for line in path.read_text().splitlines():

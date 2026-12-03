@@ -92,7 +92,11 @@ def test_reinstall_of_an_unchanged_agent_leaves_status_not_modified(
     and ``status`` reads ``installed`` with nothing pending."""
     ag = _push(unique_repo, "  kilo.mode: subagent\n")
     cfg = write_config(project_dir, agents={"rev": ag.fq})
-    cfg.write_text(cfg.read_text(encoding="utf-8") + '\n[options]\nclients = ["goose", "kilo"]\n', encoding="utf-8", newline="\n")
+    cfg.write_text(
+        cfg.read_text(encoding="utf-8") + '\n[options]\nclients = ["goose", "kilo"]\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = grim_at(project_dir)
     runner.run("lock")
     _install(runner)
@@ -144,7 +148,9 @@ def test_global_goose_agent_lands_in_home_dot_goose(
     grim_binary: Path, grim_home: Path, registry: str, unique_repo: str
 ) -> None:
     ag = _push(unique_repo)
-    (grim_home / "grimoire.toml").write_text(f'[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     # $GOOSE_PATH_ROOT relocates Goose's config dir, not its agents.
     runner.env["GOOSE_PATH_ROOT"] = str(grim_home.parent / "goose-root")
@@ -161,7 +167,9 @@ def test_global_kilo_agent_follows_xdg_config_home_not_the_kilo_skills_root(
     grim_binary: Path, grim_home: Path, registry: str, unique_repo: str
 ) -> None:
     ag = _push(unique_repo)
-    (grim_home / "grimoire.toml").write_text(f'[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     xdg = grim_home.parent / "custom-xdg-kilo"
     runner.env["XDG_CONFIG_HOME"] = str(xdg)
@@ -210,17 +218,23 @@ def test_global_kilo_agent_with_a_token_installed_by_0_15_1_stays_installed(
     assert "{env:HOME}" in written
 
     new = GrimRunner(grim_binary, grim_home)
-    first = new.run("install", "--global", "--client", "kilo", format="json", check=False)
+    first = new.run(
+        "install", "--global", "--client", "kilo", format="json", check=False
+    )
     first_rows = json.loads(first.stdout)["items"] if first.stdout else []
     status_rows = new.json("status", "--global")["items"]
-    second = new.run("install", "--global", "--client", "kilo", format="json", check=False)
+    second = new.run(
+        "install", "--global", "--client", "kilo", format="json", check=False
+    )
     second_rows = json.loads(second.stdout)["items"] if second.stdout else []
 
     for run, rows in ((first, first_rows), (second, second_rows)):
         assert run.returncode == 0, run.stderr
         assert rows[0]["status"] == "unchanged", rows
     assert status_rows[0]["state"] == "installed", status_rows
-    assert agent_path.read_text(encoding="utf-8") == written, "the file 0.15.1 wrote must stay byte-identical"
+    assert agent_path.read_text(encoding="utf-8") == written, (
+        "the file 0.15.1 wrote must stay byte-identical"
+    )
 
 
 def test_global_kilo_agent_with_an_expansion_token_is_declined(
@@ -280,20 +294,30 @@ def test_global_kilo_agent_update_to_a_pin_with_a_token_is_stable(
     ``grim update`` declines the new body, and a second ``update`` changes nothing."""
     plain = "---\nname: rev\ndescription: Reviews code.\n---\n# rev\nbody\n"
     ag = make_artifact(f"{unique_repo}/rev", "agent", {"rev.md": plain}, tag="v1")
-    (grim_home / "grimoire.toml").write_text(f'[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        f'[agents]\nrev = "{ag.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = GrimRunner(grim_binary, grim_home)
     runner.json("lock", "--global")
     runner.json("install", "--global", "--client", "kilo")
     agent_path = runner.home / ".config/kilo/agents/rev.md"
     assert agent_path.is_file()
 
-    tokened = "---\nname: rev\ndescription: Reviews code.\n---\n# rev\nSecret: {env:HOME}\n"
+    tokened = (
+        "---\nname: rev\ndescription: Reviews code.\n---\n# rev\nSecret: {env:HOME}\n"
+    )
     make_artifact(f"{unique_repo}/rev", "agent", {"rev.md": tokened}, tag="v1")
 
-    runs = [runner.run("update", "--global", "--client", "kilo", format="json", check=False) for _ in range(2)]
+    runs = [
+        runner.run("update", "--global", "--client", "kilo", format="json", check=False)
+        for _ in range(2)
+    ]
     status = runner.json("status", "--global")["items"][0]
     first, second = runs
-    assert first.returncode == 0 and second.returncode == 0, (first.stderr, second.stderr)
+    assert first.returncode == 0 and second.returncode == 0, (
+        first.stderr,
+        second.stderr,
+    )
     assert json.loads(first.stdout)["items"][0]["action"] == "updated"
     assert json.loads(second.stdout)["items"][0]["action"] == "unchanged"
     for r in runs:

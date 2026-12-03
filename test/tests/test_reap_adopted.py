@@ -40,12 +40,16 @@ def _write_config(project_dir: Path, refs: dict[str, str], clients: list[str]) -
     clients_toml = ", ".join(f'"{c}"' for c in clients)
     members = "\n".join(f'{name} = "{ref}"' for name, ref in refs.items())
     (project_dir / "grimoire.toml").write_text(
-        f"[options]\nclients = [{clients_toml}]\n\n[mcp]\n{members}\n", encoding="utf-8", newline="\n"
+        f"[options]\nclients = [{clients_toml}]\n\n[mcp]\n{members}\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
 def _outputs(project_dir: Path, name: str) -> dict[str, dict]:
-    state = json.loads((project_dir / ".grimoire/state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire/state.json").read_text(encoding="utf-8")
+    )
     record = next(r for r in state["records"] if r["name"] == name)
     return {o["client"]: o for o in record["outputs"]}
 
@@ -66,7 +70,11 @@ def test_dropped_client_leaves_adopted_mcp_entry(
         for name in (ADOPTED, WRITTEN)
     }
     config = project_dir / ".mcp.json"
-    config.write_text(json.dumps({"mcpServers": {ADOPTED: MEMBER}}, indent=2), encoding="utf-8", newline="\n")
+    config.write_text(
+        json.dumps({"mcpServers": {ADOPTED: MEMBER}}, indent=2),
+        encoding="utf-8",
+        newline="\n",
+    )
     _write_config(project_dir, refs, ["claude", "cursor"])
     runner.run("lock")
     runner.run("install")
@@ -81,9 +89,9 @@ def test_dropped_client_leaves_adopted_mcp_entry(
     _write_config(project_dir, refs, ["cursor"])
     rows = {r["name"]: r for r in runner.json("update")["items"]}
 
-    assert json.loads(config.read_text(encoding="utf-8"))["mcpServers"] == {ADOPTED: MEMBER}, (
-        "the reap must splice out grim's own member and leave the adopted one"
-    )
+    assert json.loads(config.read_text(encoding="utf-8"))["mcpServers"] == {
+        ADOPTED: MEMBER
+    }, "the reap must splice out grim's own member and leave the adopted one"
     left = rows[ADOPTED]
     assert left["reaped_clients"] == ["claude"], left
     assert left["kept_modified_clients"] == [], left
@@ -103,7 +111,9 @@ def test_dropped_client_leaves_adopted_mcp_entry(
 
 
 def _outputs_by_file(project_dir: Path, name: str, client: str) -> dict[str, dict]:
-    state = json.loads((project_dir / ".grimoire/state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire/state.json").read_text(encoding="utf-8")
+    )
     record = next(r for r in state["records"] if r["name"] == name)
     return {
         o["target"]["relative"]: o for o in record["outputs"] if o["client"] == client
@@ -141,7 +151,11 @@ def test_dropped_client_keeps_adopted_mcp_entry_across_a_pin_roll(
     repo = f"{registry}/{unique_repo}/mcp/{ADOPTED}"
     vscode = project_dir / ".vscode" / "mcp.json"
     vscode.parent.mkdir(parents=True)
-    vscode.write_text(json.dumps({"servers": {ADOPTED: VSCODE_MEMBER}}, indent=2), encoding="utf-8", newline="\n")
+    vscode.write_text(
+        json.dumps({"servers": {ADOPTED: VSCODE_MEMBER}}, indent=2),
+        encoding="utf-8",
+        newline="\n",
+    )
     _write_config(project_dir, {ADOPTED: f"{repo}:latest"}, ["copilot", "cursor"])
     runner.run("lock")
     runner.run("install")
@@ -152,7 +166,9 @@ def test_dropped_client_keeps_adopted_mcp_entry_across_a_pin_roll(
 
     descriptor = project_dir / "src" / f"{ADOPTED}.toml"
     descriptor.write_text(
-        MCP_DESCRIPTOR.replace('command = "grim"', 'command = "grim2"'), encoding="utf-8", newline="\n"
+        MCP_DESCRIPTOR.replace('command = "grim"', 'command = "grim2"'),
+        encoding="utf-8",
+        newline="\n",
     )
     runner.json("release", str(descriptor), f"{repo}:2.0.0", "--kind", "mcp")
     _write_config(project_dir, {ADOPTED: f"{repo}:latest"}, ["cursor"])
@@ -202,7 +218,11 @@ def test_install_keeps_adopted_mcp_entry_of_a_dropped_client_across_a_pin_roll(
     repo = ref.rsplit(":", 1)[0]
     vscode = project_dir / ".vscode" / "mcp.json"
     vscode.parent.mkdir(parents=True)
-    vscode.write_text(json.dumps({"servers": {ADOPTED: VSCODE_MEMBER}}, indent=2), encoding="utf-8", newline="\n")
+    vscode.write_text(
+        json.dumps({"servers": {ADOPTED: VSCODE_MEMBER}}, indent=2),
+        encoding="utf-8",
+        newline="\n",
+    )
     _write_config(project_dir, {ADOPTED: ref}, ["copilot", "cursor"])
     runner.run("lock")
     runner.run("install")
@@ -210,7 +230,9 @@ def test_install_keeps_adopted_mcp_entry_of_a_dropped_client_across_a_pin_roll(
 
     descriptor = project_dir / "src" / f"{ADOPTED}.toml"
     descriptor.write_text(
-        MCP_DESCRIPTOR.replace('command = "grim"', 'command = "grim2"'), encoding="utf-8", newline="\n"
+        MCP_DESCRIPTOR.replace('command = "grim"', 'command = "grim2"'),
+        encoding="utf-8",
+        newline="\n",
     )
     runner.json("release", str(descriptor), f"{repo}:2.0.0", "--kind", "mcp")
     _write_config(project_dir, {ADOPTED: f"{repo}:2.0.0"}, ["cursor"])
@@ -246,7 +268,11 @@ def test_client_flag_update_at_the_same_pin_leaves_a_dropped_clients_adopted_ent
     repo = ref.rsplit(":", 1)[0]
     vscode = project_dir / ".vscode" / "mcp.json"
     vscode.parent.mkdir(parents=True)
-    vscode.write_text(json.dumps({"servers": {ADOPTED: VSCODE_MEMBER}}, indent=2), encoding="utf-8", newline="\n")
+    vscode.write_text(
+        json.dumps({"servers": {ADOPTED: VSCODE_MEMBER}}, indent=2),
+        encoding="utf-8",
+        newline="\n",
+    )
     _write_config(project_dir, {ADOPTED: ref}, ["copilot", "cursor"])
     runner.run("lock")
     runner.run("install")
@@ -254,7 +280,9 @@ def test_client_flag_update_at_the_same_pin_leaves_a_dropped_clients_adopted_ent
 
     descriptor = project_dir / "src" / f"{ADOPTED}.toml"
     descriptor.write_text(
-        MCP_DESCRIPTOR.replace('command = "grim"', 'command = "grim2"'), encoding="utf-8", newline="\n"
+        MCP_DESCRIPTOR.replace('command = "grim"', 'command = "grim2"'),
+        encoding="utf-8",
+        newline="\n",
     )
     runner.json("release", str(descriptor), f"{repo}:2.0.0", "--kind", "mcp")
     _write_config(project_dir, {ADOPTED: f"{repo}:2.0.0"}, ["cursor"])
@@ -312,7 +340,9 @@ def test_dropped_client_keeps_its_edited_file_and_reaps_the_other(
     if roll:
         descriptor = project_dir / "src" / f"{WRITTEN}.toml"
         descriptor.write_text(
-            MCP_DESCRIPTOR.replace('command = "grim"', 'command = "grim2"'), encoding="utf-8", newline="\n"
+            MCP_DESCRIPTOR.replace('command = "grim"', 'command = "grim2"'),
+            encoding="utf-8",
+            newline="\n",
         )
         runner.json("release", str(descriptor), f"{repo}:2.0.0", "--kind", "mcp")
 

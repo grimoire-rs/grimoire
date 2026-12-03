@@ -27,6 +27,7 @@ cover the collapse and ordering contracts that the TUI's elision logic depends
 on. All tests are expected to PASS; failures indicate a regression in the
 data-layer seam that would also break the TUI.
 """
+
 from __future__ import annotations
 
 import json
@@ -47,18 +48,18 @@ from src.registry import REGISTRY_HOST
 def _two_ns_config(project_dir: Path, ns1: str, ns2: str) -> None:
     """Write a grimoire.toml with two ``[[registries]]`` entries (ns1 declared first)."""
     text = (
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "reg1"\n'
         f'oci = "{REGISTRY_HOST}/{ns1}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"default = true\n"
+        f"\n"
+        f"[[registries]]\n"
         f'alias = "reg2"\n'
         f'oci = "{REGISTRY_HOST}/{ns2}"\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n'
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n"
     )
     (project_dir / "grimoire.toml").write_text(text, encoding="utf-8", newline="\n")
 
@@ -155,23 +156,25 @@ def test_tui_seam_partial_registry_failure_exit_zero_and_healthy_surfaces(
     make_artifact(
         f"{ns_good}/healthy-skill",
         "skill",
-        {"healthy-skill/SKILL.md": "---\nname: healthy-skill\ndescription: works\n---\n# H\n"},
+        {
+            "healthy-skill/SKILL.md": "---\nname: healthy-skill\ndescription: works\n---\n# H\n"
+        },
         tag="latest",
     )
 
     cfg_text = (
-        f'[[registries]]\n'
+        f"[[registries]]\n"
         f'alias = "good"\n'
         f'oci = "{REGISTRY_HOST}/{ns_good}"\n'
-        f'default = true\n'
-        f'\n'
-        f'[[registries]]\n'
+        f"default = true\n"
+        f"\n"
+        f"[[registries]]\n"
         f'alias = "bad"\n'
         f'oci = "localhost:9999/grim-test/unreachable"\n'
-        f'\n'
-        f'[skills]\n'
-        f'\n'
-        f'[rules]\n'
+        f"\n"
+        f"[skills]\n"
+        f"\n"
+        f"[rules]\n"
     )
     (project_dir / "grimoire.toml").write_text(cfg_text, encoding="utf-8", newline="\n")
     runner = grim_at(project_dir)
@@ -266,13 +269,17 @@ def test_tui_seam_registry_flag_collapses_to_single(
     make_artifact(
         f"{ns1}/only-reg1",
         "skill",
-        {"only-reg1/SKILL.md": "---\nname: only-reg1\ndescription: from reg1\n---\n# 1\n"},
+        {
+            "only-reg1/SKILL.md": "---\nname: only-reg1\ndescription: from reg1\n---\n# 1\n"
+        },
         tag="latest",
     )
     make_artifact(
         f"{ns2}/only-reg2",
         "skill",
-        {"only-reg2/SKILL.md": "---\nname: only-reg2\ndescription: from reg2\n---\n# 2\n"},
+        {
+            "only-reg2/SKILL.md": "---\nname: only-reg2\ndescription: from reg2\n---\n# 2\n"
+        },
         tag="latest",
     )
 
@@ -282,7 +289,12 @@ def test_tui_seam_registry_flag_collapses_to_single(
     # Pass --registry pointing at ns1 only; ns2 must NOT appear in results.
     reg1_url = f"{REGISTRY_HOST}/{ns1}"
     result = runner.run(
-        "--format", "json", "search", "--refresh", "--registry", reg1_url,
+        "--format",
+        "json",
+        "search",
+        "--refresh",
+        "--registry",
+        reg1_url,
         check=False,
     )
     assert result.returncode == 0, (
@@ -323,13 +335,17 @@ def test_tui_seam_grim_default_registry_env_does_not_override_registries(
     make_artifact(
         f"{ns1}/env-reg1",
         "skill",
-        {"env-reg1/SKILL.md": "---\nname: env-reg1\ndescription: from reg1\n---\n# E1\n"},
+        {
+            "env-reg1/SKILL.md": "---\nname: env-reg1\ndescription: from reg1\n---\n# E1\n"
+        },
         tag="latest",
     )
     make_artifact(
         f"{ns2}/env-reg2",
         "skill",
-        {"env-reg2/SKILL.md": "---\nname: env-reg2\ndescription: from reg2\n---\n# E2\n"},
+        {
+            "env-reg2/SKILL.md": "---\nname: env-reg2\ndescription: from reg2\n---\n# E2\n"
+        },
         tag="latest",
     )
 
@@ -380,13 +396,17 @@ def test_tui_seam_grim_default_registry_env_selects_single_when_no_registries(
     make_artifact(
         f"{ns1}/env-only-reg1",
         "skill",
-        {"env-only-reg1/SKILL.md": "---\nname: env-only-reg1\ndescription: from reg1\n---\n# E1\n"},
+        {
+            "env-only-reg1/SKILL.md": "---\nname: env-only-reg1\ndescription: from reg1\n---\n# E1\n"
+        },
         tag="latest",
     )
     make_artifact(
         f"{ns2}/env-only-reg2",
         "skill",
-        {"env-only-reg2/SKILL.md": "---\nname: env-only-reg2\ndescription: from reg2\n---\n# E2\n"},
+        {
+            "env-only-reg2/SKILL.md": "---\nname: env-only-reg2\ndescription: from reg2\n---\n# E2\n"
+        },
         tag="latest",
     )
 
@@ -444,13 +464,17 @@ def test_tui_seam_registry_result_order_matches_declaration_order(
     make_artifact(
         f"{ns1}/first-reg-skill",
         "skill",
-        {"first-reg-skill/SKILL.md": "---\nname: first-reg-skill\ndescription: reg1\n---\n# F\n"},
+        {
+            "first-reg-skill/SKILL.md": "---\nname: first-reg-skill\ndescription: reg1\n---\n# F\n"
+        },
         tag="latest",
     )
     make_artifact(
         f"{ns2}/second-reg-skill",
         "skill",
-        {"second-reg-skill/SKILL.md": "---\nname: second-reg-skill\ndescription: reg2\n---\n# S\n"},
+        {
+            "second-reg-skill/SKILL.md": "---\nname: second-reg-skill\ndescription: reg2\n---\n# S\n"
+        },
         tag="latest",
     )
 
@@ -465,12 +489,8 @@ def test_tui_seam_registry_result_order_matches_declaration_order(
     repos = [r.get("repo", "") for r in rows]
 
     # Find the position of each registry's artifact in the result list
-    idx_reg1 = next(
-        (i for i, r in enumerate(repos) if "first-reg-skill" in r), None
-    )
-    idx_reg2 = next(
-        (i for i, r in enumerate(repos) if "second-reg-skill" in r), None
-    )
+    idx_reg1 = next((i for i, r in enumerate(repos) if "first-reg-skill" in r), None)
+    idx_reg2 = next((i for i, r in enumerate(repos) if "second-reg-skill" in r), None)
 
     assert idx_reg1 is not None, (
         f"first-reg-skill (declared-first registry) must appear in results; got repos: {repos}"
@@ -516,20 +536,22 @@ def test_colliding_alias_and_locator_names_still_load(
     network-free command that reports the resolved set.
     """
     (project_dir / "grimoire.toml").write_text(
-        '[[registries]]\n'
+        "[[registries]]\n"
         'oci = "acme.example"\n'
-        '\n'
-        '[[registries]]\n'
+        "\n"
+        "[[registries]]\n"
         'alias = "acme.example"\n'
         'oci = "other.example"\n'
-        '\n'
-        '[[registries]]\n'
+        "\n"
+        "[[registries]]\n"
         'alias = "Local"\n'
         'oci = "third.example"\n'
-        '\n'
-        '[skills]\n'
-        '\n'
-        '[rules]\n', encoding="utf-8", newline="\n"
+        "\n"
+        "[skills]\n"
+        "\n"
+        "[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -545,4 +567,6 @@ def test_colliding_alias_and_locator_names_still_load(
         (None, "acme.example"),
         ("acme.example", "other.example"),
         ("Local", "third.example"),
-    ], f"all three entries must survive resolution, in declaration order; got: {resolved}"
+    ], (
+        f"all three entries must survive resolution, in declaration order; got: {resolved}"
+    )

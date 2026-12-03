@@ -477,7 +477,9 @@ def test_old_grim_refuses_the_conflict_a_current_remove_left_stale(
 def _cut_bundle_rows(project_dir: Path) -> None:
     """Cut every `[[bundle]]` table, as a lock written before member lists."""
     kept, cutting = [], False
-    for line in _lock_path(project_dir).read_text(encoding="utf-8").splitlines(keepends=True):
+    for line in (
+        _lock_path(project_dir).read_text(encoding="utf-8").splitlines(keepends=True)
+    ):
         if line.startswith("["):
             cutting = line.startswith(("[[bundle]]", "[[bundle."))
         if not cutting:
@@ -500,7 +502,9 @@ def test_current_lock_keeps_a_member_old_remove_left_with_no_list(
     old.run("lock")
     _cut_bundle_rows(project_dir)
     old.run("remove", "skill", "leaving")
-    assert "bundle" not in tomllib.loads(_lock_path(project_dir).read_text(encoding="utf-8"))
+    assert "bundle" not in tomllib.loads(
+        _lock_path(project_dir).read_text(encoding="utf-8")
+    )
     retag(f"{unique_repo}/member", "keep", member.digest)
     moved = _skill(unique_repo, "member", "two")
     assert moved.digest != member.digest

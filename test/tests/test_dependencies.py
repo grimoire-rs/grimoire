@@ -7,6 +7,7 @@ content layer), plain artifacts with `make_artifact`, and bundles with
 `make_bundle`. A relative requires id (`./b:1`) resolves against the
 repository directory of the artifact that publishes it.
 """
+
 from __future__ import annotations
 
 import json
@@ -92,9 +93,7 @@ def test_transitive_chain_locks(
 
     # A transitive node keeps its pin when its tag moves: only `grim update`
     # moves a pin, and `grim lock` reads the carried node by digest.
-    c2 = make_artifact(
-        f"{unique_repo}/c", "skill", _skill_files("c", "v2"), tag="2"
-    )
+    c2 = make_artifact(f"{unique_repo}/c", "skill", _skill_files("c", "v2"), tag="2")
     retag(f"{unique_repo}/c", "1", c2.digest)
     runner.run("lock")
     assert _entries(_lock(project_dir))["c"].endswith(c.digest)
@@ -122,7 +121,9 @@ def test_nested_bundle_expands(
 ) -> None:
     s = _leaf(unique_repo, "s")
     inner = make_bundle(f"{unique_repo}/inner", [("skill", "s", s.fq)], tag="1")
-    outer = make_bundle(f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1")
+    outer = make_bundle(
+        f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1"
+    )
     write_config(project_dir, bundles={"outer": outer.fq})
     runner = grim_at(project_dir)
 
@@ -338,11 +339,15 @@ def test_path_source_requires_change_is_stale(
     def write(dep: str) -> None:
         skill.write_text(
             "---\nname: p\ndescription: Path skill.\nmetadata:\n"
-            f'  grim.requires.skills.dep: "{dep}"\n---\n# p\n', encoding="utf-8", newline="\n"
+            f'  grim.requires.skills.dep: "{dep}"\n---\n# p\n',
+            encoding="utf-8",
+            newline="\n",
         )
 
     write(c1.fq)
-    (project_dir / "grimoire.toml").write_text('[skills]\np = "./skills/p"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        '[skills]\np = "./skills/p"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     runner.run("lock")

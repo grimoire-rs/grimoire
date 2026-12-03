@@ -50,11 +50,15 @@ def _suffix(root: Path, base: str) -> str:
         data = path.read_bytes()
         if rel == _CLAUDE_MANIFEST:
             version = json.loads(data)["version"]
-            data = data.replace(f'"version": "{version}"'.encode(), f'"version": "{base}"'.encode())
+            data = data.replace(
+                f'"version": "{version}"'.encode(), f'"version": "{base}"'.encode()
+            )
         exec_bit = sys.platform != "win32" and bool(path.stat().st_mode & 0o111)
         inventory.append((rel, exec_bit, hashlib.sha256(data).hexdigest()))
     inventory.sort(key=lambda entry: entry[0].encode())
-    blob = json.dumps([list(t) for t in inventory], separators=(",", ":"), ensure_ascii=False).encode()
+    blob = json.dumps(
+        [list(t) for t in inventory], separators=(",", ":"), ensure_ascii=False
+    ).encode()
     return hashlib.sha256(blob).hexdigest()[:12]
 
 
@@ -142,7 +146,9 @@ def test_s019_version_override_bumps_suffix_after_update(
         "bundle",
     )
     (work / "marketplace.toml").write_text(
-        f'[plugins.team]\ninclude = ["{reg}/team-stack:1"]\n', encoding="utf-8", newline="\n"
+        f'[plugins.team]\ninclude = ["{reg}/team-stack:1"]\n',
+        encoding="utf-8",
+        newline="\n",
     )
     lock_path = work / "marketplace.lock"
     root = work / "dist" / "team.claude"

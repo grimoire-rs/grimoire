@@ -33,12 +33,28 @@ CONTEXT_REMINDERS: list[tuple[str, str, str]] = [
     ("src/install/path_anchor.rs", "subsystem-path-anchors.md", "Path Anchors"),
     ("src/install/install_state.rs", "subsystem-install-state.md", "Install State"),
     ("src/install/target.rs", "subsystem-client-detection.md", "Client Detection"),
-    ("src/install/client_target.rs", "subsystem-client-detection.md", "Client Detection"),
+    (
+        "src/install/client_target.rs",
+        "subsystem-client-detection.md",
+        "Client Detection",
+    ),
     ("src/install/vendor*.rs", "subsystem-vendor-paths.md", "Vendor Paths"),
-    ("src/install/hook_*.rs", "subsystem-install-layout-hooks.md", "Install Layout (hooks)"),
+    (
+        "src/install/hook_*.rs",
+        "subsystem-install-layout-hooks.md",
+        "Install Layout (hooks)",
+    ),
     ("src/hook/**", "subsystem-install-layout-hooks.md", "Install Layout (hooks)"),
-    ("src/install/settings_*.rs", "subsystem-install-layout-settings.md", "Install Layout (settings)"),
-    ("src/install/mod_*.rs", "subsystem-install-layout-mods.md", "Install Layout (mods)"),
+    (
+        "src/install/settings_*.rs",
+        "subsystem-install-layout-settings.md",
+        "Install Layout (settings)",
+    ),
+    (
+        "src/install/mod_*.rs",
+        "subsystem-install-layout-mods.md",
+        "Install Layout (mods)",
+    ),
     ("src/command/**", "subsystem-cli-commands.md", "CLI Commands"),
     ("src/api/**", "subsystem-cli-api.md", "CLI API"),
     ("src/**", "subsystem-cli.md", "CLI"),
@@ -252,7 +268,7 @@ def glob_match(rel_path: str, pattern: str) -> bool:
         prefix, _, suffix = pattern.partition("**")
         if not rel_path.startswith(prefix):
             return False
-        remainder = rel_path[len(prefix):]
+        remainder = rel_path[len(prefix) :]
         if suffix:
             # suffix may start with '/', strip it for fnmatch
             return fnmatch.fnmatch(remainder, suffix.lstrip("/"))

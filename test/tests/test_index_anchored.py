@@ -218,7 +218,9 @@ def _cache_file(grim_home: Path) -> Path:
 
 
 def _sidecar(grim_home: Path) -> dict:
-    return json.loads(_cache_file(grim_home).with_suffix(".sync.json").read_text(encoding="utf-8"))
+    return json.loads(
+        _cache_file(grim_home).with_suffix(".sync.json").read_text(encoding="utf-8")
+    )
 
 
 def _age_cache(grim_home: Path) -> None:

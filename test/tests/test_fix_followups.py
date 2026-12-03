@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """Follow-up regressions on the install/update state machinery."""
+
 from __future__ import annotations
 
 import json
@@ -40,12 +41,16 @@ def _write_rule_config(project_dir: Path, rule_ref: str, clients: list[str]) -> 
     (project_dir / "grimoire.toml").write_text(
         f"[options]\nclients = [{clients_toml}]\n\n"
         "[rules]\n"
-        f'rust-style = "{rule_ref}"\n', encoding="utf-8", newline="\n"
+        f'rust-style = "{rule_ref}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
 
 def _recorded_clients(project_dir: Path, name: str = "rust-style") -> set[str]:
-    state = json.loads((project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8")
+    )
     for rec in state.get("records", []):
         if rec.get("name") == name:
             return {o["client"] for o in rec.get("outputs", [])}
@@ -85,9 +90,7 @@ def test_dropped_client_edit_survives_an_update_that_also_rolls_the_pin(
     v2 = make_artifact(repo, "rule", {"rust-style.md": RULE_V2}, tag="2.0.0")
     retag(repo, "stable", v2.digest)
 
-    row = next(
-        r for r in runner.json("update")["items"] if r["name"] == "rust-style"
-    )
+    row = next(r for r in runner.json("update")["items"] if r["name"] == "rust-style")
     assert copilot.read_text(encoding="utf-8") == EDITED, (
         "the dropped client's edit must survive an update without --force"
     )
@@ -119,16 +122,22 @@ def test_uninstall_leaves_an_adopted_mcp_entry_in_the_config(
     config.write_text(
         '{\n  "mcpServers": {\n'
         '    "grim-mcp": {"command": "grim", "args": ["mcp"]}\n'
-        "  }\n}\n", encoding="utf-8", newline="\n"
+        "  }\n}\n",
+        encoding="utf-8",
+        newline="\n",
     )
-    (project_dir / "grimoire.toml").write_text("[skills]\n[rules]\n[agents]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n[rules]\n[agents]\n", encoding="utf-8", newline="\n"
+    )
     runner.json("add", "--no-install", ref)
 
     rows = runner.json("install")["items"]
     assert {r["status"] for r in rows} == {"unchanged"}, (
         f"an identical pre-existing member must be adopted, not written: {rows}"
     )
-    state = json.loads((project_dir / ".grimoire/state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire/state.json").read_text(encoding="utf-8")
+    )
     record = next(r for r in state["records"] if r["name"] == "grim-mcp")
     assert record["outputs"][0]["adopted"] is True, record
 
@@ -137,7 +146,9 @@ def test_uninstall_leaves_an_adopted_mcp_entry_in_the_config(
         "grim wrote nothing to install this member, so it must write nothing "
         "to remove it — the user's own entry is not grim's to splice out"
     )
-    state = json.loads((project_dir / ".grimoire/state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire/state.json").read_text(encoding="utf-8")
+    )
     assert not any(r["name"] == "grim-mcp" for r in state["records"]), (
         "the record must still be dropped"
     )

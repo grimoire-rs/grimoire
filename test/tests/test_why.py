@@ -5,6 +5,7 @@
 The locks are hand-written, so none of this needs a registry: `why` reads the
 config and the lock alone and never contacts a registry.
 """
+
 from __future__ import annotations
 
 import json
@@ -31,7 +32,9 @@ def _ref(name: str, tag: str = "1") -> str:
 
 
 def _entry(name: str, byte: str, *, requires=()) -> str:
-    out = f'[[skill]]\nname = "{name}"\npinned = "{HOST}/skills/{name}@{_digest(byte)}"\n'
+    out = (
+        f'[[skill]]\nname = "{name}"\npinned = "{HOST}/skills/{name}@{_digest(byte)}"\n'
+    )
     for dep, ident in requires:
         out += f'\n[[skill.requires]]\nkind = "skill"\nname = "{dep}"\nid = "{ident}"\n'
     return out + "\n"
@@ -43,7 +46,9 @@ def _bundle(name: str, byte: str, members) -> str:
         f'pinned = "{HOST}/bundles/{name}@{_digest(byte)}"\n'
     )
     for member, ident in members:
-        out += f'\n[[bundle.member]]\nkind = "skill"\nname = "{member}"\nid = "{ident}"\n'
+        out += (
+            f'\n[[bundle.member]]\nkind = "skill"\nname = "{member}"\nid = "{ident}"\n'
+        )
     return out + "\n"
 
 
@@ -53,7 +58,9 @@ def _write_lock(project_dir: Path, *sections: str) -> None:
         f'declaration_hash = "{DECLARATION_HASH}"\n'
         'generated_by = "grim 0.1.0"\ngenerated_at = "2026-04-19T00:00:00Z"\n\n'
     )
-    (project_dir / "grimoire.lock").write_text(head + "".join(sections), encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.lock").write_text(
+        head + "".join(sections), encoding="utf-8", newline="\n"
+    )
 
 
 def _why(runner, kind: str, name: str) -> dict:
@@ -116,8 +123,14 @@ def test_direct_target_includes_itself(grim_at, project_dir: Path) -> None:
 def test_pinned_null_for_path_and_local_bundle(grim_at, project_dir: Path) -> None:
     skill = project_dir / "skills" / "loc"
     skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: loc\ndescription: Demo.\n---\nbody\n", encoding="utf-8", newline="\n")
-    (project_dir / "grimoire.toml").write_text('[skills]\nloc = "./skills/loc"\n', encoding="utf-8", newline="\n")
+    (skill / "SKILL.md").write_text(
+        "---\nname: loc\ndescription: Demo.\n---\nbody\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (project_dir / "grimoire.toml").write_text(
+        '[skills]\nloc = "./skills/loc"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.env["GRIM_OFFLINE"] = "1"
     runner.run("lock")
@@ -129,9 +142,13 @@ def test_pinned_null_for_path_and_local_bundle(grim_at, project_dir: Path) -> No
 
     # A local (path-declared) bundle: `grim lock` cannot build one offline, so
     # the lock is written by hand. The graph must still be computable.
-    (project_dir / "stack.toml").write_text("# members live in the lock\n", encoding="utf-8", newline="\n")
+    (project_dir / "stack.toml").write_text(
+        "# members live in the lock\n", encoding="utf-8", newline="\n"
+    )
     (project_dir / "grimoire.toml").write_text(
-        '[skills]\nloc = "./skills/loc"\n\n[bundles]\nstack = "./stack.toml"\n', encoding="utf-8", newline="\n"
+        '[skills]\nloc = "./skills/loc"\n\n[bundles]\nstack = "./stack.toml"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     _write_lock(
         project_dir,
@@ -168,9 +185,7 @@ def test_overrides(grim_at, project_dir: Path) -> None:
 
     doc = _why(runner, "skill", "x")
 
-    assert doc["overrides"] == [
-        {"kind": "skill", "name": "y", "id": _ref("x", "1")}
-    ]
+    assert doc["overrides"] == [{"kind": "skill", "name": "y", "id": _ref("x", "1")}]
     plain = runner.plain("why", "skill", "x")
     assert f"overrides: skill/y asked for {_ref('x', '1')}" in plain.stdout
     # An override is not redundant: no removal hint.
@@ -193,11 +208,15 @@ def _bundle_of_bundles(name: str, byte: str, nested: list[tuple[str, str]]) -> s
         f'pinned = "{HOST}/bundles/{name}@{_digest(byte)}"\n'
     )
     for member, ident in nested:
-        out += f'\n[[bundle.member]]\nkind = "bundle"\nname = "{member}"\nid = "{ident}"\n'
+        out += (
+            f'\n[[bundle.member]]\nkind = "bundle"\nname = "{member}"\nid = "{ident}"\n'
+        )
     return out + "\n"
 
 
-def test_a_declared_bundle_reports_the_override_of_a_bundle_requiring_it(grim_at, project_dir: Path) -> None:
+def test_a_declared_bundle_reports_the_override_of_a_bundle_requiring_it(
+    grim_at, project_dir: Path
+) -> None:
     """`mid` lists `pack:1` while the declaration pins `pack:1.0.0`: the
     declaration wins, as it does for a skill, and the request is reported. A
     declared bundle nobody else asks for has none."""
@@ -216,8 +235,14 @@ def test_a_declared_bundle_reports_the_override_of_a_bundle_requiring_it(grim_at
     assert _why(runner, "bundle", "mid")["overrides"] == []
 
 
-def test_a_declared_bundle_a_skill_also_requires_gets_the_removal_note(grim_at, project_dir: Path) -> None:
-    write_config(project_dir, skills={"omega": _ref("omega")}, bundles={"flat": f"{HOST}/bundles/flat:1"})
+def test_a_declared_bundle_a_skill_also_requires_gets_the_removal_note(
+    grim_at, project_dir: Path
+) -> None:
+    write_config(
+        project_dir,
+        skills={"omega": _ref("omega")},
+        bundles={"flat": f"{HOST}/bundles/flat:1"},
+    )
     _write_lock(
         project_dir,
         _entry("omega", "b").rstrip("\n")
@@ -227,12 +252,20 @@ def test_a_declared_bundle_a_skill_also_requires_gets_the_removal_note(grim_at, 
     runner = grim_at(project_dir)
 
     why = runner.plain("why", "bundle", "flat")
-    assert "bundle/flat is declared directly and also required by skill/omega" in why.stderr, why.stderr
+    assert (
+        "bundle/flat is declared directly and also required by skill/omega"
+        in why.stderr
+    ), why.stderr
     status = runner.plain("status", check=False)
-    assert "bundle/flat is declared directly and also required by skill/omega" in status.stderr, status.stderr
+    assert (
+        "bundle/flat is declared directly and also required by skill/omega"
+        in status.stderr
+    ), status.stderr
 
 
-def test_a_bare_declaration_yielding_to_a_claim_overrides_nothing(grim_at, project_dir: Path) -> None:
+def test_a_bare_declaration_yielding_to_a_claim_overrides_nothing(
+    grim_at, project_dir: Path
+) -> None:
     """`x` is declared with no tag and `y` requires `x:1.2`: the pin follows the
     claim, so nothing is overridden and the declaration is not called removable.
     A literal tag on the same edge still overrides."""
@@ -257,7 +290,10 @@ def test_a_bare_declaration_yielding_to_a_claim_overrides_nothing(grim_at, proje
     assert _why(runner, "skill", "x")["overrides"] == [
         {"kind": "skill", "name": "y", "id": _ref("x", "stable")}
     ]
-    assert f"overrides: skill/y asked for {_ref('x', 'stable')}" in runner.plain("why", "skill", "x").stdout
+    assert (
+        f"overrides: skill/y asked for {_ref('x', 'stable')}"
+        in runner.plain("why", "skill", "x").stdout
+    )
 
 
 def _fan_in(project_dir: Path, parents: int) -> None:
@@ -288,9 +324,7 @@ def test_plain_truncates_at_ten(grim_at, project_dir: Path) -> None:
 
     chains = [ln for ln in plain.stdout.splitlines() if "-> skill/t" in ln]
     assert len(chains) == 10
-    assert (
-        "… and 247 more; grim why --format json lists up to 256" in plain.stdout
-    )
+    assert "… and 247 more; grim why --format json lists up to 256" in plain.stdout
 
 
 def _expect(
@@ -324,9 +358,7 @@ def test_exit_codes(grim_at, project_dir: Path, tmp_path: Path) -> None:
     _expect(runner, 64, None, "widget", "a")
 
     # A closure the lock cannot follow offline.
-    _write_lock(
-        project_dir, _entry("a", "a", requires=[("gone", _ref("gone"))])
-    )
+    _write_lock(project_dir, _entry("a", "a", requires=[("gone", _ref("gone"))]))
     _expect(
         runner,
         65,
@@ -368,7 +400,10 @@ def test_a_config_run_names_its_config_in_the_lock_remedy(
     )
 
     assert result.returncode == 65, (result.stdout, result.stderr)
-    assert f"run `grim --config {config} lock`" in json.loads(result.stdout)["error"]["message"]
+    assert (
+        f"run `grim --config {config} lock`"
+        in json.loads(result.stdout)["error"]["message"]
+    )
 
 
 def test_registry_flag_inert(grim_at, project_dir: Path) -> None:
@@ -376,7 +411,9 @@ def test_registry_flag_inert(grim_at, project_dir: Path) -> None:
     runner = grim_at(project_dir)
 
     plain = runner.run("why", "skill", "shared")
-    flagged = runner.run("--registry", "does-not-exist.invalid", "why", "skill", "shared")
+    flagged = runner.run(
+        "--registry", "does-not-exist.invalid", "why", "skill", "shared"
+    )
 
     assert flagged.returncode == 0
     assert flagged.stdout == plain.stdout

@@ -111,7 +111,9 @@ _AGENT = "---\nname: beta\ndescription: d\n---\nbody\n"
 
 def _release_mcp(scope: Scope, src: Path, ref: str, command: str) -> None:
     src.mkdir()
-    (src / "server.toml").write_text(_MCP.format(command=command), encoding="utf-8", newline="\n")
+    (src / "server.toml").write_text(
+        _MCP.format(command=command), encoding="utf-8", newline="\n"
+    )
     scope.runner.json("release", str(src / "server.toml"), ref, "--kind", "mcp")
 
 
@@ -137,7 +139,9 @@ def _mcp_pair(scope: Scope, tmp_path: Path, registry: str, unique_repo: str) -> 
         config.write(f'[mcp]\nalpha = "{ref}"\nbeta = "{ref}"\n')
 
     def entry(name: str):
-        return json.loads(scope.mcp_file.read_text(encoding="utf-8"))["mcpServers"].get(name)
+        return json.loads(scope.mcp_file.read_text(encoding="utf-8"))["mcpServers"].get(
+            name
+        )
 
     def edit(change) -> None:
         doc = json.loads(scope.mcp_file.read_text(encoding="utf-8"))
@@ -177,7 +181,9 @@ def _file_pair(scope: Scope, kind: str, unique_repo: str) -> Pair:
         delete_beta=delete,
         edit_beta=lambda: path.write_text(_EDIT, encoding="utf-8", newline="\n"),
         move_alpha=lambda: _move_tag(unique_repo, "alpha"),
-        alpha_moved=lambda: "alpha v2" in (root / "skills/alpha/SKILL.md").read_text(encoding="utf-8"),
+        alpha_moved=lambda: (
+            "alpha v2" in (root / "skills/alpha/SKILL.md").read_text(encoding="utf-8")
+        ),
     )
 
 
@@ -215,7 +221,9 @@ def _hook_pair(scope: Scope, unique_repo: str) -> Pair:
         delete_beta=delete,
         edit_beta=edit,
         move_alpha=lambda: _move_tag(unique_repo, "alpha"),
-        alpha_moved=lambda: "alpha v2" in (root / "skills/alpha/SKILL.md").read_text(encoding="utf-8"),
+        alpha_moved=lambda: (
+            "alpha v2" in (root / "skills/alpha/SKILL.md").read_text(encoding="utf-8")
+        ),
     )
 
 
@@ -311,7 +319,9 @@ def test_named_update_adds_no_managed_entry_outside_its_closure(
 
     scope.run("update")
 
-    assert json.loads(settings.read_text(encoding="utf-8"))["claudeMdExcludes"] == excluded
+    assert (
+        json.loads(settings.read_text(encoding="utf-8"))["claudeMdExcludes"] == excluded
+    )
 
 
 def test_uninstall_adds_no_managed_entry_of_another_rule(
@@ -427,7 +437,11 @@ def test_named_update_reports_a_moved_pin_outside_its_closure(
     runner = _dependent_pair(grim_at, project_dir, unique_repo)
     lock = project_dir / "grimoire.lock"
     lock.write_text(
-        _REQUIRES_BLOCK.sub("\n", lock.read_text(encoding="utf-8")).replace("/leaf:1@", "/leaf:0@"), encoding="utf-8", newline="\n"
+        _REQUIRES_BLOCK.sub("\n", lock.read_text(encoding="utf-8")).replace(
+            "/leaf:1@", "/leaf:0@"
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
     assert "/leaf:0@" in lock.read_text(encoding="utf-8")
     old = tag_digest(f"{unique_repo}/leaf", "1")
@@ -600,7 +614,9 @@ def test_unscoped_update_reports_restored(
 
     assert row["action"] == "restored", row
     assert (row["old"], row["new"]) == (pinned.digest, pinned.digest), row
-    assert "pinned v1" in (project_dir / ".claude/skills/pinned/SKILL.md").read_text(encoding="utf-8")
+    assert "pinned v1" in (project_dir / ".claude/skills/pinned/SKILL.md").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_named_update_never_reaps(
@@ -697,12 +713,18 @@ def test_update_refuses_an_unreadable_lock(
     ids=lambda command: command[0],
 )
 def test_every_command_words_an_unreadable_lock_alike(
-    grim_at, project_dir: Path, registry: str, unique_repo: str, command: tuple[str, ...]
+    grim_at,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    command: tuple[str, ...],
 ) -> None:
     """Each reader of the lock names the one recovery that keeps the pins."""
     alpha = _skill(unique_repo, "alpha")
     write_config(project_dir, skills={"alpha": alpha.fq})
-    (project_dir / "grimoire.lock").write_text("not a lock\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.lock").write_text(
+        "not a lock\n", encoding="utf-8", newline="\n"
+    )
 
     result = grim_at(project_dir).run(*command, check=False)
 
@@ -719,7 +741,9 @@ def test_remove_words_an_unreadable_lock_alike(
     """The edit stands and the warning names the same recovery as every refusal."""
     alpha = _skill(unique_repo, "alpha")
     write_config(project_dir, skills={"alpha": alpha.fq})
-    (project_dir / "grimoire.lock").write_text("not a lock\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.lock").write_text(
+        "not a lock\n", encoding="utf-8", newline="\n"
+    )
 
     result = grim_at(project_dir).run("remove", "skill", "alpha", check=False)
 
@@ -733,7 +757,9 @@ def test_a_quoted_lock_reaches_the_terminal_escaped(
     """An error quoting a lock nobody here wrote cannot drive the terminal."""
     alpha = _skill(unique_repo, "alpha")
     write_config(project_dir, skills={"alpha": alpha.fq})
-    (project_dir / "grimoire.lock").write_text('[metadata]\nlock_version = "\x1b[2J"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.lock").write_text(
+        '[metadata]\nlock_version = "\x1b[2J"\n', encoding="utf-8", newline="\n"
+    )
 
     result = grim_at(project_dir).run("update", check=False)
 
@@ -748,7 +774,9 @@ def test_a_declared_name_cannot_forge_a_log_line(
     """A key a cloned repository chose reaches a warning with its line break spelled out."""
     hook = make_hook(f"{unique_repo}/known-guard", "known-guard", tag="1")
     (project_dir / "grimoire.toml").write_text(
-        f'[hooks]\n"bad\\n ERROR grim: forged" = "{hook.fq}"\n', encoding="utf-8", newline="\n"
+        f'[hooks]\n"bad\\n ERROR grim: forged" = "{hook.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.run("lock")
@@ -794,7 +822,9 @@ def test_named_update_keeps_an_unnamed_config_registration(
     result = runner.run("update", "--", "carrier", check=False)
 
     assert result.returncode == 0, result.stderr
-    assert json.loads(settings.read_text(encoding="utf-8"))["claudeMdExcludes"] == excludes
+    assert (
+        json.loads(settings.read_text(encoding="utf-8"))["claudeMdExcludes"] == excludes
+    )
 
 
 @pytest.mark.skipif(os.name == "nt", reason="hook arming is POSIX-only here")
@@ -845,7 +875,9 @@ def _bytes_or_none(path: Path) -> bytes | None:
 
 def _tree_bytes(root: Path) -> dict[str, bytes]:
     return {
-        str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()
+        str(p.relative_to(root)): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
     }
 
 
@@ -858,11 +890,15 @@ def _two_armed_hooks(
     """
     carrier = _skill(unique_repo, "carrier")
     beta = make_hook(f"{unique_repo}/beta", "beta", tag="1", matcher="Bash")
-    gamma = make_hook(f"{unique_repo}/gamma", "gamma", tag="1", matcher="Write", tier=gamma_tier)
+    gamma = make_hook(
+        f"{unique_repo}/gamma", "gamma", tag="1", matcher="Write", tier=gamma_tier
+    )
     (scope.config_dir / "grimoire.toml").write_text(
         "[options.experimental]\nhooks = true\n\n"
         f'[skills]\ncarrier = "{carrier.fq}"\n\n'
-        f'[hooks]\nbeta = "{beta.fq}"\ngamma = "{gamma.fq}"\n', encoding="utf-8", newline="\n"
+        f'[hooks]\nbeta = "{beta.fq}"\ngamma = "{gamma.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     scope.run("lock")
     if not scope.flags:
@@ -876,7 +912,8 @@ def _two_armed_hooks(
 
 @pytest.mark.skipif(os.name == "nt", reason="hook arming is POSIX-only here")
 @pytest.mark.parametrize(
-    "damage", ["surface-deleted", "registration-removed", "rows-removed", "both-removed"]
+    "damage",
+    ["surface-deleted", "registration-removed", "rows-removed", "both-removed"],
 )
 def test_named_update_leaves_an_unnamed_hooks_arming_as_it_found_it(
     scope: Scope, registry: str, unique_repo: str, damage: str
@@ -895,7 +932,9 @@ def test_named_update_leaves_an_unnamed_hooks_arming_as_it_found_it(
     if damage in ("rows-removed", "both-removed"):
         _drop_dispatch_rows(table, "beta")
     hooks = scope.runner.grim_home / "hooks"
-    payload = next(p.parent for p in hooks.rglob("hook.toml") if p.parent.name == "beta")
+    payload = next(
+        p.parent for p in hooks.rglob("hook.toml") if p.parent.name == "beta"
+    )
     before = (_bytes_or_none(surface), table.read_bytes(), _tree_bytes(payload))
     _move_tag(unique_repo, "carrier")
 
@@ -929,14 +968,18 @@ def test_named_update_warns_for_an_unregistered_gatekeeper_outside_its_closure(
     _drop_matcher_group(surface, "Bash")
     _drop_matcher_group(surface, "Write")
     hooks = scope.runner.grim_home / "hooks"
-    payload = next(p.parent for p in hooks.rglob("hook.toml") if p.parent.name == "beta")
+    payload = next(
+        p.parent for p in hooks.rglob("hook.toml") if p.parent.name == "beta"
+    )
     before = (surface.read_bytes(), table.read_bytes(), _tree_bytes(payload))
     _move_tag(unique_repo, "carrier")
 
     result = scope.run("update", "--client", "claude", "--", "carrier", check=False)
 
     assert result.returncode == 0, result.stderr
-    assert (surface.read_bytes(), table.read_bytes(), _tree_bytes(payload)) == before, result.stderr
+    assert (surface.read_bytes(), table.read_bytes(), _tree_bytes(payload)) == before, (
+        result.stderr
+    )
     warning = [line for line in result.stderr.splitlines() if _UNREGISTERED in line]
     assert len(warning) == 1, result.stderr
     assert "hook 'beta'" in warning[0], warning[0]
@@ -944,7 +987,16 @@ def test_named_update_warns_for_an_unregistered_gatekeeper_outside_its_closure(
     assert f"`{' '.join(('grim', *scope.flags))} install`" in warning[0], warning[0]
     if not scope.flags:
         config = scope.config_dir / "grimoire.toml"
-        named = scope.run("--config", str(config), "update", "--client", "claude", "--", "carrier", check=False)
+        named = scope.run(
+            "--config",
+            str(config),
+            "update",
+            "--client",
+            "claude",
+            "--",
+            "carrier",
+            check=False,
+        )
         assert f"`grim --config {config} install`" in named.stderr, named.stderr
 
     scope.run("install", "--client", "claude")
@@ -968,9 +1020,15 @@ def test_uninstall_leaves_another_hooks_arming_as_it_found_it(
     result = scope.run("uninstall", "hook", "gamma", check=False)
 
     assert result.returncode == 0, result.stderr
-    groups = json.loads(surface.read_text(encoding="utf-8")).get("hooks", {}).get("PreToolUse", [])
+    groups = (
+        json.loads(surface.read_text(encoding="utf-8"))
+        .get("hooks", {})
+        .get("PreToolUse", [])
+    )
     left = ({g.get("matcher") for g in groups}, _armed(scope.runner))
-    assert left == (({"Bash"}, set()) if damage == "rows-removed" else (set(), {"beta"})), surface.read_text(encoding="utf-8")
+    assert left == (
+        ({"Bash"}, set()) if damage == "rows-removed" else (set(), {"beta"})
+    ), surface.read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="hook arming is POSIX-only here")
@@ -998,7 +1056,9 @@ def test_uninstall_warns_for_an_unregistered_gatekeeper(
 
 @pytest.mark.skipif(os.name == "nt", reason="hook arming is POSIX-only here")
 @pytest.mark.parametrize(
-    "command", [("update",), ("install",), ("install", "--force")], ids=["update", "install", "install-force"]
+    "command",
+    [("update",), ("install",), ("install", "--force")],
+    ids=["update", "install", "install-force"],
 )
 def test_a_run_with_no_names_converges_what_a_named_run_left(
     scope: Scope, registry: str, unique_repo: str, command: tuple[str, ...]
@@ -1010,7 +1070,9 @@ def test_a_run_with_no_names_converges_what_a_named_run_left(
     _move_tag(unique_repo, "carrier")
     scope.run("update", "--client", "claude", "--", "carrier")
     assert not surface.exists(), "precondition: the named run wrote no registration"
-    assert "beta" not in _armed(scope.runner), "precondition: the named run armed no row"
+    assert "beta" not in _armed(scope.runner), (
+        "precondition: the named run armed no row"
+    )
 
     result = scope.run(*command, "--client", "claude", check=False)
 

@@ -7,6 +7,7 @@ passed only emulated launches), so they keep `platform-unsupported` while
 Claude, the one admitted client, arms on the same machine. grim registers nothing a
 client might fail to run: a non-zero `preToolUse` exit denies the tool call.
 """
+
 from __future__ import annotations
 
 import os
@@ -16,7 +17,9 @@ import pytest
 
 from src.helpers import make_artifact
 
-pytestmark = pytest.mark.skipif(os.name != "nt", reason="the decline is Windows-only; POSIX hosts arm")
+pytestmark = pytest.mark.skipif(
+    os.name != "nt", reason="the decline is Windows-only; POSIX hosts arm"
+)
 
 HOOK_TOML = """\
 schema = 1
@@ -40,11 +43,16 @@ DECLINED = {
 }
 
 
-def test_windows_declines_a_client_that_has_not_passed_acceptance(grim_at, project_dir: Path, unique_repo: str) -> None:
+def test_windows_declines_a_client_that_has_not_passed_acceptance(
+    grim_at, project_dir: Path, unique_repo: str
+) -> None:
     hook = make_artifact(
         f"{unique_repo}/shell-guard",
         "hook",
-        {"shell-guard/hook.toml": HOOK_TOML, "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\n"},
+        {
+            "shell-guard/hook.toml": HOOK_TOML,
+            "shell-guard/guard.sh": "#!/bin/sh\ncat > /dev/null\n",
+        },
         tag="1",
     )
     runner = grim_at(project_dir)
@@ -59,10 +67,14 @@ def test_windows_declines_a_client_that_has_not_passed_acceptance(grim_at, proje
     runner.run("config", "set", "options.experimental.hooks", "true", "--global")
     added = runner.run("add", "--kind", "hook", hook.fq, "--global", "--trust-hooks")
 
-    assert "grim-hook" in (home / ARMED).read_text(encoding="utf-8"), "the admitted client did not arm"
+    assert "grim-hook" in (home / ARMED).read_text(encoding="utf-8"), (
+        "the admitted client did not arm"
+    )
     for client, surface in DECLINED.items():
         declined = home / surface
-        assert not declined.is_file() or "grim-hook" not in declined.read_text(encoding="utf-8"), f"{client} was registered"
+        assert not declined.is_file() or "grim-hook" not in declined.read_text(
+            encoding="utf-8"
+        ), f"{client} was registered"
 
     (item,) = runner.json("hook", "list", "--global")["items"]
     causes = {a["client"]: a["cause"] for a in item["arming"]}
@@ -70,7 +82,9 @@ def test_windows_declines_a_client_that_has_not_passed_acceptance(grim_at, proje
         assert causes[client] == "platform-unsupported", item
     assert "claude" not in causes, item
 
-    (row,) = [i for i in runner.json("status", "--global")["items"] if i["kind"] == "hook"]
+    (row,) = [
+        i for i in runner.json("status", "--global")["items"] if i["kind"] == "hook"
+    ]
     status_causes = {a["client"]: a["cause"] for a in row["arming"]}
     for client in DECLINED:
         assert status_causes[client] == "platform-unsupported", row

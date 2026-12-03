@@ -30,8 +30,12 @@ timeout = {timeout}
 def _hook_dir(root: Path, timeout: int) -> Path:
     hook = root / "shell-guard"
     hook.mkdir()
-    (hook / "hook.toml").write_text(HOOK_TOML.format(timeout=timeout), encoding="utf-8", newline="\n")
-    (hook / "guard.py").write_text("import sys\nsys.stdin.read()\nprint('{}')\n", encoding="utf-8", newline="\n")
+    (hook / "hook.toml").write_text(
+        HOOK_TOML.format(timeout=timeout), encoding="utf-8", newline="\n"
+    )
+    (hook / "guard.py").write_text(
+        "import sys\nsys.stdin.read()\nprint('{}')\n", encoding="utf-8", newline="\n"
+    )
     return hook
 
 
@@ -53,7 +57,9 @@ def test_build_accepts_the_one_second_floor(grim_at, project_dir: Path) -> None:
 def test_build_refuses_a_timeout_above_the_ceiling(grim_at, project_dir: Path) -> None:
     runner = grim_at(project_dir)
 
-    refused = runner.run("build", str(_hook_dir(project_dir, 9223372036854775807)), check=False)
+    refused = runner.run(
+        "build", str(_hook_dir(project_dir, 9223372036854775807)), check=False
+    )
 
     assert refused.returncode == 65, refused.stderr
     assert "timeout" in refused.stderr and "3600" in refused.stderr, refused.stderr

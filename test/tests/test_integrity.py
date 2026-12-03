@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """Local-modification integrity gate acceptance tests."""
+
 from __future__ import annotations
 
 import json
@@ -18,9 +19,7 @@ def _install_rule(grim_at, project_dir, registry, unique_repo):
         {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# canonical\n"},
         tag="v1",
     )
-    write_config(
-        project_dir, rules={"rust-style": f"{registry}/{repo}:v1"}
-    )
+    write_config(project_dir, rules={"rust-style": f"{registry}/{repo}:v1"})
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     runner.run("install", check=False)
@@ -30,9 +29,7 @@ def _install_rule(grim_at, project_dir, registry, unique_repo):
 def test_modified_install_is_refused_then_forced(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
-    runner, installed = _install_rule(
-        grim_at, project_dir, registry, unique_repo
-    )
+    runner, installed = _install_rule(grim_at, project_dir, registry, unique_repo)
     installed.write_text("hand edited\n", encoding="utf-8", newline="\n")
 
     refused = runner.run("install", check=False)
@@ -90,9 +87,7 @@ def test_modified_add_is_refused_then_forced(
 def test_status_reports_modified(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
-    runner, installed = _install_rule(
-        grim_at, project_dir, registry, unique_repo
-    )
+    runner, installed = _install_rule(grim_at, project_dir, registry, unique_repo)
     installed.write_text("tampered\n", encoding="utf-8", newline="\n")
 
     rows = runner.json("status")["items"]
@@ -112,9 +107,7 @@ def test_update_also_refuses_modified_without_force(
     bytes with 65. Destroying a hand edit is the one thing `--force` exists
     to gate, and update's own prune/reap passes already honour it.
     """
-    runner, installed = _install_rule(
-        grim_at, project_dir, registry, unique_repo
-    )
+    runner, installed = _install_rule(grim_at, project_dir, registry, unique_repo)
     installed.write_text("hand edited\n", encoding="utf-8", newline="\n")
 
     refused = runner.run("update", check=False)
@@ -163,9 +156,7 @@ def test_install_refusal_message_stays_generic_no_update_wording(
     refusal too. This test must stay green through the fix; if it goes
     red, the forbidden route was taken.
     """
-    runner, installed = _install_rule(
-        grim_at, project_dir, registry, unique_repo
-    )
+    runner, installed = _install_rule(grim_at, project_dir, registry, unique_repo)
     installed.write_text("hand edited\n", encoding="utf-8", newline="\n")
 
     refused = runner.run("install", check=False)
@@ -257,9 +248,7 @@ def test_update_refusal_marks_the_row_in_json(
     always-present `refused` bool on the row is what lets a consumer tell an
     integrity refusal from any other 65 — and which artifact it is about.
     """
-    runner, installed = _install_rule(
-        grim_at, project_dir, registry, unique_repo
-    )
+    runner, installed = _install_rule(grim_at, project_dir, registry, unique_repo)
     installed.write_text("hand edited\n", encoding="utf-8", newline="\n")
 
     refused = runner.run("update", format="json", check=False)
@@ -291,9 +280,7 @@ def test_update_refusal_names_the_artifact_on_stderr(
     report survives the refusal (C-005) but carries no per-row refusal
     marker, so stderr is what names the refused artifact.
     """
-    runner, installed = _install_rule(
-        grim_at, project_dir, registry, unique_repo
-    )
+    runner, installed = _install_rule(grim_at, project_dir, registry, unique_repo)
     installed.write_text("hand edited\n", encoding="utf-8", newline="\n")
 
     result = runner.run("update", check=False)
@@ -356,7 +343,9 @@ def test_real_edit_beside_pycache_is_still_modified(
     cache = skill / "scripts/__pycache__"
     cache.mkdir()
     (cache / "foo.cpython-313.pyc").write_bytes(b"\x00bytecode")
-    (skill / "scripts/foo.py").write_text("print('edited')\n", encoding="utf-8", newline="\n")
+    (skill / "scripts/foo.py").write_text(
+        "print('edited')\n", encoding="utf-8", newline="\n"
+    )
 
     assert _state(runner, "runner") == "modified"
     refused = runner.run("update", check=False)
@@ -389,5 +378,7 @@ def test_pycache_in_rule_support_dir_is_not_drift(
     updated = runner.run("update", check=False)
     assert updated.returncode == 0, updated.stderr
 
-    (support / "check.py").write_text("print('edited')\n", encoding="utf-8", newline="\n")
+    (support / "check.py").write_text(
+        "print('edited')\n", encoding="utf-8", newline="\n"
+    )
     assert _state(runner, "tooling") == "modified"

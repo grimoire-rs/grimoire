@@ -9,6 +9,7 @@ classes), the "non-zero exit does not imply the error document" carve-out,
 `search`'s nullable `kind` field, and MCP/CLI data parity without byte
 identity.
 """
+
 from __future__ import annotations
 
 import json
@@ -28,9 +29,7 @@ from src.registry import REGISTRY_HOST
 from src.stdio_drivers import drive_until_answered, initialize
 
 
-def test_error_document_on_missing_config(
-    grim_at, project_dir: Path
-) -> None:
+def test_error_document_on_missing_config(grim_at, project_dir: Path) -> None:
     """A failing run under --format json emits the structured error
     document on stdout; the human chain stays on stderr."""
     runner = grim_at(project_dir)
@@ -64,7 +63,9 @@ def test_error_document_hints_at_an_unrecognized_key(
     knowing that policy — the hint names the two real causes (a typo, or a
     file written by a newer grim).
     """
-    (project_dir / "grimoire.toml").write_text('[skills]\n\n[future_table]\nx = "y"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        '[skills]\n\n[future_table]\nx = "y"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     plain = runner.run("status", check=False)
@@ -93,9 +94,7 @@ def test_error_document_omits_hint_for_an_ordinary_failure(
     assert "hint" not in doc["error"], f"no unknown key ⇒ no hint key: {doc}"
 
 
-def test_error_document_on_usage_error(
-    grim_at, project_dir: Path
-) -> None:
+def test_error_document_on_usage_error(grim_at, project_dir: Path) -> None:
     """A second exit-code class maps to its slug (unknown config key → 64)."""
     from src.helpers import write_config
 
@@ -122,9 +121,7 @@ def test_error_reason_marks_stale_lock(grim_at, project_dir: Path) -> None:
     hand-crafted lock whose ``declaration_hash`` deliberately mismatches the
     declared set triggers the refusal fully offline — no registry needed.
     """
-    write_config(
-        project_dir, skills={"code-review": "ghcr.io/acme/code-review:stable"}
-    )
+    write_config(project_dir, skills={"code-review": "ghcr.io/acme/code-review:stable"})
     # A valid lock whose all-zero declaration_hash cannot match the real
     # canonicalized hash of the declaration above.
     (project_dir / "grimoire.lock").write_text(
@@ -133,7 +130,9 @@ def test_error_reason_marks_stale_lock(grim_at, project_dir: Path) -> None:
         "declaration_hash_version = 1\n"
         f'declaration_hash = "sha256:{"0" * 64}"\n'
         'generated_by = "grim test"\n'
-        'generated_at = "2026-01-01T00:00:00Z"\n', encoding="utf-8", newline="\n"
+        'generated_at = "2026-01-01T00:00:00Z"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -166,7 +165,9 @@ def test_modified_refusal_carries_reason(
     runner = grim_at(project_dir)
     runner.run("lock")
     runner.run("install")
-    (project_dir / ".claude/rules/rust-style.md").write_text("hand edited\n", encoding="utf-8", newline="\n")
+    (project_dir / ".claude/rules/rust-style.md").write_text(
+        "hand edited\n", encoding="utf-8", newline="\n"
+    )
 
     for argv in (
         ("--format", "json", "install"),
@@ -204,9 +205,7 @@ def test_error_reason_marks_no_lock(grim_at, project_dir: Path) -> None:
     carries reason ``no-lock``, so a consumer can offer "run grim lock"
     without scraping ``message`` — exit 79 alone is shared with every other
     not-found failure."""
-    write_config(
-        project_dir, skills={"code-review": "ghcr.io/acme/code-review:stable"}
-    )
+    write_config(project_dir, skills={"code-review": "ghcr.io/acme/code-review:stable"})
     runner = grim_at(project_dir)
 
     result = runner.run("--offline", "--format", "json", "install", check=False)
@@ -215,9 +214,7 @@ def test_error_reason_marks_no_lock(grim_at, project_dir: Path) -> None:
     assert doc["error"]["code"] == "not-found"
     assert doc["error"]["exit"] == 79
     assert doc["error"]["reason"] == "no-lock"
-    assert "retryable" not in doc["error"], (
-        f"no-lock is not a retryable reason: {doc}"
-    )
+    assert "retryable" not in doc["error"], f"no-lock is not a retryable reason: {doc}"
 
 
 def test_error_reason_marks_major_downgrade(
@@ -259,9 +256,7 @@ def test_error_reason_marks_major_downgrade(
 @pytest.mark.skipif(
     sys.platform == "win32", reason="POSIX fcntl.flock sidecar contention"
 )
-def test_error_reason_marks_locked_and_retryable(
-    grim_at, project_dir: Path
-) -> None:
+def test_error_reason_marks_locked_and_retryable(grim_at, project_dir: Path) -> None:
     """A ``grim config set`` that loses the advisory-flock race on the
     ``grimoire.toml.lock`` sidecar exits 75 (TempFail) with reason
     ``locked`` and ``retryable: true`` — the one reason
@@ -282,7 +277,12 @@ def test_error_reason_marks_locked_and_retryable(
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
         result = runner.run(
-            "--format", "json", "config", "set", "options.clients", "claude",
+            "--format",
+            "json",
+            "config",
+            "set",
+            "options.clients",
+            "claude",
             check=False,
         )
         assert result.returncode == 75, result.stderr
@@ -296,16 +296,16 @@ def test_error_reason_marks_locked_and_retryable(
         os.close(fd)
 
 
-def test_plain_mode_failure_keeps_stdout_empty(
-    grim_at, project_dir: Path
-) -> None:
+def test_plain_mode_failure_keeps_stdout_empty(grim_at, project_dir: Path) -> None:
     """Without --format json, a failure writes nothing to stdout."""
     runner = grim_at(project_dir)
     missing = project_dir / "no-such-grimoire.toml"
 
     result = runner.plain("--config", str(missing), "status", check=False)
     assert result.returncode == 79, result.stderr
-    assert result.stdout == "", f"plain failure must not write stdout: {result.stdout!r}"
+    assert result.stdout == "", (
+        f"plain failure must not write stdout: {result.stdout!r}"
+    )
     assert result.stderr.strip()
 
 
@@ -354,7 +354,9 @@ def test_config_get_unset_key_reports_data_not_error(
     )
     assert result.returncode == 1, result.stderr
     doc = json.loads(result.stdout)
-    assert "error" not in doc, f"a data report must not carry a top-level error key: {doc}"
+    assert "error" not in doc, (
+        f"a data report must not carry a top-level error key: {doc}"
+    )
     assert doc == {
         "key": "options.clients",
         "value": None,
@@ -363,9 +365,7 @@ def test_config_get_unset_key_reports_data_not_error(
     }
 
 
-def test_config_list_items_carry_metadata_fields(
-    grim_at, project_dir: Path
-) -> None:
+def test_config_list_items_carry_metadata_fields(grim_at, project_dir: Path) -> None:
     """`config list --all --format json` items carry exactly the 11 frozen
     fields (`key`, `value`, `set`, `type`, `title`, `description`,
     `default`, `values`, `constraints`, `section`, `advanced`) — the always-present-null policy
@@ -383,8 +383,17 @@ def test_config_list_items_carry_metadata_fields(
     assert items, "config list --all on a fresh config must yield rows"
     item = items[0]
     assert set(item.keys()) == {
-        "key", "value", "set", "type", "title", "description", "default",
-        "values", "constraints", "section", "advanced",
+        "key",
+        "value",
+        "set",
+        "type",
+        "title",
+        "description",
+        "default",
+        "values",
+        "constraints",
+        "section",
+        "advanced",
     }, f"item must carry exactly the 11 frozen fields; got: {sorted(item.keys())}"
 
     by_key = {row["key"]: row for row in items}
@@ -392,14 +401,18 @@ def test_config_list_items_carry_metadata_fields(
     assert tree_separators["constraints"] == {
         "item_pattern": r"^[^\s\p{C}]$",
         "item_width": 1,
-    }, f"tree_separators constraints must carry item_pattern/item_width; got: {tree_separators['constraints']}"
+    }, (
+        f"tree_separators constraints must carry item_pattern/item_width; got: {tree_separators['constraints']}"
+    )
 
     other_constraints = {
-        key: row["constraints"] for key, row in by_key.items() if key != "options.tui.tree_separators"
+        key: row["constraints"]
+        for key, row in by_key.items()
+        if key != "options.tui.tree_separators"
     }
-    assert all(
-        value is None for value in other_constraints.values()
-    ), f"every non-tree-separators item must carry constraints: null; got: {other_constraints}"
+    assert all(value is None for value in other_constraints.values()), (
+        f"every non-tree-separators item must carry constraints: null; got: {other_constraints}"
+    )
 
 
 def test_search_surfaces_null_kind_for_unrecognized_manifest(
@@ -429,7 +442,11 @@ def test_search_surfaces_null_kind_for_unrecognized_manifest(
     runner = grim_at(project_dir)
 
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     entry = next(r for r in rows if r["repo"].endswith(f"{unique_repo}/mystery"))
     assert entry["kind"] is None
@@ -456,16 +473,34 @@ def test_describe_is_single_object_with_all_fields_present(
     assert isinstance(doc, dict)
     assert "items" not in doc and "error" not in doc
     for key in (
-        "ref", "digest", "kind", "name", "title", "description",
-        "has_description", "summary", "version", "license", "repository",
-        "revision", "created", "keywords", "deprecated", "replaced_by",
-        "tags", "annotations", "compression", "serves",
+        "ref",
+        "digest",
+        "kind",
+        "name",
+        "title",
+        "description",
+        "has_description",
+        "summary",
+        "version",
+        "license",
+        "repository",
+        "revision",
+        "created",
+        "keywords",
+        "deprecated",
+        "replaced_by",
+        "tags",
+        "annotations",
+        "compression",
+        "serves",
     ):
         assert key in doc, f"single-object report must always carry {key}"
     assert doc["compression"] == "none"
     assert doc["serves"] is None
     assert doc["revision"] is None and doc["created"] is None
-    assert isinstance(doc["has_description"], bool), "companion presence is an always-present bool"
+    assert isinstance(doc["has_description"], bool), (
+        "companion presence is an always-present bool"
+    )
     assert isinstance(doc["keywords"], list)
     assert isinstance(doc["tags"], list)
     assert isinstance(doc["annotations"], dict)
@@ -481,11 +516,16 @@ def test_fetch_report_is_tri_shaped(
     object, never an `items` envelope or `error` key."""
     repo = f"{unique_repo}/skills/tri"
     make_artifact(
-        repo, "skill", {"tri/SKILL.md": "---\nname: tri\ndescription: d.\n---\n# t\n"}, tag="latest"
+        repo,
+        "skill",
+        {"tri/SKILL.md": "---\nname: tri\ndescription: d.\n---\n# t\n"},
+        tag="latest",
     )
     make_description(repo, {"README.md": b"# Repo\n"})
     # A resolved project scope keeps the digest probe to its minimal shape.
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     ref = f"{registry}/{repo}:latest"
 
@@ -499,8 +539,12 @@ def test_fetch_report_is_tri_shaped(
     assert {"path", "size", "content"} <= set(bundle["files"][0])
 
     probe = runner.json("fetch", ref, "--digest-only")
-    assert set(probe) == {"ref", "digest"}, f"digest probe is exactly {{ref, digest}}: {probe}"
-    assert probe["digest"] == content["digest"], "the probe digest equals the full fetch digest"
+    assert set(probe) == {"ref", "digest"}, (
+        f"digest probe is exactly {{ref, digest}}: {probe}"
+    )
+    assert probe["digest"] == content["digest"], (
+        "the probe digest equals the full fetch digest"
+    )
 
 
 def test_mcp_and_cli_status_share_data_but_differ_in_bytes(

@@ -35,6 +35,7 @@ for an agent with a bad typed value in its ``cursor.*``/``gemini.*``
 registry field (e.g. ``cursor.readonly`` bool, ``gemini.temperature``
 float). An unknown key (e.g. typo) only warns (stderr) and succeeds.
 """
+
 from __future__ import annotations
 
 import json
@@ -71,7 +72,7 @@ def _canonical_skill_doc(name: str = "my-skill") -> str:
         f"metadata:\n"
         f"  keywords: testing,automation\n"
         f'  claude.user-invocable: "false"\n'
-        f'  claude.model: opus\n'
+        f"  claude.model: opus\n"
         f"---\n"
         f"# {name}\n"
         f"Body text.\n"
@@ -89,7 +90,9 @@ def _push_namespaced_skill(
     )
 
 
-def _push_rule_with_paths_and_exclude(unique_repo: str) -> "src.registry.PublishedArtifact":
+def _push_rule_with_paths_and_exclude(
+    unique_repo: str,
+) -> "src.registry.PublishedArtifact":
     """Rule with ``paths:`` and ``copilot.exclude-agent`` authored under ``metadata:``."""
     doc = (
         "---\n"
@@ -110,13 +113,7 @@ def _push_rule_with_paths_and_exclude(unique_repo: str) -> "src.registry.Publish
 
 def _push_rule_paths_only(unique_repo: str) -> "src.registry.PublishedArtifact":
     """Rule with only ``paths:``, no vendor-namespaced metadata keys."""
-    doc = (
-        "---\n"
-        'paths: ["**/*.rs"]\n'
-        "---\n"
-        "# Rust Style\n"
-        "Use 4 spaces.\n"
-    )
+    doc = '---\npaths: ["**/*.rs"]\n---\n# Rust Style\nUse 4 spaces.\n'
     return make_artifact(
         f"{unique_repo}/rust-style",
         "rule",
@@ -125,7 +122,9 @@ def _push_rule_paths_only(unique_repo: str) -> "src.registry.PublishedArtifact":
     )
 
 
-def _push_rule_with_paths_and_keywords_and_vendor(unique_repo: str) -> "src.registry.PublishedArtifact":
+def _push_rule_with_paths_and_keywords_and_vendor(
+    unique_repo: str,
+) -> "src.registry.PublishedArtifact":
     """Rule with ``paths:``, a plain ``keywords`` key, and a vendor metadata key.
 
     Used to verify that Claude's cleaned render keeps ``paths:`` and plain
@@ -166,7 +165,9 @@ def test_claude_skill_lifts_namespaced_keys_to_native_typed_fields(
     - Plain metadata key ``keywords`` is preserved.
     """
     _push_namespaced_skill(unique_repo)
-    write_config(project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"})
+    write_config(
+        project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "claude")["items"]
@@ -222,7 +223,9 @@ def test_claude_background_and_omit_claude_md_lift_and_self_heal(
         },
         tag="v1",
     )
-    write_config(project_dir, skills={"bg-skill": skill.fq}, agents={"lean-agent": agent.fq})
+    write_config(
+        project_dir, skills={"bg-skill": skill.fq}, agents={"lean-agent": agent.fq}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "claude")["items"]
@@ -230,13 +233,19 @@ def test_claude_background_and_omit_claude_md_lift_and_self_heal(
 
     skill_md = project_dir / ".claude/skills/bg-skill/SKILL.md"
     agent_md = project_dir / ".claude/agents/lean-agent.md"
-    assert "background: false" in skill_md.read_text(encoding="utf-8"), skill_md.read_text(encoding="utf-8")
-    assert "omitClaudeMd: true" in agent_md.read_text(encoding="utf-8"), agent_md.read_text(encoding="utf-8")
+    assert "background: false" in skill_md.read_text(encoding="utf-8"), (
+        skill_md.read_text(encoding="utf-8")
+    )
+    assert "omitClaudeMd: true" in agent_md.read_text(encoding="utf-8"), (
+        agent_md.read_text(encoding="utf-8")
+    )
 
     before = (skill_md.read_bytes(), agent_md.read_bytes())
     again = runner.json("install", "--client", "claude")["items"]
     assert all(r["status"] == "unchanged" for r in again), again
-    assert (skill_md.read_bytes(), agent_md.read_bytes()) == before, "regeneration must be byte-identical"
+    assert (skill_md.read_bytes(), agent_md.read_bytes()) == before, (
+        "regeneration must be byte-identical"
+    )
     status = runner.json("status")["items"]
     assert status and all(r["outputs"] for r in status), status
     assert all(r["state"] == "installed" for r in status), status
@@ -272,7 +281,9 @@ def test_copilot_agent_keys_lift_and_self_heal(
     assert "disable-model-invocation: true" in text, text
     assert "user-invocable: false" in text, text
     assert "target: vscode" in text, text
-    assert "copilot." not in text, f"copilot.* namespaced keys must be gone from the rendered agent:\n{text}"
+    assert "copilot." not in text, (
+        f"copilot.* namespaced keys must be gone from the rendered agent:\n{text}"
+    )
 
     before = agent_md.read_bytes()
     again = runner.json("install", "--client", "copilot")["items"]
@@ -320,14 +331,21 @@ def test_codex_startup_timeout_and_persistent_effort_render_and_self_heal(
     agent_toml = project_dir / ".codex" / "agents" / "deep-agent.toml"
     entry = tomllib.loads(cfg.read_text(encoding="utf-8"))["mcp_servers"]["slow-mcp"]
     assert entry["startup_timeout_ms"] == 7000, entry
-    assert type(entry["startup_timeout_ms"]) is int, "Codex reads a u64, never a TOML float"
+    assert type(entry["startup_timeout_ms"]) is int, (
+        "Codex reads a u64, never a TOML float"
+    )
     assert "timeout" not in entry, entry
-    assert tomllib.loads(agent_toml.read_text(encoding="utf-8"))["model_reasoning_effort"] == "persistent"
+    assert (
+        tomllib.loads(agent_toml.read_text(encoding="utf-8"))["model_reasoning_effort"]
+        == "persistent"
+    )
 
     before = (cfg.read_bytes(), agent_toml.read_bytes())
     again = runner.json("install", "--client", "codex")["items"]
     assert all(r["status"] == "unchanged" for r in again), again
-    assert (cfg.read_bytes(), agent_toml.read_bytes()) == before, "regeneration must be byte-identical"
+    assert (cfg.read_bytes(), agent_toml.read_bytes()) == before, (
+        "regeneration must be byte-identical"
+    )
     status = runner.json("status")["items"]
     assert status and all(r["outputs"] for r in status), status
     assert all(r["state"] == "installed" for r in status), status
@@ -338,7 +356,9 @@ def test_opencode_skill_is_clean_universal_no_tool_keys(
 ) -> None:
     """OpenCode install: all ``claude.*`` keys dropped; plain metadata kept."""
     _push_namespaced_skill(unique_repo)
-    write_config(project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"})
+    write_config(
+        project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "opencode")["items"]
@@ -348,16 +368,12 @@ def test_opencode_skill_is_clean_universal_no_tool_keys(
     assert skill_md.is_file(), "SKILL.md must be installed for opencode"
     text = skill_md.read_text(encoding="utf-8")
 
-    assert "claude." not in text, (
-        f"claude.* keys must be gone for opencode:\n{text}"
-    )
+    assert "claude." not in text, f"claude.* keys must be gone for opencode:\n{text}"
     # Claude-native lifted fields must not appear either.
     assert "user-invocable" not in text, (
         f"user-invocable must not appear in opencode SKILL.md:\n{text}"
     )
-    assert "model:" not in text, (
-        f"model must not appear in opencode SKILL.md:\n{text}"
-    )
+    assert "model:" not in text, f"model must not appear in opencode SKILL.md:\n{text}"
     assert "keywords: testing,automation" in text, (
         f"plain metadata must be preserved for opencode:\n{text}"
     )
@@ -368,7 +384,9 @@ def test_copilot_skill_is_clean_universal_no_tool_keys(
 ) -> None:
     """Copilot install: all ``claude.*`` keys dropped; plain metadata kept."""
     _push_namespaced_skill(unique_repo)
-    write_config(project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"})
+    write_config(
+        project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "copilot")["items"]
@@ -378,9 +396,7 @@ def test_copilot_skill_is_clean_universal_no_tool_keys(
     assert skill_md.is_file(), "SKILL.md must be installed for copilot"
     text = skill_md.read_text(encoding="utf-8")
 
-    assert "claude." not in text, (
-        f"claude.* keys must be gone for copilot:\n{text}"
-    )
+    assert "claude." not in text, f"claude.* keys must be gone for copilot:\n{text}"
     assert "user-invocable" not in text, (
         f"user-invocable must not appear in copilot SKILL.md:\n{text}"
     )
@@ -400,7 +416,9 @@ def test_opencode_and_copilot_skill_renders_are_byte_identical(
     be identical across the two clients.
     """
     _push_namespaced_skill(unique_repo)
-    write_config(project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"})
+    write_config(
+        project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "opencode,copilot")["items"]
@@ -416,8 +434,8 @@ def test_opencode_and_copilot_skill_renders_are_byte_identical(
     assert oc_bytes == cp_bytes, (
         "OpenCode and Copilot skill SKILL.md must be byte-identical "
         "(unified universal render):\n"
-        f"  opencode: {oc_skill.read_text(encoding="utf-8")!r}\n"
-        f"  copilot:  {cp_skill.read_text(encoding="utf-8")!r}"
+        f"  opencode: {oc_skill.read_text(encoding='utf-8')!r}\n"
+        f"  copilot:  {cp_skill.read_text(encoding='utf-8')!r}"
     )
 
 
@@ -438,7 +456,9 @@ def test_sibling_files_install_verbatim_for_all_clients(
         },
         tag="v1",
     )
-    write_config(project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"})
+    write_config(
+        project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "claude,opencode,copilot")["items"]
@@ -470,7 +490,9 @@ def test_rendered_skill_drift_refused_then_forced(
     This mirrors the integrity tests for plain canonical files.
     """
     _push_namespaced_skill(unique_repo)
-    write_config(project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"})
+    write_config(
+        project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     runner.json("install", "--client", "claude")
@@ -510,7 +532,9 @@ def test_claude_rule_is_verbatim_paths_frontmatter_intact(
 ) -> None:
     """Claude: rule installed verbatim; ``paths:`` frontmatter is native."""
     _push_rule_paths_only(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "claude")["items"]
@@ -539,7 +563,9 @@ def test_claude_rule_with_vendor_metadata_is_cleaned(
       integrity-anchored (``generated: true`` in the install record).
     """
     _push_rule_with_paths_and_keywords_and_vendor(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "claude")["items"]
@@ -573,7 +599,9 @@ def test_copilot_rule_maps_paths_to_apply_to(
 ) -> None:
     """Copilot: ``.instructions.md`` has ``applyTo`` frontmatter mapping ``paths``."""
     _push_rule_paths_only(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "copilot")["items"]
@@ -613,7 +641,9 @@ def test_copilot_rule_with_exclude_agent_emits_exclude_agent_frontmatter(
 ) -> None:
     """``copilot.exclude-agent: code-review`` maps to ``excludeAgent:`` in .instructions.md."""
     _push_rule_with_paths_and_exclude(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "copilot")["items"]
@@ -635,7 +665,9 @@ def test_opencode_rule_strips_frontmatter_adds_provenance(
 ) -> None:
     """OpenCode: rule file has no frontmatter; body prefixed with provenance comment."""
     _push_rule_paths_only(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "opencode")["items"]
@@ -648,9 +680,7 @@ def test_opencode_rule_strips_frontmatter_adds_provenance(
     assert text.startswith("<!-- generated by grim from "), (
         f"opencode rule must start with provenance comment:\n{text}"
     )
-    assert "paths:" not in text, (
-        f"paths: must be stripped for opencode:\n{text}"
-    )
+    assert "paths:" not in text, f"paths: must be stripped for opencode:\n{text}"
     assert "Use 4 spaces." in text
 
 
@@ -662,11 +692,15 @@ def test_opencode_scoped_rule_states_its_scope_in_the_body(
     silently claims to apply to everything. The author is still warned that
     prose replaced a native key."""
     _push_rule_paths_only(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
 
-    result = runner.run("install", "--client", "opencode", format="json", log_level="warn")
+    result = runner.run(
+        "install", "--client", "opencode", format="json", log_level="warn"
+    )
     rows = json.loads(result.stdout)["items"]
     assert all(r["status"] in ("installed", "unchanged") for r in rows), rows
 
@@ -675,9 +709,11 @@ def test_opencode_scoped_rule_states_its_scope_in_the_body(
         f"the dropped scope must be restated as prose:\n{text}"
     )
     # Provenance first, then the notice, then the author's body.
-    assert text.index("generated by grim") < text.index("Applies only") < text.index("Use 4 spaces."), (
-        f"notice must sit between provenance and body:\n{text}"
-    )
+    assert (
+        text.index("generated by grim")
+        < text.index("Applies only")
+        < text.index("Use 4 spaces.")
+    ), f"notice must sit between provenance and body:\n{text}"
     assert "path scoping" in result.stderr, (
         f"dropping `paths` must still be warned, not silent; got: {result.stderr!r}"
     )
@@ -693,11 +729,15 @@ def test_opencode_unscoped_rule_gets_no_scope_notice(
         {"plain-style.md": "# Plain\nAlways applies.\n"},
         tag="v1",
     )
-    write_config(project_dir, rules={"plain-style": f"{registry}/{unique_repo}/plain-style:v1"})
+    write_config(
+        project_dir, rules={"plain-style": f"{registry}/{unique_repo}/plain-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
 
-    result = runner.run("install", "--client", "opencode", format="json", log_level="warn")
+    result = runner.run(
+        "install", "--client", "opencode", format="json", log_level="warn"
+    )
     text = (project_dir / ".opencode/rules/plain-style.md").read_text(encoding="utf-8")
     assert "Applies only" not in text, f"nothing was scoped: {text!r}"
     assert "path scoping" not in result.stderr, (
@@ -715,14 +755,18 @@ def test_opencode_rule_install_registers_glob_in_opencode_json(
 ) -> None:
     """Installing an opencode rule adds the managed glob to opencode.json."""
     _push_rule_paths_only(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "opencode")["items"]
     assert all(r["status"] in ("installed", "unchanged") for r in rows), rows
 
     cfg_path = project_dir / "opencode.json"
-    assert cfg_path.is_file(), "opencode.json must be created after opencode rule install"
+    assert cfg_path.is_file(), (
+        "opencode.json must be created after opencode rule install"
+    )
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     assert "instructions" in cfg, f"opencode.json must have instructions key: {cfg}"
     assert ".opencode/rules/*.md" in cfg["instructions"], (
@@ -740,10 +784,14 @@ def test_opencode_rule_install_preserves_existing_opencode_json_keys(
         "model": "anthropic/claude-opus-4",
         "instructions": ["CONTRIBUTING.md"],
     }
-    (project_dir / "opencode.json").write_text(json.dumps(pre_existing), encoding="utf-8", newline="\n")
+    (project_dir / "opencode.json").write_text(
+        json.dumps(pre_existing), encoding="utf-8", newline="\n"
+    )
 
     _push_rule_paths_only(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "opencode")["items"]
@@ -776,10 +824,14 @@ def test_opencode_rule_uninstall_removes_glob_from_opencode_json(
         "model": "anthropic/claude-opus-4",
         "instructions": ["CONTRIBUTING.md"],
     }
-    (project_dir / "opencode.json").write_text(json.dumps(pre_existing), encoding="utf-8", newline="\n")
+    (project_dir / "opencode.json").write_text(
+        json.dumps(pre_existing), encoding="utf-8", newline="\n"
+    )
 
     _push_rule_paths_only(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     runner.json("install", "--client", "opencode")
@@ -820,7 +872,9 @@ def test_update_prune_with_client_subset_removes_opencode_glob(
     ``opencode.json``, pointing at a deleted file.
     """
     _push_rule_paths_only(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "opencode")["items"]
@@ -1002,7 +1056,7 @@ def test_release_warns_but_succeeds_for_unknown_namespaced_key(
     skill_dir = project_dir / "warn-skill"
     _write(
         skill_dir / "SKILL.md",
-        '---\nname: warn-skill\ndescription: d\nmetadata:\n  claude.modle: opus\n---\nbody\n',
+        "---\nname: warn-skill\ndescription: d\nmetadata:\n  claude.modle: opus\n---\nbody\n",
     )
     repo = f"{registry}/{unique_repo}/warn-skill"
     runner = grim_at(project_dir)
@@ -1027,23 +1081,23 @@ def test_release_warns_but_succeeds_for_unknown_namespaced_key(
 # ===========================================================================
 
 
-def _push_rule(unique_repo: str, name: str, doc: str) -> "src.registry.PublishedArtifact":
+def _push_rule(
+    unique_repo: str, name: str, doc: str
+) -> "src.registry.PublishedArtifact":
     return make_artifact(f"{unique_repo}/{name}", "rule", {f"{name}.md": doc}, tag="v1")
 
 
-def _push_multi_path_rule(unique_repo: str, name: str = "rust-style") -> "src.registry.PublishedArtifact":
+def _push_multi_path_rule(
+    unique_repo: str, name: str = "rust-style"
+) -> "src.registry.PublishedArtifact":
     """A scoped rule with two glob paths (tests comma-joining, not YAML array)."""
-    doc = (
-        "---\n"
-        'paths: ["**/*.rs", "**/*.md"]\n'
-        "---\n"
-        "# Rust Style\n"
-        "Use 4 spaces.\n"
-    )
+    doc = '---\npaths: ["**/*.rs", "**/*.md"]\n---\n# Rust Style\nUse 4 spaces.\n'
     return _push_rule(unique_repo, name, doc)
 
 
-def _push_unscoped_rule(unique_repo: str, name: str = "always-rule") -> "src.registry.PublishedArtifact":
+def _push_unscoped_rule(
+    unique_repo: str, name: str = "always-rule"
+) -> "src.registry.PublishedArtifact":
     """A rule carrying no ``paths:`` scoping (applies everywhere)."""
     return _push_rule(unique_repo, name, "# Always On\nApplies everywhere.\n")
 
@@ -1064,7 +1118,9 @@ def _push_agent(
         f"# {name}\n"
         f"Agent body text.\n"
     )
-    return make_artifact(f"{unique_repo}/{name}", "agent", {f"{name}.md": doc}, tag="v1")
+    return make_artifact(
+        f"{unique_repo}/{name}", "agent", {f"{name}.md": doc}, tag="v1"
+    )
 
 
 _MCP_STDIO_DESCRIPTOR = (
@@ -1084,7 +1140,11 @@ _MCP_HTTP_DESCRIPTOR = (
 
 
 def _add_mcp(
-    runner, project_dir: Path, registry: str, unique_repo: str, body: str = _MCP_STDIO_DESCRIPTOR
+    runner,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    body: str = _MCP_STDIO_DESCRIPTOR,
 ) -> str:
     """Release an MCP descriptor and declare it (locked, not yet installed).
 
@@ -1113,7 +1173,9 @@ def test_cursor_scoped_rule_maps_paths_to_comma_string_globs(
     """Cursor scoped rule → ``.cursor/rules/<name>.mdc`` with ``globs`` as a
     comma-separated STRING (not a YAML array) and ``alwaysApply: false``."""
     _push_multi_path_rule(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "cursor")["items"]
@@ -1133,9 +1195,13 @@ def test_cursor_scoped_rule_maps_paths_to_comma_string_globs(
         f"Cursor globs must be one comma-joined string line, got globs line {globs_line!r}:\n{text}"
     )
     assert "," in globs_line, f"multi-path globs must be comma-separated:\n{text}"
-    assert "alwaysApply: false" in text, f"scoped rule must set alwaysApply: false:\n{text}"
+    assert "alwaysApply: false" in text, (
+        f"scoped rule must set alwaysApply: false:\n{text}"
+    )
     # `paths:` is not a Cursor-native key.
-    assert "paths:" not in text, f"paths: must not survive into the Cursor render:\n{text}"
+    assert "paths:" not in text, (
+        f"paths: must not survive into the Cursor render:\n{text}"
+    )
     assert "Use 4 spaces." in text
 
 
@@ -1144,7 +1210,9 @@ def test_cursor_unscoped_rule_sets_always_apply_true(
 ) -> None:
     """Cursor unscoped rule (no ``paths:``) → ``alwaysApply: true``."""
     _push_unscoped_rule(unique_repo)
-    write_config(project_dir, rules={"always-rule": f"{registry}/{unique_repo}/always-rule:v1"})
+    write_config(
+        project_dir, rules={"always-rule": f"{registry}/{unique_repo}/always-rule:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "cursor")["items"]
@@ -1153,7 +1221,9 @@ def test_cursor_unscoped_rule_sets_always_apply_true(
     mdc = project_dir / ".cursor/rules/always-rule.mdc"
     assert mdc.is_file(), "Cursor rule must materialize at .cursor/rules/<name>.mdc"
     text = mdc.read_text(encoding="utf-8")
-    assert "alwaysApply: true" in text, f"unscoped rule must set alwaysApply: true:\n{text}"
+    assert "alwaysApply: true" in text, (
+        f"unscoped rule must set alwaysApply: true:\n{text}"
+    )
     assert "Applies everywhere." in text
 
 
@@ -1171,20 +1241,26 @@ def test_cursor_agent_lifts_cursor_namespaced_keys(
             '  cursor.is-background: "false"\n'
         ),
     )
-    write_config(project_dir, agents={"cur-agent": f"{registry}/{unique_repo}/cur-agent:v1"})
+    write_config(
+        project_dir, agents={"cur-agent": f"{registry}/{unique_repo}/cur-agent:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "cursor")["items"]
     assert all(r["status"] in ("installed", "unchanged") for r in rows), rows
 
     agent_md = project_dir / ".cursor/agents/cur-agent.md"
-    assert agent_md.is_file(), "Cursor agent must materialize at .cursor/agents/<name>.md"
+    assert agent_md.is_file(), (
+        "Cursor agent must materialize at .cursor/agents/<name>.md"
+    )
     text = agent_md.read_text(encoding="utf-8")
 
     # cursor.model overrides the common model (claude.model precedent).
     assert "model: opus" in text, f"cursor.model must lift to native model:\n{text}"
     # Bool keys lift to native UNQUOTED YAML bools.
-    assert "readonly: true" in text, f"cursor.readonly must lift to a native bool:\n{text}"
+    assert "readonly: true" in text, (
+        f"cursor.readonly must lift to a native bool:\n{text}"
+    )
     assert "background: false" in text, (
         f"cursor.is-background must lift to a native bool (unquoted):\n{text}"
     )
@@ -1199,20 +1275,28 @@ def test_cursor_skill_strips_foreign_claude_key(
     """Cursor skill → ``.cursor/skills/<name>/SKILL.md`` with a foreign
     ``claude.*`` metadata key stripped (Cursor's registry is empty in wave 1)."""
     _push_namespaced_skill(unique_repo)
-    write_config(project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"})
+    write_config(
+        project_dir, skills={"my-skill": f"{registry}/{unique_repo}/my-skill:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "cursor")["items"]
     assert all(r["status"] in ("installed", "unchanged") for r in rows), rows
 
     skill_md = project_dir / ".cursor/skills/my-skill/SKILL.md"
-    assert skill_md.is_file(), "Cursor skill must materialize at .cursor/skills/<name>/SKILL.md"
+    assert skill_md.is_file(), (
+        "Cursor skill must materialize at .cursor/skills/<name>/SKILL.md"
+    )
     text = skill_md.read_text(encoding="utf-8")
-    assert "claude." not in text, f"foreign claude.* keys must be stripped for cursor:\n{text}"
+    assert "claude." not in text, (
+        f"foreign claude.* keys must be stripped for cursor:\n{text}"
+    )
     # Claude-native lifted field must not leak into the Cursor render either.
     assert "user-invocable" not in text, f"claude native field must not appear:\n{text}"
     # Plain metadata survives.
-    assert "keywords: testing,automation" in text, f"plain metadata must be kept:\n{text}"
+    assert "keywords: testing,automation" in text, (
+        f"plain metadata must be kept:\n{text}"
+    )
 
 
 def test_cursor_mcp_entry_lands_in_cursor_mcp_json(
@@ -1229,7 +1313,9 @@ def test_cursor_mcp_entry_lands_in_cursor_mcp_json(
     assert cfg.is_file(), "Cursor MCP entry must land in .cursor/mcp.json"
     entry = json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
     assert entry["command"] == "grim"
-    assert entry["type"] == "stdio", f"Cursor stdio entry needs type: stdio; got {entry}"
+    assert entry["type"] == "stdio", (
+        f"Cursor stdio entry needs type: stdio; got {entry}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1243,7 +1329,9 @@ def test_kiro_scoped_rule_maps_to_filematch_array(
     """Kiro scoped rule → ``.kiro/steering/<name>.md`` with
     ``inclusion: fileMatch`` and a ``fileMatchPattern`` ARRAY."""
     _push_multi_path_rule(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "kiro")["items"]
@@ -1252,8 +1340,12 @@ def test_kiro_scoped_rule_maps_to_filematch_array(
     steering = project_dir / ".kiro/steering/rust-style.md"
     assert steering.is_file(), "Kiro rule must materialize at .kiro/steering/<name>.md"
     text = steering.read_text(encoding="utf-8")
-    assert "inclusion: fileMatch" in text, f"scoped Kiro rule needs inclusion: fileMatch:\n{text}"
-    assert "fileMatchPattern:" in text, f"scoped Kiro rule needs fileMatchPattern:\n{text}"
+    assert "inclusion: fileMatch" in text, (
+        f"scoped Kiro rule needs inclusion: fileMatch:\n{text}"
+    )
+    assert "fileMatchPattern:" in text, (
+        f"scoped Kiro rule needs fileMatchPattern:\n{text}"
+    )
     # Array form — tolerant of YAML block (`fileMatchPattern:\n  - **/*.rs`)
     # and flow (`fileMatchPattern: ["**/*.rs"]`) sequences; rejects a bare
     # scalar string value.
@@ -1263,7 +1355,9 @@ def test_kiro_scoped_rule_maps_to_filematch_array(
     assert same_line.startswith("[") or next_line.startswith("-"), (
         f"fileMatchPattern must be an array (flow or block), not a scalar:\n{text}"
     )
-    assert "**/*.rs" in text, f"the scoped glob must survive into fileMatchPattern:\n{text}"
+    assert "**/*.rs" in text, (
+        f"the scoped glob must survive into fileMatchPattern:\n{text}"
+    )
     assert "Use 4 spaces." in text
 
 
@@ -1272,7 +1366,9 @@ def test_kiro_unscoped_rule_sets_inclusion_always(
 ) -> None:
     """Kiro unscoped rule → ``inclusion: always`` (project scope, no warning)."""
     _push_unscoped_rule(unique_repo)
-    write_config(project_dir, rules={"always-rule": f"{registry}/{unique_repo}/always-rule:v1"})
+    write_config(
+        project_dir, rules={"always-rule": f"{registry}/{unique_repo}/always-rule:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     result = runner.run("install", "--client", "kiro", format="json", log_level="warn")
@@ -1286,8 +1382,12 @@ def test_kiro_unscoped_rule_sets_inclusion_always(
     # merely the absence of `fileMatch` — a regression that emitted
     # `inclusion: manual` (under which the rule never loads) would still
     # pass a `fileMatch not in text`-only check.
-    assert "inclusion: always" in text, f"unscoped Kiro rule must set inclusion: always:\n{text}"
-    assert "fileMatch" not in text, f"unscoped Kiro rule must not carry fileMatch:\n{text}"
+    assert "inclusion: always" in text, (
+        f"unscoped Kiro rule must set inclusion: always:\n{text}"
+    )
+    assert "fileMatch" not in text, (
+        f"unscoped Kiro rule must not carry fileMatch:\n{text}"
+    )
     assert "Applies everywhere." in text
     # Project scope: the global inert-#9176 warning must NOT fire.
     assert "9176" not in result.stderr, (
@@ -1348,18 +1448,26 @@ def test_gemini_agent_lifts_gemini_namespaced_keys(
             '  gemini.max-turns: "10"\n'
         ),
     )
-    write_config(project_dir, agents={"gem-agent": f"{registry}/{unique_repo}/gem-agent:v1"})
+    write_config(
+        project_dir, agents={"gem-agent": f"{registry}/{unique_repo}/gem-agent:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "gemini")["items"]
     assert all(r["status"] in ("installed", "unchanged") for r in rows), rows
 
     agent_md = project_dir / ".gemini/agents/gem-agent.md"
-    assert agent_md.is_file(), "Gemini agent must materialize at .gemini/agents/<name>.md"
+    assert agent_md.is_file(), (
+        "Gemini agent must materialize at .gemini/agents/<name>.md"
+    )
     text = agent_md.read_text(encoding="utf-8")
-    assert "model: gemini-2.5-pro" in text, f"gemini.model must lift to native model:\n{text}"
+    assert "model: gemini-2.5-pro" in text, (
+        f"gemini.model must lift to native model:\n{text}"
+    )
     # Numeric key lifts to a native UNQUOTED number.
-    assert "temperature: 0.5" in text, f"gemini.temperature must lift to a native float:\n{text}"
+    assert "temperature: 0.5" in text, (
+        f"gemini.temperature must lift to a native float:\n{text}"
+    )
     assert "gemini." not in text, f"gemini.* namespaced keys must be gone:\n{text}"
     assert "Agent body text." in text
 
@@ -1390,7 +1498,9 @@ def test_gemini_mcp_http_transport_maps_to_http_url_not_url(
     rows = runner.json("install", "--client", "gemini")["items"]
     assert rows[0]["status"] == "installed", rows
 
-    entry = json.loads((project_dir / ".gemini/settings.json").read_text(encoding="utf-8"))["mcpServers"]["grim-mcp"]
+    entry = json.loads(
+        (project_dir / ".gemini/settings.json").read_text(encoding="utf-8")
+    )["mcpServers"]["grim-mcp"]
     assert entry.get("httpUrl") == "https://api.example.com/mcp", (
         f"grim http transport must map to Gemini's httpUrl key; got {entry}"
     )
@@ -1418,7 +1528,9 @@ def test_zed_mcp_entry_lands_in_zed_settings_context_servers(
     assert "context_servers" in doc, f"Zed container key must be context_servers: {doc}"
     entry = doc["context_servers"]["grim-mcp"]
     # Flat shape — command sits directly on the entry, not nested under command:{path}.
-    assert entry["command"] == "grim", f"Zed entry must be flat with top-level command: {entry}"
+    assert entry["command"] == "grim", (
+        f"Zed entry must be flat with top-level command: {entry}"
+    )
 
 
 def test_zed_mcp_install_preserves_existing_settings_comment_and_sibling(
@@ -1437,7 +1549,9 @@ def test_zed_mcp_install_preserves_existing_settings_comment_and_sibling(
         '  "context_servers": {\n'
         '    "my-server": { "command": "my-tool" }\n'
         "  }\n"
-        "}\n", encoding="utf-8", newline="\n"
+        "}\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner = grim_at(project_dir)
@@ -1451,8 +1565,12 @@ def test_zed_mcp_install_preserves_existing_settings_comment_and_sibling(
     assert '"my-server"' in text, f"user's sibling context server must survive: {text}"
     # grim's entry lands alongside, under the same container key.
     doc = _loads_jsonc(text)
-    assert doc["context_servers"]["grim-mcp"]["command"] == "grim", f"grim entry added: {doc}"
-    assert doc["context_servers"]["my-server"]["command"] == "my-tool", "sibling still readable"
+    assert doc["context_servers"]["grim-mcp"]["command"] == "grim", (
+        f"grim entry added: {doc}"
+    )
+    assert doc["context_servers"]["my-server"]["command"] == "my-tool", (
+        "sibling still readable"
+    )
     assert doc["theme"] == "One Dark", "unrelated user key survives"
 
 
@@ -1503,7 +1621,9 @@ def test_amp_mcp_lifecycle_uses_existing_settings_jsonc_and_preserves_comments(
         '  "amp.mcpServers": {\n'
         '    "my-server": { "command": "my-tool" }\n'
         "  }\n"
-        "}\n", encoding="utf-8", newline="\n"
+        "}\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner = grim_at(project_dir)
@@ -1516,10 +1636,16 @@ def test_amp_mcp_lifecycle_uses_existing_settings_jsonc_and_preserves_comments(
         "install must edit the existing settings.jsonc, never write a competing settings.json"
     )
     text = settings_jsonc.read_text(encoding="utf-8")
-    assert "// user's Amp settings" in text, f"user comment must survive install: {text}"
+    assert "// user's Amp settings" in text, (
+        f"user comment must survive install: {text}"
+    )
     doc = _loads_jsonc(text)
-    assert doc["amp.mcpServers"]["grim-mcp"]["command"] == "grim", f"grim entry added to .jsonc: {doc}"
-    assert doc["amp.mcpServers"]["my-server"]["command"] == "my-tool", "sibling entry survives install"
+    assert doc["amp.mcpServers"]["grim-mcp"]["command"] == "grim", (
+        f"grim entry added to .jsonc: {doc}"
+    )
+    assert doc["amp.mcpServers"]["my-server"]["command"] == "my-tool", (
+        "sibling entry survives install"
+    )
 
     # status → the artifact reports installed (no drift, correct file targeted).
     status = runner.json("status")["items"]
@@ -1530,12 +1656,20 @@ def test_amp_mcp_lifecycle_uses_existing_settings_jsonc_and_preserves_comments(
     # comment, sibling entry, and the file itself all survive.
     runner.json("uninstall", "mcp", "grim-mcp")
     assert settings_jsonc.is_file(), "uninstall must keep the shared config file"
-    assert not settings_json.exists(), "uninstall must not create a settings.json sibling"
+    assert not settings_json.exists(), (
+        "uninstall must not create a settings.json sibling"
+    )
     text = settings_jsonc.read_text(encoding="utf-8")
-    assert "// user's Amp settings" in text, f"user comment must survive uninstall: {text}"
+    assert "// user's Amp settings" in text, (
+        f"user comment must survive uninstall: {text}"
+    )
     doc = _loads_jsonc(text)
-    assert "grim-mcp" not in doc["amp.mcpServers"], f"grim entry spliced out on uninstall: {doc}"
-    assert doc["amp.mcpServers"]["my-server"]["command"] == "my-tool", "sibling entry survives uninstall"
+    assert "grim-mcp" not in doc["amp.mcpServers"], (
+        f"grim entry spliced out on uninstall: {doc}"
+    )
+    assert doc["amp.mcpServers"]["my-server"]["command"] == "my-tool", (
+        "sibling entry survives uninstall"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1550,7 +1684,9 @@ def test_cursor_rule_drift_refused_then_forced(
     """Editing an installed Cursor ``.mdc`` render is detected as drift:
     a plain install refuses (65); ``--force`` restores the rendered content."""
     _push_multi_path_rule(unique_repo)
-    write_config(project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"})
+    write_config(
+        project_dir, rules={"rust-style": f"{registry}/{unique_repo}/rust-style:v1"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     runner.json("install", "--client", "cursor")
@@ -1562,8 +1698,12 @@ def test_cursor_rule_drift_refused_then_forced(
     assert refused.returncode == 65, (
         f"modified Cursor render must refuse with 65, got {refused.returncode}; {refused.stderr}"
     )
-    assert installed.read_text(encoding="utf-8") == "hand edited\n", "a refused install must not overwrite the edit"
+    assert installed.read_text(encoding="utf-8") == "hand edited\n", (
+        "a refused install must not overwrite the edit"
+    )
 
     forced = runner.run("install", "--client", "cursor", "--force", check=False)
     assert forced.returncode == 0, forced.stderr
-    assert "alwaysApply: false" in installed.read_text(encoding="utf-8"), "force must restore the rendered content"
+    assert "alwaysApply: false" in installed.read_text(encoding="utf-8"), (
+        "force must restore the rendered content"
+    )

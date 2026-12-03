@@ -6,6 +6,7 @@
 and installs nothing. The initial lock is produced by the command itself (an
 absent lock resolves every selected plugin in full), so no export is needed.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -48,7 +49,9 @@ def _skill(repo: str, name: str, body: str, tag: str = "stable") -> PublishedArt
     return make_artifact(
         repo,
         "skill",
-        {f"{name}/SKILL.md": f"---\nname: {name}\ndescription: Demo {body}.\n---\n# {body}\n"},
+        {
+            f"{name}/SKILL.md": f"---\nname: {name}\ndescription: Demo {body}.\n---\n# {body}\n"
+        },
         tag=tag,
     )
 
@@ -57,7 +60,9 @@ def _rule(repo: str, name: str, body: str, tag: str = "stable") -> PublishedArti
     return make_artifact(repo, "rule", {f"{name}.md": f"# {body}\n"}, tag=tag)
 
 
-def _write_marketplace(path: Path, plugins: dict[str, list[str]], head: str = "") -> Path:
+def _write_marketplace(
+    path: Path, plugins: dict[str, list[str]], head: str = ""
+) -> Path:
     body = head + "".join(
         f"[plugins.{name}]\ninclude = [{', '.join(json.dumps(i) for i in includes)}]\n\n"
         for name, includes in plugins.items()
@@ -82,7 +87,9 @@ def _pins(lock: dict, plugin: str) -> dict[tuple[str, str], str]:
 
 def _part(lock: dict, plugin: str) -> tuple[list[dict], dict]:
     """One plugin's raw entries plus its `[[plugin]]` row."""
-    entries = [e for kind in _KINDS for e in lock.get(kind, []) if e.get("plugin") == plugin]
+    entries = [
+        e for kind in _KINDS for e in lock.get(kind, []) if e.get("plugin") == plugin
+    ]
     row = next(r for r in lock["plugin"] if r["name"] == plugin)
     return entries, row
 
@@ -130,11 +137,18 @@ def _error(result) -> dict:
 
 
 def test_s020_update_rolls_all_pins_and_installs_nothing(
-    grim_at, project_dir: Path, tmp_path: Path, grim_home: Path, registry: str, unique_repo: str
+    grim_at,
+    project_dir: Path,
+    tmp_path: Path,
+    grim_home: Path,
+    registry: str,
+    unique_repo: str,
 ) -> None:
     repo = f"{unique_repo}/team-plan"
     v1 = _skill(repo, "team-plan", "v1")
-    m = _write_marketplace(project_dir / "marketplace.toml", {"team": [f"{registry}/{repo}:stable"]})
+    m = _write_marketplace(
+        project_dir / "marketplace.toml", {"team": [f"{registry}/{repo}:stable"]}
+    )
     lock_path = project_dir / "marketplace.lock"
     runner = grim_at(project_dir)
     # Workspace (a detected Claude project, no grimoire.toml) and HOME both
@@ -142,34 +156,50 @@ def test_s020_update_rolls_all_pins_and_installs_nothing(
     exclude = {grim_home, lock_path}
     before = _snapshot(tmp_path, exclude)
 
-    first = runner.run("--format", "json", "update", "--marketplace", "marketplace.toml", check=False)
+    first = runner.run(
+        "--format", "json", "update", "--marketplace", "marketplace.toml", check=False
+    )
     assert first.returncode == 0, first.stderr
     rows = json.loads(first.stdout)["items"]
     assert rows, "the initial resolve reports every pinned member"
     for row in rows:
         assert list(row) == [*_PRE_C013_KEYS, "plugin"], f"C-013 key order: {row}"
         assert row["plugin"] == "team", row
-    assert _pins(_lock(lock_path), "team") == {("skill", "team-plan"): f"{registry}/{repo}:stable@{v1.digest}"}
-    assert _snapshot(tmp_path, exclude) == before, "a marketplace update must install nothing"
+    assert _pins(_lock(lock_path), "team") == {
+        ("skill", "team-plan"): f"{registry}/{repo}:stable@{v1.digest}"
+    }
+    assert _snapshot(tmp_path, exclude) == before, (
+        "a marketplace update must install nothing"
+    )
 
     v2 = _skill(repo, "team-plan", "v2")  # floating tag moves onto v2
     assert v2.digest != v1.digest
     rows = runner.json("update", "--marketplace", str(m))["items"]
     row = next(r for r in rows if r["name"] == "team-plan")
-    assert (row["plugin"], row["kind"], row["action"]) == ("team", "skill", "updated"), row
+    assert (row["plugin"], row["kind"], row["action"]) == (
+        "team",
+        "skill",
+        "updated",
+    ), row
     assert (row["old"], row["new"]) == (v1.digest, v2.digest), row
-    assert _pins(_lock(lock_path), "team") == {("skill", "team-plan"): f"{registry}/{repo}:stable@{v2.digest}"}
+    assert _pins(_lock(lock_path), "team") == {
+        ("skill", "team-plan"): f"{registry}/{repo}:stable@{v2.digest}"
+    }
 
     plain = runner.plain("update", "--marketplace", "marketplace.toml")
     assert "team:team-plan" in plain.stdout, f"C-013 plain prefix: {plain.stdout}"
 
     after = _snapshot(tmp_path, exclude)
-    assert after == before, "no vendor dir, .grimoire/, state file or config may appear or change"
+    assert after == before, (
+        "no vendor dir, .grimoire/, state file or config may appear or change"
+    )
     assert not (project_dir / "grimoire.toml").exists()
     assert not (project_dir / ".grimoire").exists()
     # The store's layout creates an empty `state/` dir; no install state may land in it.
     state_dir = grim_home / "state"
-    assert not state_dir.exists() or not any(state_dir.iterdir()), "no global install state either"
+    assert not state_dir.exists() or not any(state_dir.iterdir()), (
+        "no global install state either"
+    )
 
 
 @pytest.mark.parametrize(
@@ -184,7 +214,13 @@ def test_s020_scope_flags_are_refused_before_the_manifest_is_read(
     # otherwise be a 65 manifest error.
     runner = grim_at(project_dir)
     result = runner.run(
-        "--format", "json", *scope_flag, "update", "--marketplace", "missing.toml", check=False
+        "--format",
+        "json",
+        *scope_flag,
+        "update",
+        "--marketplace",
+        "missing.toml",
+        check=False,
     )
     assert result.returncode == 64, result.stderr
     assert _error(result)["exit"] == 64
@@ -216,7 +252,10 @@ def test_s021_update_one_plugin_leaves_the_other_part_identical(
     assert all(r["action"] == "updated" for r in rows if r["plugin"] == "a"), rows
     # Plan decision 32: the carried part reports its rows as `unchanged`.
     b_rows = {(r["kind"], r["name"], r["action"]) for r in rows if r["plugin"] == "b"}
-    assert b_rows == {("skill", "shared", "unchanged"), ("rule", "style", "unchanged")}, rows
+    assert b_rows == {
+        ("skill", "shared", "unchanged"),
+        ("rule", "style", "unchanged"),
+    }, rows
     assert len(rows) == 4, f"2 members x 2 plugins: {rows}"
 
     second = _lock(lock_path)
@@ -233,7 +272,9 @@ def test_a_plugin_pick_relocks_a_stale_part_it_left_out_and_keeps_its_pins(
     """The run saves the whole lock, so a part it did not pick whose declaration
     changed is relocked in the same run: its held pin stays although its tag
     moved, only the edit resolves, and a part in line stays byte for byte."""
-    a_repo, b_repo, c_repo, extra_repo = (f"{unique_repo}/{n}" for n in ("pa", "pb", "pc", "extra"))
+    a_repo, b_repo, c_repo, extra_repo = (
+        f"{unique_repo}/{n}" for n in ("pa", "pb", "pc", "extra")
+    )
     _skill(a_repo, "pa", "v1")
     b1 = _skill(b_repo, "pb", "v1")
     _skill(c_repo, "pc", "v1")
@@ -253,28 +294,46 @@ def test_a_plugin_pick_relocks_a_stale_part_it_left_out_and_keeps_its_pins(
     a2 = _skill(a_repo, "pa", "v2")
     _skill(b_repo, "pb", "v2")
     _skill(c_repo, "pc", "v2")
-    _write_marketplace(m, {**plugins, "b": [*plugins["b"], f"{registry}/{extra_repo}:stable"]})
+    _write_marketplace(
+        m, {**plugins, "b": [*plugins["b"], f"{registry}/{extra_repo}:stable"]}
+    )
     result = runner.run(
-        "--format", "json", "update", "--marketplace", "marketplace.toml", "a", check=False
+        "--format",
+        "json",
+        "update",
+        "--marketplace",
+        "marketplace.toml",
+        "a",
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     assert "plugin 'b' no longer matches its part" in result.stderr, result.stderr
-    rows = {(r["plugin"], r["name"]): r["action"] for r in json.loads(result.stdout)["items"]}
+    rows = {
+        (r["plugin"], r["name"]): r["action"]
+        for r in json.loads(result.stdout)["items"]
+    }
     assert rows[("a", "pa")] == "updated", rows
     assert rows[("b", "pb")] == "unchanged", rows
     assert rows[("b", "extra")] != "unchanged", rows
 
     second = _lock(lock_path)
-    assert _pins(second, "a") == {("skill", "pa"): f"{registry}/{a_repo}:stable@{a2.digest}"}
+    assert _pins(second, "a") == {
+        ("skill", "pa"): f"{registry}/{a_repo}:stable@{a2.digest}"
+    }
     assert _pins(second, "b") == {
         ("skill", "pb"): f"{registry}/{b_repo}:stable@{b1.digest}",
         ("skill", "extra"): f"{registry}/{extra_repo}:stable@{extra.digest}",
     }
     assert _part(second, "c") == _part(first, "c"), "a part in line is carried verbatim"
-    assert _part(second, "b")[1]["declaration_hash"] != _part(first, "b")[1]["declaration_hash"]
+    assert (
+        _part(second, "b")[1]["declaration_hash"]
+        != _part(first, "b")[1]["declaration_hash"]
+    )
 
     # The relocked part is in line: a member pick of it is no stale refusal.
-    again = runner.run("update", "--marketplace", "marketplace.toml", "b:pb", check=False)
+    again = runner.run(
+        "update", "--marketplace", "marketplace.toml", "b:pb", check=False
+    )
     assert again.returncode == 0, again.stderr
 
 
@@ -286,7 +345,10 @@ def test_a_stale_part_left_out_that_cannot_relock_fails_the_run_and_writes_nothi
     _skill(b_repo, "pb", "v1")
     m = project_dir / "marketplace.toml"
     lock_path = project_dir / "marketplace.lock"
-    plugins = {"a": [f"{registry}/{a_repo}:stable"], "b": [f"{registry}/{b_repo}:stable"]}
+    plugins = {
+        "a": [f"{registry}/{a_repo}:stable"],
+        "b": [f"{registry}/{b_repo}:stable"],
+    }
     _write_marketplace(m, plugins)
     runner = grim_at(project_dir)
     runner.run("update", "--marketplace", "marketplace.toml")
@@ -296,7 +358,13 @@ def test_a_stale_part_left_out_that_cannot_relock_fails_the_run_and_writes_nothi
     _write_marketplace(m, {**plugins, "b": [*plugins["b"], missing]})
     before = lock_path.read_bytes()
     result = runner.run(
-        "--format", "json", "update", "--marketplace", "marketplace.toml", "a", check=False
+        "--format",
+        "json",
+        "update",
+        "--marketplace",
+        "marketplace.toml",
+        "a",
+        check=False,
     )
     assert result.returncode == 79, result.stderr
     error = _error(result)
@@ -317,7 +385,10 @@ def test_a_plugin_export_that_saves_the_lock_relocks_a_stale_part_it_left_out(
     extra = _skill(extra_repo, "extra", "v1")
     m = project_dir / "marketplace.toml"
     lock_path = project_dir / "marketplace.lock"
-    plugins = {"a": [f"{registry}/{a_repo}:stable"], "b": [f"{registry}/{b_repo}:stable"]}
+    plugins = {
+        "a": [f"{registry}/{a_repo}:stable"],
+        "b": [f"{registry}/{b_repo}:stable"],
+    }
     _write_marketplace(m, plugins)
     runner = grim_at(project_dir)
     runner.run("update", "--marketplace", "marketplace.toml")
@@ -326,7 +397,14 @@ def test_a_plugin_export_that_saves_the_lock_relocks_a_stale_part_it_left_out(
     more = f"{registry}/{extra_repo}:stable"
     _write_marketplace(m, {"a": [*plugins["a"], more], "b": [*plugins["b"], more]})
     result = runner.run(
-        "export", "plugin", "--plugin", "a", "--client", "claude", "-o", str(project_dir / "out"),
+        "export",
+        "plugin",
+        "--plugin",
+        "a",
+        "--client",
+        "claude",
+        "-o",
+        str(project_dir / "out"),
         check=False,
     )
     assert result.returncode == 0, result.stderr
@@ -336,7 +414,9 @@ def test_a_plugin_export_that_saves_the_lock_relocks_a_stale_part_it_left_out(
     }
     # Both parts in line: a member pick of either is no stale refusal.
     for pick in ("a:pa", "b:pb"):
-        again = runner.run("update", "--marketplace", "marketplace.toml", pick, check=False)
+        again = runner.run(
+            "update", "--marketplace", "marketplace.toml", pick, check=False
+        )
         assert again.returncode == 0, f"{pick}: {again.stderr}"
 
 
@@ -351,7 +431,10 @@ def test_a_plugin_pick_locks_a_declared_plugin_that_has_no_part_yet(
     c1 = _skill(c_repo, "pc", "v1")
     m = project_dir / "marketplace.toml"
     lock_path = project_dir / "marketplace.lock"
-    plugins = {"a": [f"{registry}/{a_repo}:stable"], "b": [f"{registry}/{b_repo}:stable"]}
+    plugins = {
+        "a": [f"{registry}/{a_repo}:stable"],
+        "b": [f"{registry}/{b_repo}:stable"],
+    }
     _write_marketplace(m, plugins)
     runner = grim_at(project_dir)
     runner.run("update", "--marketplace", "marketplace.toml")
@@ -362,20 +445,31 @@ def test_a_plugin_pick_locks_a_declared_plugin_that_has_no_part_yet(
     assert result.returncode == 0, result.stderr
     assert "plugin 'c' has no part in" in result.stderr, result.stderr
     second = _lock(lock_path)
-    assert _pins(second, "c") == {("skill", "pc"): f"{registry}/{c_repo}:stable@{c1.digest}"}
+    assert _pins(second, "c") == {
+        ("skill", "pc"): f"{registry}/{c_repo}:stable@{c1.digest}"
+    }
     assert _part(second, "b") == _part(first, "b"), "a part in line is carried verbatim"
 
     # The new part is in line: an export of it saves nothing and notes no relock.
     locked = lock_path.read_bytes()
     export = runner.run(
-        "export", "plugin", "--plugin", "c", "--client", "claude", "-o", str(project_dir / "out"),
+        "export",
+        "plugin",
+        "--plugin",
+        "c",
+        "--client",
+        "claude",
+        "-o",
+        str(project_dir / "out"),
         check=False,
     )
     assert export.returncode == 0, export.stderr
     assert "has no part" not in export.stderr, export.stderr
     assert "no longer matches its part" not in export.stderr, export.stderr
     assert lock_path.read_bytes() == locked
-    again = runner.run("update", "--marketplace", "marketplace.toml", "c:pc", check=False)
+    again = runner.run(
+        "update", "--marketplace", "marketplace.toml", "c:pc", check=False
+    )
     assert again.returncode == 0, again.stderr
 
 
@@ -400,12 +494,21 @@ def test_a_plugin_export_that_saves_the_lock_locks_a_plugin_that_has_no_part_yet
         },
     )
     result = runner.run(
-        "export", "plugin", "--plugin", "a", "--client", "claude", "-o", str(project_dir / "out"),
+        "export",
+        "plugin",
+        "--plugin",
+        "a",
+        "--client",
+        "claude",
+        "-o",
+        str(project_dir / "out"),
         check=False,
     )
     assert result.returncode == 0, result.stderr
     assert "plugin 'c' has no part in" in result.stderr, result.stderr
-    assert _pins(_lock(lock_path), "c") == {("skill", "pc"): f"{registry}/{c_repo}:stable@{c1.digest}"}
+    assert _pins(_lock(lock_path), "c") == {
+        ("skill", "pc"): f"{registry}/{c_repo}:stable@{c1.digest}"
+    }
 
 
 def test_a_run_that_changes_nothing_locks_no_plugin_that_has_no_part(
@@ -424,7 +527,14 @@ def test_a_run_that_changes_nothing_locks_no_plugin_that_has_no_part(
 
     _write_marketplace(m, {**plugins, "c": [f"{registry}/{c_repo}:stable"]})
     result = runner.run(
-        "export", "plugin", "--plugin", "a", "--client", "claude", "-o", str(project_dir / "out"),
+        "export",
+        "plugin",
+        "--plugin",
+        "a",
+        "--client",
+        "claude",
+        "-o",
+        str(project_dir / "out"),
         check=False,
     )
     assert result.returncode == 0, result.stderr
@@ -484,7 +594,9 @@ def test_s022_member_selector_rolls_every_kind_of_that_name_only(
     s2 = _skill(skill_repo, "team-plan", "v2")
     r2 = _rule(rule_repo, "team-plan", "v2")
     _skill(other_repo, "other", "v2")  # moves too, but is not selected
-    rows = runner.json("update", "--marketplace", "marketplace.toml", "a:team-plan")["items"]
+    rows = runner.json("update", "--marketplace", "marketplace.toml", "a:team-plan")[
+        "items"
+    ]
     updated = {(r["kind"], r["name"]) for r in rows if r["action"] == "updated"}
     assert updated == {("skill", "team-plan"), ("rule", "team-plan")}, rows
     assert all(r["plugin"] == "a" for r in rows), rows
@@ -499,7 +611,9 @@ def test_s022_member_selector_rolls_every_kind_of_that_name_only(
 # ── S-023 / C-012 — selector errors ─────────────────────────────────────
 
 
-def _two_member_plugin(project_dir: Path, registry: str, unique_repo: str) -> tuple[str, str]:
+def _two_member_plugin(
+    project_dir: Path, registry: str, unique_repo: str
+) -> tuple[str, str]:
     plan, other = f"{unique_repo}/team-plan", f"{unique_repo}/other"
     _skill(plan, "team-plan", "v1")
     _skill(other, "other", "v1")
@@ -530,7 +644,13 @@ def test_s023_selector_errors_leave_the_lock_untouched(
     ]
     for selectors, code in cases:
         result = runner.run(
-            "--format", "json", "update", "--marketplace", "marketplace.toml", *selectors, check=False
+            "--format",
+            "json",
+            "update",
+            "--marketplace",
+            "marketplace.toml",
+            *selectors,
+            check=False,
         )
         assert result.returncode == code, f"{selectors}: {result.stderr}"
         assert _error(result)["exit"] == code, selectors
@@ -544,7 +664,15 @@ def test_s023_exact_duplicate_selectors_are_accepted(
     _two_member_plugin(project_dir, registry, unique_repo)
     runner = grim_at(project_dir)
     runner.run("update", "--marketplace", "marketplace.toml")
-    result = runner.run("update", "--marketplace", "marketplace.toml", "a", "a", "a:team-plan", check=False)
+    result = runner.run(
+        "update",
+        "--marketplace",
+        "marketplace.toml",
+        "a",
+        "a",
+        "a:team-plan",
+        check=False,
+    )
     assert result.returncode == 0, result.stderr
 
 
@@ -561,12 +689,24 @@ def test_s023_member_selector_on_a_stale_part_is_stale_lock(
     # Editing a's include makes a's part stale (C-033).
     _write_marketplace(
         project_dir / "marketplace.toml",
-        {"a": [f"{registry}/{plan}:stable", f"{registry}/{other}:stable", f"{registry}/{extra}:stable"]},
+        {
+            "a": [
+                f"{registry}/{plan}:stable",
+                f"{registry}/{other}:stable",
+                f"{registry}/{extra}:stable",
+            ]
+        },
     )
     stale = lock_path.read_bytes()
 
     result = runner.run(
-        "--format", "json", "update", "--marketplace", "marketplace.toml", "a:team-plan", check=False
+        "--format",
+        "json",
+        "update",
+        "--marketplace",
+        "marketplace.toml",
+        "a:team-plan",
+        check=False,
     )
     assert result.returncode == 65, result.stderr
     assert _error(result)["reason"] == "stale-lock"
@@ -574,7 +714,10 @@ def test_s023_member_selector_on_a_stale_part_is_stale_lock(
 
     # A whole-plugin selector re-resolves the stale plugin.
     runner.run("update", "--marketplace", "marketplace.toml", "a")
-    assert _pins(_lock(lock_path), "a")[("skill", "extra")] == f"{registry}/{extra}:stable@{extra1.digest}"
+    assert (
+        _pins(_lock(lock_path), "a")[("skill", "extra")]
+        == f"{registry}/{extra}:stable@{extra1.digest}"
+    )
 
 
 def test_s023_member_selector_without_a_lock_is_checked_after_resolve(
@@ -583,7 +726,13 @@ def test_s023_member_selector_without_a_lock_is_checked_after_resolve(
     _two_member_plugin(project_dir, registry, unique_repo)
     runner = grim_at(project_dir)
     result = runner.run(
-        "--format", "json", "update", "--marketplace", "marketplace.toml", "a:ghost", check=False
+        "--format",
+        "json",
+        "update",
+        "--marketplace",
+        "marketplace.toml",
+        "a:ghost",
+        check=False,
     )
     assert result.returncode == 79, result.stderr
     assert not (project_dir / "marketplace.lock").exists(), "nothing is saved on a 79"
@@ -596,7 +745,14 @@ def test_s023_undeclared_member_with_an_existing_lock_matches_the_no_lock_messag
     # refusal leaked its placeholder identity (`invalid.localhost`).
     _two_member_plugin(project_dir, registry, unique_repo)
     runner = grim_at(project_dir)
-    args = ("--format", "json", "update", "--marketplace", "marketplace.toml", "a:ghost")
+    args = (
+        "--format",
+        "json",
+        "update",
+        "--marketplace",
+        "marketplace.toml",
+        "a:ghost",
+    )
     without_lock = runner.run(*args, check=False)
     runner.run("update", "--marketplace", "marketplace.toml")
     with_lock = runner.run(*args, check=False)
@@ -618,13 +774,25 @@ def test_s023_stale_refusal_names_the_marketplace_update_command(
     _skill(extra, "extra", "v1")
     _write_marketplace(
         project_dir / "marketplace.toml",
-        {"a": [f"{registry}/{plan}:stable", f"{registry}/{other}:stable", f"{registry}/{extra}:stable"]},
+        {
+            "a": [
+                f"{registry}/{plan}:stable",
+                f"{registry}/{other}:stable",
+                f"{registry}/{extra}:stable",
+            ]
+        },
     )
 
     # An undeclared member on a stale part: still the stale refusal, no
     # placeholder identity, and the retry names a runnable command.
     result = runner.run(
-        "--format", "json", "update", "--marketplace", "marketplace.toml", "a:ghost", check=False
+        "--format",
+        "json",
+        "update",
+        "--marketplace",
+        "marketplace.toml",
+        "a:ghost",
+        check=False,
     )
     assert result.returncode == 65, result.stderr
     message = _error(result)["message"]
@@ -646,7 +814,9 @@ def test_s023_install_only_flags_conflict_with_marketplace(
 ) -> None:
     _two_member_plugin(project_dir, registry, unique_repo)
     runner = grim_at(project_dir)
-    result = runner.run("update", "--marketplace", "marketplace.toml", *extra, check=False)
+    result = runner.run(
+        "update", "--marketplace", "marketplace.toml", *extra, check=False
+    )
     assert result.returncode == 64, result.stderr
     assert not (project_dir / "marketplace.lock").exists()
 
@@ -717,7 +887,9 @@ def test_s024_lock_writers_treat_a_plugin_scoped_grimoire_lock_as_absent(
         result = runner.run(*argv, check=False)
         assert result.returncode == 0, f"{argv}: {result.stderr}"
         rewritten = _lock(lock_path)
-        assert "plugin" not in rewritten, f"{argv} re-resolved into a plain grimoire.lock"
+        assert "plugin" not in rewritten, (
+            f"{argv} re-resolved into a plain grimoire.lock"
+        )
         assert all("plugin" not in e for e in rewritten.get("skill", [])), argv
 
 
@@ -738,7 +910,9 @@ def test_s024_marketplace_lock_of_the_wrong_flavor_is_78(
 ) -> None:
     repo = f"{unique_repo}/team-plan"
     art = _skill(repo, "team-plan", "v1")
-    _write_marketplace(project_dir / "marketplace.toml", {"team": [f"{registry}/{repo}:stable"]})
+    _write_marketplace(
+        project_dir / "marketplace.toml", {"team": [f"{registry}/{repo}:stable"]}
+    )
     body = {
         "entry-without-plugin": f'{_MKT_METADATA}\n[[skill]]\nname = "team-plan"\npinned = "{art.pinned}"\n',
         "bundle-table": (
@@ -760,7 +934,9 @@ def test_s024_marketplace_lock_of_the_wrong_flavor_is_78(
         result = runner.run("--format", "json", *argv, check=False)
         assert result.returncode == 78, f"{argv}: {result.stderr}"
         assert _error(result)["exit"] == 78, argv
-        assert lock_path.read_text(encoding="utf-8") == body, f"{argv}: a refused lock is never rewritten"
+        assert lock_path.read_text(encoding="utf-8") == body, (
+            f"{argv}: a refused lock is never rewritten"
+        )
     assert not any(out.glob("team.*")), "a refused lock exports nothing"
 
 
@@ -786,7 +962,9 @@ def test_s025_normal_update_rows_gain_only_a_null_plugin(
     rows = runner.json("update")["items"]
     assert len(rows) == 2, rows
     for row in rows:
-        assert list(row) == [*_PRE_C013_KEYS, "plugin"], f"previous keys unchanged, plugin last: {row}"
+        assert list(row) == [*_PRE_C013_KEYS, "plugin"], (
+            f"previous keys unchanged, plugin last: {row}"
+        )
         assert row["plugin"] is None, row
 
 
@@ -807,7 +985,11 @@ def test_offline_update_warns_about_a_pin_it_moved(
     runner.run("update", "--marketplace", str(m))
     newer = _skill(repo, "team-plan", "v2")
     lock = project_dir / "marketplace.lock"
-    lock.write_text(lock.read_text(encoding="utf-8").replace(cached.digest, newer.digest), encoding="utf-8", newline="\n")
+    lock.write_text(
+        lock.read_text(encoding="utf-8").replace(cached.digest, newer.digest),
+        encoding="utf-8",
+        newline="\n",
+    )
 
     result = runner.run("update", "--offline", "--marketplace", str(m), format="json")
 
@@ -825,13 +1007,20 @@ def test_s027_held_marketplace_lock_is_75_locked_retryable(
 ) -> None:
     repo = f"{unique_repo}/team-plan"
     _skill(repo, "team-plan", "v1")
-    _write_marketplace(project_dir / "marketplace.toml", {"team": [f"{registry}/{repo}:stable"]})
+    _write_marketplace(
+        project_dir / "marketplace.toml", {"team": [f"{registry}/{repo}:stable"]}
+    )
     runner = grim_at(project_dir)
 
     # C-010: the advisory sidecar is `<M>.lock`, never L itself.
     with _held_flock(project_dir / "marketplace.toml.lock"):
         result = runner.run(
-            "--format", "json", "update", "--marketplace", "marketplace.toml", check=False
+            "--format",
+            "json",
+            "update",
+            "--marketplace",
+            "marketplace.toml",
+            check=False,
         )
     assert result.returncode == 75, result.stderr
     err = _error(result)
@@ -841,13 +1030,24 @@ def test_s027_held_marketplace_lock_is_75_locked_retryable(
 
 # ── --locked: a stale or missing part refuses ───────────────────────────
 
-_LOCKED_REMEDY = r"run `([^`]+)` without --locked or GRIM_LOCKED, then this command again"
+_LOCKED_REMEDY = (
+    r"run `([^`]+)` without --locked or GRIM_LOCKED, then this command again"
+)
 # `export marketplace` needs the table; the other readers only validate it.
 _MARKET_TABLE = '[marketplace]\nname = "acme"\n\n[marketplace.owner]\nname = "Acme"\n\n'
 # Each command that saves `marketplace.lock`, as typed after the global flags.
 _LOCKED_COMMANDS = {
     "update": ("update", "--marketplace", "marketplace.toml", "a"),
-    "export-plugin": ("export", "plugin", "--plugin", "a", "--client", "claude", "-o", "out"),
+    "export-plugin": (
+        "export",
+        "plugin",
+        "--plugin",
+        "a",
+        "--client",
+        "claude",
+        "-o",
+        "out",
+    ),
     "export-marketplace": ("export", "marketplace", "-o", "out"),
 }
 # What each situation leaves out of line, and the plugin the refusal names.
@@ -869,7 +1069,13 @@ def _locked_workspace(grim_at, root: Path, plugins: dict[str, list[str]]) -> tup
     return runner, root / "marketplace.lock"
 
 
-def _put_out_of_line(root: Path, plugins: dict[str, list[str]], situation: str, registry: str, unique_repo: str) -> None:
+def _put_out_of_line(
+    root: Path,
+    plugins: dict[str, list[str]],
+    situation: str,
+    registry: str,
+    unique_repo: str,
+) -> None:
     edited = dict(plugins)
     if situation == "stale-part":
         edited["b"] = [*plugins["b"], f"{registry}/{unique_repo}/extra:stable"]
@@ -883,7 +1089,11 @@ def _put_out_of_line(root: Path, plugins: dict[str, list[str]], situation: str, 
 def _undated(lock_path: Path) -> str:
     """The lock without its `generated_at` lines, which two runs never share."""
     text = lock_path.read_text(encoding="utf-8")
-    return "".join(line for line in text.splitlines(keepends=True) if not line.startswith("generated_at"))
+    return "".join(
+        line
+        for line in text.splitlines(keepends=True)
+        if not line.startswith("generated_at")
+    )
 
 
 def _refused(result, lock_path: Path, before: bytes, plugin: str) -> re.Match:
@@ -893,15 +1103,24 @@ def _refused(result, lock_path: Path, before: bytes, plugin: str) -> re.Match:
     assert f"'{plugin}': " in error["message"], error
     remedy = re.search(_LOCKED_REMEDY, error["message"])
     assert remedy, error
-    assert lock_path.read_bytes() == before, "a refusal leaves marketplace.lock as it was"
+    assert lock_path.read_bytes() == before, (
+        "a refusal leaves marketplace.lock as it was"
+    )
     assert not (lock_path.parent / "out").exists(), "and writes no output"
     return remedy
 
 
 @pytest.mark.parametrize("situation", _SITUATIONS)
-@pytest.mark.parametrize("command", _LOCKED_COMMANDS.values(), ids=_LOCKED_COMMANDS.keys())
+@pytest.mark.parametrize(
+    "command", _LOCKED_COMMANDS.values(), ids=_LOCKED_COMMANDS.keys()
+)
 def test_locked_refuses_an_out_of_line_marketplace_lock_and_its_remedy_clears_it(
-    grim_at, project_dir: Path, registry: str, unique_repo: str, command: tuple[str, ...], situation: str
+    grim_at,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    command: tuple[str, ...],
+    situation: str,
 ) -> None:
     plugins = _locked_plugins(registry, unique_repo)
     runner, lock_path = _locked_workspace(grim_at, project_dir, plugins)
@@ -917,9 +1136,15 @@ def test_locked_refuses_an_out_of_line_marketplace_lock_and_its_remedy_clears_it
     assert again.returncode == 0, again.stderr
 
 
-@pytest.mark.parametrize("command", _LOCKED_COMMANDS.values(), ids=_LOCKED_COMMANDS.keys())
+@pytest.mark.parametrize(
+    "command", _LOCKED_COMMANDS.values(), ids=_LOCKED_COMMANDS.keys()
+)
 def test_grim_locked_refuses_as_the_flag_and_the_remedy_runs_without_it(
-    grim_at, project_dir: Path, registry: str, unique_repo: str, command: tuple[str, ...]
+    grim_at,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    command: tuple[str, ...],
 ) -> None:
     plugins = _locked_plugins(registry, unique_repo)
     runner, lock_path = _locked_workspace(grim_at, project_dir, plugins)
@@ -927,10 +1152,14 @@ def test_grim_locked_refuses_as_the_flag_and_the_remedy_runs_without_it(
     before = lock_path.read_bytes()
     runner.env["GRIM_LOCKED"] = "1"
 
-    remedy = _refused(runner.run("--format", "json", *command, check=False), lock_path, before, "b")
+    remedy = _refused(
+        runner.run("--format", "json", *command, check=False), lock_path, before, "b"
+    )
     remedy_argv = printed_argv(remedy.group(1))[1:]
     still_set = runner.run(*remedy_argv, check=False)
-    assert still_set.returncode == 65, "the remedy itself refuses while GRIM_LOCKED is set"
+    assert still_set.returncode == 65, (
+        "the remedy itself refuses while GRIM_LOCKED is set"
+    )
 
     del runner.env["GRIM_LOCKED"]
     followed = runner.run(*remedy_argv, check=False)
@@ -940,7 +1169,9 @@ def test_grim_locked_refuses_as_the_flag_and_the_remedy_runs_without_it(
     assert again.returncode == 0, again.stderr
 
 
-@pytest.mark.parametrize("command", _LOCKED_COMMANDS.values(), ids=_LOCKED_COMMANDS.keys())
+@pytest.mark.parametrize(
+    "command", _LOCKED_COMMANDS.values(), ids=_LOCKED_COMMANDS.keys()
+)
 def test_locked_on_an_in_line_marketplace_lock_is_the_run_without_it(
     grim_at, tmp_path: Path, registry: str, unique_repo: str, command: tuple[str, ...]
 ) -> None:
@@ -951,7 +1182,10 @@ def test_locked_on_an_in_line_marketplace_lock_is_the_run_without_it(
     without = plain.run(*command, check=False)
     with_flag = locked.run("--locked", *command, check=False)
 
-    assert with_flag.returncode == without.returncode == 0, (without.stderr, with_flag.stderr)
+    assert with_flag.returncode == without.returncode == 0, (
+        without.stderr,
+        with_flag.stderr,
+    )
     assert _undated(locked_lock) == _undated(plain_lock)
 
 
@@ -965,8 +1199,23 @@ def test_locked_leaves_an_ad_hoc_plugin_export_alone(
     before = lock_path.read_bytes()
     ref = plugins["a"][0]
 
-    without = runner.run("export", "plugin", ref, "--client", "claude", "-o", "plain", check=False)
-    with_flag = runner.run("--locked", "export", "plugin", ref, "--client", "claude", "-o", "flagged", check=False)
+    without = runner.run(
+        "export", "plugin", ref, "--client", "claude", "-o", "plain", check=False
+    )
+    with_flag = runner.run(
+        "--locked",
+        "export",
+        "plugin",
+        ref,
+        "--client",
+        "claude",
+        "-o",
+        "flagged",
+        check=False,
+    )
 
-    assert with_flag.returncode == without.returncode == 0, (without.stderr, with_flag.stderr)
+    assert with_flag.returncode == without.returncode == 0, (
+        without.stderr,
+        with_flag.stderr,
+    )
     assert lock_path.read_bytes() == before

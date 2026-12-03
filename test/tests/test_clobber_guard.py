@@ -9,6 +9,7 @@ on-disk content is identical to what the install would write, the file is
 adopted into the record instead (the "state deleted, files intact"
 repair case).
 """
+
 from __future__ import annotations
 
 import json
@@ -56,8 +57,7 @@ def test_install_refuses_untracked_skill_dir(
     result = runner.run("install", check=False)
 
     assert result.returncode == 65, (
-        f"untracked clobber must exit 65, got {result.returncode}; "
-        f"{result.stderr}"
+        f"untracked clobber must exit 65, got {result.returncode}; {result.stderr}"
     )
     assert hand.read_text(encoding="utf-8") == "# hand-authored, not grim's\n", (
         "refusal must leave the hand-authored file untouched"
@@ -129,7 +129,9 @@ def test_mcp_install_refuses_untracked_member(
     runner = grim_at(project_dir)
     ref = _release_mcp(runner, project_dir, registry, unique_repo)
     (project_dir / ".mcp.json").write_text(
-        '{\n  "mcpServers": {\n    "grim-mcp": {"command": "user-owned"}\n  }\n}\n', encoding="utf-8", newline="\n"
+        '{\n  "mcpServers": {\n    "grim-mcp": {"command": "user-owned"}\n  }\n}\n',
+        encoding="utf-8",
+        newline="\n",
     )
     write_config(project_dir)
     runner.json("add", "--no-install", ref)

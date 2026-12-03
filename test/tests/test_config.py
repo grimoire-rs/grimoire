@@ -31,6 +31,7 @@ Behaviors covered:
 - ``--global`` writes to ``$GRIM_HOME/grimoire.toml``, never the project
   config (scope separation invariant).
 """
+
 from __future__ import annotations
 
 import json
@@ -120,7 +121,9 @@ def _minimal_global_config(grim_home: Path) -> None:
     provides the minimal valid skeleton so tests focus on config-command
     behavior, not on config file creation.
     """
-    (grim_home / "grimoire.toml").write_text("[skills]\n\n[rules]\n", encoding="utf-8", newline="\n")
+    (grim_home / "grimoire.toml").write_text(
+        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -352,8 +355,15 @@ def test_tui_sort_keys_round_trip_and_list_as_enums_with_no_default(
     assert result.returncode == 0, result.stderr
     by_key = {i["key"]: i for i in json.loads(result.stdout)["items"]}
     sort, order = by_key["options.tui.sort"], by_key["options.tui.sort_order"]
-    assert sort["type"] == "enum" and sort["values"] == ["name", "updated", "rating", "downloads"]
-    assert sort["default"] is None, f"unset sort is the grouping, not a listed value: {sort!r}"
+    assert sort["type"] == "enum" and sort["values"] == [
+        "name",
+        "updated",
+        "rating",
+        "downloads",
+    ]
+    assert sort["default"] is None, (
+        f"unset sort is the grouping, not a listed value: {sort!r}"
+    )
     assert order["type"] == "enum" and order["values"] == ["asc", "desc"]
     assert order["default"] is None, f"unset order is the mode's own: {order!r}"
 
@@ -361,12 +371,18 @@ def test_tui_sort_keys_round_trip_and_list_as_enums_with_no_default(
     runner.run("config", "set", "options.tui.sort_order", "asc")
     assert "downloads" in runner.plain("config", "get", "options.tui.sort").stdout
     assert "asc" in runner.plain("config", "get", "options.tui.sort_order").stdout
-    assert 'sort = "downloads"' in (project_dir / "grimoire.toml").read_text(encoding="utf-8")
+    assert 'sort = "downloads"' in (project_dir / "grimoire.toml").read_text(
+        encoding="utf-8"
+    )
 
     bad = runner.run("config", "set", "options.tui.sort", "bogus", check=False)
-    assert bad.returncode == 65, f"bad enum value exits 65; got {bad.returncode}: {bad.stderr}"
+    assert bad.returncode == 65, (
+        f"bad enum value exits 65; got {bad.returncode}: {bad.stderr}"
+    )
     assert "name, updated, rating, downloads" in bad.stderr, bad.stderr
-    bad = runner.run("config", "set", "options.tui.sort_order", "descending", check=False)
+    bad = runner.run(
+        "config", "set", "options.tui.sort_order", "descending", check=False
+    )
     assert bad.returncode == 65, bad.stderr
 
     runner.run("config", "unset", "options.tui.sort")
@@ -385,17 +401,23 @@ def test_tui_theme_key_round_trips_and_lists_as_enum_defaulting_to_terminal(
 
     result = runner.run("--format", "json", "config", "list", "--all", check=False)
     assert result.returncode == 0, result.stderr
-    theme = {i["key"]: i for i in json.loads(result.stdout)["items"]}["options.tui.theme"]
+    theme = {i["key"]: i for i in json.loads(result.stdout)["items"]}[
+        "options.tui.theme"
+    ]
     assert theme["type"] == "enum" and theme["values"] == TUI_THEME_VALUES
     assert theme["default"] == "terminal", theme
 
     for name in ("terminal", "dark", "light", "catppuccin-mocha", "solarized-light"):
         runner.run("config", "set", "options.tui.theme", name)
         assert name in runner.plain("config", "get", "options.tui.theme").stdout
-        assert f'theme = "{name}"' in (project_dir / "grimoire.toml").read_text(encoding="utf-8")
+        assert f'theme = "{name}"' in (project_dir / "grimoire.toml").read_text(
+            encoding="utf-8"
+        )
 
     bad = runner.run("config", "set", "options.tui.theme", "solarized", check=False)
-    assert bad.returncode == 65, f"bad enum value exits 65; got {bad.returncode}: {bad.stderr}"
+    assert bad.returncode == 65, (
+        f"bad enum value exits 65; got {bad.returncode}: {bad.stderr}"
+    )
     assert ", ".join(TUI_THEME_VALUES) in bad.stderr, bad.stderr
 
     runner.run("config", "unset", "options.tui.theme")
@@ -489,8 +511,7 @@ def test_list_plain_contains_key_and_value(
 
     result = runner.plain("config", "list")
     assert result.returncode == 0, (
-        f"list must exit 0; got {result.returncode}; "
-        f"stderr: {result.stderr.strip()}"
+        f"list must exit 0; got {result.returncode}; stderr: {result.stderr.strip()}"
     )
     assert "options.clients" in result.stdout, (
         f"list output must contain the key name; got:\n{result.stdout}"
@@ -568,8 +589,7 @@ def test_get_json_format_when_key_is_set(
         f"JSON get must have 'set': true when key is set; got: {result!r}"
     )
     assert result.get("scope") == "project", (
-        f"JSON get must have 'scope': 'project' for project-scope get; "
-        f"got: {result!r}"
+        f"JSON get must have 'scope': 'project' for project-scope get; got: {result!r}"
     )
 
 
@@ -661,9 +681,7 @@ def test_group_by_type_set_get_unset(
     assert result.returncode == 0, (
         f"get of set group_by_type must exit 0; got {result.returncode}"
     )
-    assert "true" in result.stdout, (
-        f"get must return 'true'; got: {result.stdout!r}"
-    )
+    assert "true" in result.stdout, f"get must return 'true'; got: {result.stdout!r}"
 
     runner.run("config", "unset", "options.tui.group_by_type")
 
@@ -735,12 +753,8 @@ def test_tree_separators_set_get_round_trip(
     assert result.returncode == 0, (
         f"get of set tree_separators must exit 0; got {result.returncode}"
     )
-    assert "/" in result.stdout, (
-        f"get must include '/'; got: {result.stdout!r}"
-    )
-    assert "-" in result.stdout, (
-        f"get must include '-'; got: {result.stdout!r}"
-    )
+    assert "/" in result.stdout, f"get must include '/'; got: {result.stdout!r}"
+    assert "-" in result.stdout, f"get must include '-'; got: {result.stdout!r}"
 
 
 # ---------------------------------------------------------------------------
@@ -764,7 +778,10 @@ def test_set_clients_empty_segment_exits_65(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     result = runner.run(
-        "config", "set", "options.clients", "claude, ,opencode",
+        "config",
+        "set",
+        "options.clients",
+        "claude, ,opencode",
         check=False,
     )
     assert result.returncode == 65, (
@@ -830,7 +847,10 @@ def test_set_clients_duplicate_exits_65(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     result = runner.run(
-        "config", "set", "options.clients", "claude,opencode,claude",
+        "config",
+        "set",
+        "options.clients",
+        "claude,opencode,claude",
         check=False,
     )
     assert result.returncode == 65, (
@@ -969,8 +989,7 @@ def test_load_clients_control_char_project_exits_78_no_raw_escape(
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
     )
     assert "\x1b" not in result.stderr, (
-        f"error must not echo the raw ESC byte to the terminal; "
-        f"got: {result.stderr!r}"
+        f"error must not echo the raw ESC byte to the terminal; got: {result.stderr!r}"
     )
     _assert_not_a_panic(result)
 
@@ -999,12 +1018,10 @@ def test_load_clients_format_char_project_exits_78_no_raw_override(
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
     )
     assert "\u202e" not in result.stderr, (
-        f"error must not echo the raw override to the terminal; "
-        f"got: {result.stderr!r}"
+        f"error must not echo the raw override to the terminal; got: {result.stderr!r}"
     )
     assert "cursor\\u{202e}evil" in result.stderr, (
-        f"error must still name the offending client, escaped; "
-        f"got: {result.stderr!r}"
+        f"error must still name the offending client, escaped; got: {result.stderr!r}"
     )
     _assert_not_a_panic(result)
 
@@ -1031,8 +1048,7 @@ def test_load_artifact_value_control_char_exits_65_no_raw_escape(
         f"got {result.returncode}; stderr: {result.stderr.strip()}"
     )
     assert "\x1b" not in result.stderr, (
-        f"error must not echo the raw ESC byte to the terminal; "
-        f"got: {result.stderr!r}"
+        f"error must not echo the raw ESC byte to the terminal; got: {result.stderr!r}"
     )
     assert result.stderr.count(r"\u{1b}[2Jghcr.io/a/B:1") == 2, (
         f"both the kind and its #[source] identifier error must name the "
@@ -1093,7 +1109,10 @@ def test_set_tree_separators_zero_width_char_exits_65(
 
     zwsp = "​"  # U+200B ZERO WIDTH SPACE — invisible, display width 0
     result = runner.run(
-        "config", "set", "options.tui.tree_separators", zwsp,
+        "config",
+        "set",
+        "options.tui.tree_separators",
+        zwsp,
         check=False,
     )
     assert result.returncode == 65, (
@@ -1163,12 +1182,20 @@ def test_list_all_on_empty_config_lists_every_supported_key_unset(
 
     by_key = {i["key"]: i for i in items if isinstance(i, dict)}
     for key in FIXED_OPTION_KEYS:
-        assert key in by_key, f"--all must list unset fixed key {key}; got keys: {sorted(by_key)}"
+        assert key in by_key, (
+            f"--all must list unset fixed key {key}; got keys: {sorted(by_key)}"
+        )
         item = by_key[key]
-        assert item["value"] is None, f"{key} unset row must have value None; got {item!r}"
-        assert item["set"] is False, f"{key} unset row must have set False; got {item!r}"
+        assert item["value"] is None, (
+            f"{key} unset row must have value None; got {item!r}"
+        )
+        assert item["set"] is False, (
+            f"{key} unset row must have set False; got {item!r}"
+        )
         assert item["title"], f"{key} must carry a non-empty title; got {item!r}"
-        assert item["description"], f"{key} must carry a non-empty description; got {item!r}"
+        assert item["description"], (
+            f"{key} must carry a non-empty description; got {item!r}"
+        )
         assert item["type"] in _ALLOWED_TYPES, (
             f"{key} type must be one of {_ALLOWED_TYPES}; got {item['type']!r}"
         )
@@ -1229,11 +1256,15 @@ def test_list_json_entries_carry_type_title_description_default(
         assert entry["values"] == ["flat", "tree"], (
             f"{label}: values must be ['flat','tree']; got {entry!r}"
         )
-        assert entry["default"] == "tree", f"{label}: default must be 'tree'; got {entry!r}"
+        assert entry["default"] == "tree", (
+            f"{label}: default must be 'tree'; got {entry!r}"
+        )
         assert entry["set"] is True, f"{label}: set must be True; got {entry!r}"
         assert entry["value"] == "flat", f"{label}: value must be 'flat'; got {entry!r}"
         assert entry["title"], f"{label}: title must be non-empty; got {entry!r}"
-        assert entry["description"], f"{label}: description must be non-empty; got {entry!r}"
+        assert entry["description"], (
+            f"{label}: description must be non-empty; got {entry!r}"
+        )
 
 
 def test_list_json_entry_clients_is_string_set_with_canonical_values(
@@ -1266,8 +1297,12 @@ def test_list_json_entry_clients_is_string_set_with_canonical_values(
     assert unset_entry["default"] is None, (
         f"options.clients has no fixed default; got: {unset_entry!r}"
     )
-    assert unset_entry["set"] is False, f"unset row must have set False; got {unset_entry!r}"
-    assert unset_entry["value"] is None, f"unset row must have value None; got {unset_entry!r}"
+    assert unset_entry["set"] is False, (
+        f"unset row must have set False; got {unset_entry!r}"
+    )
+    assert unset_entry["value"] is None, (
+        f"unset row must have value None; got {unset_entry!r}"
+    )
 
     # Supplied in non-canonical order — the "values" metadata still pins
     # the canonical order; only "value" echoes what the user typed.
@@ -1311,8 +1346,12 @@ def test_list_all_includes_unset_registry_locator_row(
         f"--all must list the unset registry.acme.index row; keys: {sorted(all_by_key)}"
     )
     index_entry = all_by_key["registry.acme.index"]
-    assert index_entry["value"] is None, f"unset index row must have value None; got {index_entry!r}"
-    assert index_entry["set"] is False, f"unset index row must have set False; got {index_entry!r}"
+    assert index_entry["value"] is None, (
+        f"unset index row must have value None; got {index_entry!r}"
+    )
+    assert index_entry["set"] is False, (
+        f"unset index row must have set False; got {index_entry!r}"
+    )
 
     plain_items = runner.json("config", "list")["items"]
     plain_by_key = {i["key"]: i for i in plain_items if isinstance(i, dict)}
@@ -1355,8 +1394,12 @@ def test_list_json_empty_string_value_is_set_not_unset(
         f"empty-string default_registry must be listed; keys: {sorted(by_key)}"
     )
     entry = by_key["options.default_registry"]
-    assert entry["set"] is True, f"empty-string value must report set True; got {entry!r}"
-    assert entry["value"] == "", f"value must be the empty string, not null; got {entry!r}"
+    assert entry["set"] is True, (
+        f"empty-string value must report set True; got {entry!r}"
+    )
+    assert entry["value"] == "", (
+        f"value must be the empty string, not null; got {entry!r}"
+    )
 
 
 def test_list_all_shows_bool_set_to_false_as_unset(
@@ -1436,14 +1479,18 @@ def test_concurrent_config_set_produces_valid_toml(
                 f"{key}={value}: rc={r.returncode} stderr={r.stderr.strip()}"
             )
 
-    t1 = threading.Thread(target=run_set, args=("options.default_registry", "ghcr.io/a"))
+    t1 = threading.Thread(
+        target=run_set, args=("options.default_registry", "ghcr.io/a")
+    )
     t2 = threading.Thread(target=run_set, args=("options.clients", "claude"))
     t1.start()
     t2.start()
     t1.join()
     t2.join()
 
-    assert not hard_errors, f"concurrent set commands failed unexpectedly: {hard_errors}"
+    assert not hard_errors, (
+        f"concurrent set commands failed unexpectedly: {hard_errors}"
+    )
 
     # The file must be valid TOML regardless of which writer won.
     cfg_text = (project_dir / "grimoire.toml").read_text(encoding="utf-8")
@@ -1550,16 +1597,31 @@ def test_set_dry_run_invalid_value_exits_65_matching_real_set_envelope(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     real = runner.run(
-        "--format", "json", "config", "set", "options.tui.default_view", "bogus",
+        "--format",
+        "json",
+        "config",
+        "set",
+        "options.tui.default_view",
+        "bogus",
         check=False,
     )
     dry = runner.run(
-        "--format", "json", "config", "set", "options.tui.default_view", "bogus",
-        "--dry-run", check=False,
+        "--format",
+        "json",
+        "config",
+        "set",
+        "options.tui.default_view",
+        "bogus",
+        "--dry-run",
+        check=False,
     )
 
-    assert real.returncode == 65, f"real invalid set must exit 65; got {real.returncode}"
-    assert dry.returncode == 65, f"dry-run invalid set must exit 65; got {dry.returncode}"
+    assert real.returncode == 65, (
+        f"real invalid set must exit 65; got {real.returncode}"
+    )
+    assert dry.returncode == 65, (
+        f"dry-run invalid set must exit 65; got {dry.returncode}"
+    )
 
     real_doc = json.loads(real.stdout)
     dry_doc = json.loads(dry.stdout)
@@ -1621,7 +1683,9 @@ def test_set_dry_run_global_scope_with_no_existing_config_creates_no_file(
     persists them) — the dry-run path must skip the write entirely.
     """
     runner = GrimRunner(grim_binary, grim_home)
-    assert not (grim_home / "grimoire.toml").exists(), "test precondition: no global config yet"
+    assert not (grim_home / "grimoire.toml").exists(), (
+        "test precondition: no global config yet"
+    )
 
     result = runner.run(
         "config", "--global", "set", "options.clients", "claude", "--dry-run"
@@ -1647,8 +1711,12 @@ def test_set_dry_run_plain_table_shows_dry_run_true(
 
     result = runner.plain("config", "set", "options.clients", "claude", "--dry-run")
 
-    assert "Dry Run" in result.stdout, f"plain output must have a Dry Run column; got: {result.stdout!r}"
-    assert "true" in result.stdout, f"dry-run row must show true; got: {result.stdout!r}"
+    assert "Dry Run" in result.stdout, (
+        f"plain output must have a Dry Run column; got: {result.stdout!r}"
+    )
+    assert "true" in result.stdout, (
+        f"dry-run row must show true; got: {result.stdout!r}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1665,10 +1733,15 @@ def test_search_min_relevance_above_100_in_the_file_exits_78_naming_it(
     must not degrade to browsing another registry set — and the message names
     the file the user has to fix."""
     config = project_dir / "grimoire.toml"
-    config.write_text("[options]\nsearch_min_relevance = 101\n", encoding="utf-8", newline="\n")
+    config.write_text(
+        "[options]\nsearch_min_relevance = 101\n", encoding="utf-8", newline="\n"
+    )
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
-    for args in (("--offline", "search", "x"), ("config", "get", "options.search_min_relevance")):
+    for args in (
+        ("--offline", "search", "x"),
+        ("config", "get", "options.search_min_relevance"),
+    ):
         result = runner.run(*args, check=False)
         assert result.returncode == 78, (
             f"`grim {' '.join(args)}` must exit 78 on an out-of-range value; "
@@ -1693,13 +1766,17 @@ def test_search_min_relevance_rejects_a_non_percentage_at_set_with_65(
     runner: GrimRunner = grim_at(project_dir)  # type: ignore[call-arg]
 
     for value in (("--", "-1"), ("abc",)):
-        result = runner.run("config", "set", "options.search_min_relevance", *value, check=False)
+        result = runner.run(
+            "config", "set", "options.search_min_relevance", *value, check=False
+        )
         assert result.returncode == 65, (
             f"`config set options.search_min_relevance {' '.join(value)}` must exit 65; "
             f"got {result.returncode}; stderr: {result.stderr.strip()}"
         )
         _assert_not_a_panic(result)
-    assert (project_dir / "grimoire.toml").read_text(encoding="utf-8") == before, "a rejected value writes nothing"
+    assert (project_dir / "grimoire.toml").read_text(encoding="utf-8") == before, (
+        "a rejected value writes nothing"
+    )
 
 
 def test_list_all_emits_the_fixed_keys_in_their_frozen_order(

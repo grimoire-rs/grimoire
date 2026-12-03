@@ -8,6 +8,7 @@ leaves the machine, not what grim meant to build. Every "nothing is sent" or
 ``GrimRunner`` builds its environment from scratch, so no ambient ``OTEL_*``,
 ``GRIM_TELEMETRY*``, ``DO_NOT_TRACK``, ``CI`` or ``GIT_*`` reaches the child.
 """
+
 from __future__ import annotations
 
 import getpass
@@ -41,7 +42,11 @@ needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git not on P
 
 def arm(runner: GrimRunner, collector: OtlpCollector, **extra: str) -> GrimRunner:
     runner.env.update(
-        {"GRIM_TELEMETRY": "1", "OTEL_EXPORTER_OTLP_ENDPOINT": collector.endpoint, **extra}
+        {
+            "GRIM_TELEMETRY": "1",
+            "OTEL_EXPORTER_OTLP_ENDPOINT": collector.endpoint,
+            **extra,
+        }
     )
     return runner
 
@@ -93,7 +98,13 @@ def wire_strings(export: dict[str, Any]) -> list[str]:
     return found
 
 
-def skills(project_dir: Path, registry: str, unique_repo: str, *, config_dir: Path | None = None) -> Path:
+def skills(
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    *,
+    config_dir: Path | None = None,
+) -> Path:
     a, b = f"{unique_repo}/alpha", f"{unique_repo}/beta"
     make_artifact(a, "skill", {"s/SKILL.md": "a1\n"}, tag="stable")
     make_artifact(b, "skill", {"s/SKILL.md": "b1\n"}, tag="1.0.0")
@@ -140,7 +151,9 @@ def test_operator_vcs_override(
 def test_mcp_session_sends_one_record(
     grim_at, project_dir: Path, otlp_collector: OtlpCollector
 ) -> None:
-    (project_dir / "grimoire.toml").write_text("[skills]\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "[skills]\n", encoding="utf-8", newline="\n"
+    )
     runner = arm(grim_at(project_dir), otlp_collector)
 
     responses = _drive(
@@ -166,7 +179,9 @@ def test_mcp_session_sends_one_record(
     assert [r["event_name"] for r in export["records"]] == [COMMAND]
     attrs = export["records"][0]["attributes"]
     assert attrs["grim.command.name"] == "mcp"
-    assert "grim.scope" not in attrs  # the tool call resolved a scope; the session must not record it
+    assert (
+        "grim.scope" not in attrs
+    )  # the tool call resolved a scope; the session must not record it
     assert ARTIFACT not in {r["event_name"] for r in export["records"]}
 
 
@@ -176,7 +191,11 @@ def test_mcp_session_sends_one_record(
 
 
 def test_multi_record_single_post(
-    grim_at, project_dir: Path, registry: str, unique_repo: str, otlp_collector: OtlpCollector
+    grim_at,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    otlp_collector: OtlpCollector,
 ) -> None:
     skills(project_dir, registry, unique_repo)
     runner = grim_at(project_dir)
@@ -206,7 +225,11 @@ def test_multi_record_single_post(
 
 @needs_git
 def test_never_collected(
-    grim_at, project_dir: Path, grim_home: Path, registry: str, unique_repo: str,
+    grim_at,
+    project_dir: Path,
+    grim_home: Path,
+    registry: str,
+    unique_repo: str,
     otlp_collector: OtlpCollector,
 ) -> None:
     git_repo(project_dir)
@@ -219,7 +242,9 @@ def test_never_collected(
     head = git(project_dir, "rev-parse", "HEAD")
     assert len(head) == 40
 
-    config = skills(project_dir, registry, unique_repo, config_dir=project_dir / "SENTINEL-CFG")
+    config = skills(
+        project_dir, registry, unique_repo, config_dir=project_dir / "SENTINEL-CFG"
+    )
     runner = grim_at(project_dir)
     runner.run("--config", str(config), "lock", timeout=TIMEOUT)
     arm(runner, otlp_collector, GRIM_TELEMETRY_REPOSITORY="1")
@@ -274,12 +299,19 @@ def documented_fields() -> dict[str, dict[str, str]]:
 
 @needs_git
 def test_wire_keys_match_documented_field_table(
-    grim_at, project_dir: Path, tmp_path: Path, registry: str, unique_repo: str,
+    grim_at,
+    project_dir: Path,
+    tmp_path: Path,
+    registry: str,
+    unique_repo: str,
     otlp_collector: OtlpCollector,
 ) -> None:
     table = documented_fields()
     assert set(table) == {"resource", "command", "artifact"}, sorted(table)
-    always = {g: {k for k, p in rows.items() if p.startswith("always")} for g, rows in table.items()}
+    always = {
+        g: {k for k, p in rows.items() if p.startswith("always")}
+        for g, rows in table.items()
+    }
     assert always["resource"] and always["command"] and always["artifact"]
 
     git_repo(project_dir)
@@ -296,12 +328,24 @@ def test_wire_keys_match_documented_field_table(
     empty = tmp_path / "empty"
     empty.mkdir()
     failing = arm(grim_at(empty), otlp_collector)
-    assert failing.run("install", timeout=TIMEOUT, check=False).returncode == 79  # error.type
+    assert (
+        failing.run("install", timeout=TIMEOUT, check=False).returncode == 79
+    )  # error.type
 
     exports = otlp_collector.exports
     assert len(exports) == 5
-    commands = [r["attributes"] for e in exports for r in e["records"] if r["event_name"] == COMMAND]
-    artifacts = [r["attributes"] for e in exports for r in e["records"] if r["event_name"] == ARTIFACT]
+    commands = [
+        r["attributes"]
+        for e in exports
+        for r in e["records"]
+        if r["event_name"] == COMMAND
+    ]
+    artifacts = [
+        r["attributes"]
+        for e in exports
+        for r in e["records"]
+        if r["event_name"] == ARTIFACT
+    ]
     assert len(commands) == 5 and len(artifacts) == 2
 
     # Both directions: every observed key is documented, and every documented
@@ -313,10 +357,16 @@ def test_wire_keys_match_documented_field_table(
     ):
         observed: set[str] = set()
         for keys in captures:
-            assert set(keys) <= set(table[group]), f"undocumented {group} keys: {set(keys) - set(table[group])}"
-            assert always[group] <= set(keys), f"missing always-present {group} keys: {always[group] - set(keys)}"
+            assert set(keys) <= set(table[group]), (
+                f"undocumented {group} keys: {set(keys) - set(table[group])}"
+            )
+            assert always[group] <= set(keys), (
+                f"missing always-present {group} keys: {always[group] - set(keys)}"
+            )
             observed |= set(keys)
-        assert observed == set(table[group]), f"documented {group} keys never sent: {set(table[group]) - observed}"
+        assert observed == set(table[group]), (
+            f"documented {group} keys never sent: {set(table[group]) - observed}"
+        )
 
 
 def test_stability_page_lists_telemetry_as_unstable() -> None:
@@ -324,7 +374,11 @@ def test_stability_page_lists_telemetry_as_unstable() -> None:
     start = text.index("{#unstable}")
     end = text.find("\n## ", start)
     unstable = text[start : end if end != -1 else len(text)]
-    for needle in ("GRIM_TELEMETRY", "GRIM_TELEMETRY_REPOSITORY", "$GRIM_HOME/telemetry/installation-id"):
+    for needle in (
+        "GRIM_TELEMETRY",
+        "GRIM_TELEMETRY_REPOSITORY",
+        "$GRIM_HOME/telemetry/installation-id",
+    ):
         assert needle in unstable, needle
     # Control: the whole-page search would also hit, so the section scoping
     # above is what is being proven; the Frozen section must not carry them.

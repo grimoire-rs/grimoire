@@ -53,7 +53,9 @@ class _Handler(BaseHTTPRequestHandler):
         proxy.note(self)
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else None
-        headers = {k: v for k, v in self.headers.items() if k.lower() not in _HOP_BY_HOP}
+        headers = {
+            k: v for k, v in self.headers.items() if k.lower() not in _HOP_BY_HOP
+        }
         upstream = http.client.HTTPConnection(proxy.upstream, timeout=60)
         try:
             upstream.request(self.command, self.path, body=body, headers=headers)
@@ -147,7 +149,9 @@ class OciProxy:
 
 
 @contextmanager
-def serve_proxy(upstream: str = REGISTRY_HOST, mode: str = "count") -> Iterator[OciProxy]:
+def serve_proxy(
+    upstream: str = REGISTRY_HOST, mode: str = "count"
+) -> Iterator[OciProxy]:
     proxy = OciProxy(upstream, mode)
     try:
         yield proxy

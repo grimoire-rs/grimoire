@@ -39,7 +39,8 @@ from src.helpers import make_artifact
 # scenarios in this module write no hook surface at all, so the skip is
 # per-test rather than module-wide (matches `test_bundle_hook_members.py`).
 _POSIX_ONLY = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 HOOK_TOML = """\
@@ -102,7 +103,9 @@ def _grim_elements(node) -> list:
     """
     found = []
     if isinstance(node, dict):
-        if MARKER_KEY in node or any(LAUNCHER in str(node.get(key, "")) for key in ("command", "exec")):
+        if MARKER_KEY in node or any(
+            LAUNCHER in str(node.get(key, "")) for key in ("command", "exec")
+        ):
             found.append(node)
         for value in node.values():
             found += _grim_elements(value)
@@ -117,7 +120,9 @@ def _registrations(runner, project_dir: Path) -> dict[str, int]:
     counts = {}
     for path in _surfaces(runner, project_dir):
         if path.is_file():
-            n = len(_grim_elements(json.loads(path.read_text(encoding="utf-8") or "{}")))
+            n = len(
+                _grim_elements(json.loads(path.read_text(encoding="utf-8") or "{}"))
+            )
             if n:
                 counts[path.relative_to(runner.home.parent).as_posix()] = n
     return counts
@@ -369,12 +374,17 @@ def test_hook_free_upgrade_is_unchanged(grim_at, project_dir: Path) -> None:
     skill = project_dir / "skills" / "demo"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text(
-        "---\nname: demo\ndescription: A demo skill.\n---\n\nBody.\n", encoding="utf-8", newline="\n"
+        "---\nname: demo\ndescription: A demo skill.\n---\n\nBody.\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.run("init")
     added = runner.json("add", "./skills/demo")
-    assert set(added) == MAIN_ADD_KEYS | DEPENDENCY_ADD_KEYS | SETTINGS_ADD_KEYS | ABANDONED_ADD_KEYS, sorted(added)
+    assert (
+        set(added)
+        == MAIN_ADD_KEYS | DEPENDENCY_ADD_KEYS | SETTINGS_ADD_KEYS | ABANDONED_ADD_KEYS
+    ), sorted(added)
     assert added["settings_changes"] == []
     assert added["abandoned_entries"] == []
 
@@ -398,7 +408,9 @@ def test_hook_free_upgrade_is_unchanged(grim_at, project_dir: Path) -> None:
     assert items
     for item in items:
         assert item["arming"] == [], item
-        assert set(item) == MAIN_STATUS_ITEM_KEYS | {"arming"} | DEPENDENCY_STATUS_KEYS, sorted(item)
+        assert (
+            set(item) == MAIN_STATUS_ITEM_KEYS | {"arming"} | DEPENDENCY_STATUS_KEYS
+        ), sorted(item)
 
 
 # ---------------------------------------------------------------------------

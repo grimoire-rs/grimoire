@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim install` acceptance tests."""
+
 from __future__ import annotations
 
 import json
@@ -48,12 +49,8 @@ def test_lock_then_install_materializes_files(
     assert {r["status"] for r in rows} == {"installed"}
 
     assert_dir_exists(project_dir / ".claude/skills/code-review")
-    assert_path_exists(
-        project_dir / ".claude/skills/code-review/SKILL.md"
-    )
-    assert_path_exists(
-        project_dir / ".claude/skills/code-review/scripts/run.sh"
-    )
+    assert_path_exists(project_dir / ".claude/skills/code-review/SKILL.md")
+    assert_path_exists(project_dir / ".claude/skills/code-review/scripts/run.sh")
     assert_path_exists(project_dir / ".claude/rules/rust-style.md")
 
 
@@ -64,8 +61,7 @@ def test_install_without_lock_exits_79(
     runner = grim_at(project_dir)
     result = runner.run("install", check=False)
     assert result.returncode == 79, (
-        f"install without a lock must exit 79, got {result.returncode}; "
-        f"{result.stderr}"
+        f"install without a lock must exit 79, got {result.returncode}; {result.stderr}"
     )
 
 
@@ -90,8 +86,7 @@ def test_stale_lock_blocks_install(
     )
     result = runner.run("install", check=False)
     assert result.returncode == 65, (
-        f"stale lock must exit 65, got {result.returncode}; "
-        f"{result.stderr}"
+        f"stale lock must exit 65, got {result.returncode}; {result.stderr}"
     )
 
 
@@ -134,8 +129,7 @@ def test_project_install_warns_on_global_scope_shadow(
     write_config(project_dir)
     result = runner.run("add", sk.fq)
     assert "also installed at global scope" in result.stderr, (
-        f"project install shadowing a global copy must warn; stderr:\n"
-        f"{result.stderr}"
+        f"project install shadowing a global copy must warn; stderr:\n{result.stderr}"
     )
 
 
@@ -169,7 +163,9 @@ def test_codex_only_rule_install_skips_before_fetch_when_offline_cold(
         {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# rust\n"},
         tag="v1",
     )
-    (project_dir / "grimoire.toml").write_text(f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)  # online: pins resolved
 
@@ -177,7 +173,9 @@ def test_codex_only_rule_install_skips_before_fetch_when_offline_cold(
     # while --offline would refuse with exit 81 (see
     # test_offline_cold_cache_blocks_install_exit_81 above).
     runner.env["GRIM_HOME"] = str(project_dir / "cold-home")
-    result = runner.run("--offline", "install", "--client", "codex", format="json", check=False)
+    result = runner.run(
+        "--offline", "install", "--client", "codex", format="json", check=False
+    )
     assert result.returncode == 0, (
         "a Codex-only rule install must never attempt to fetch the artifact "
         f"(fetch-before-gate, plan C3.3); got rc={result.returncode}; stderr: {result.stderr}"
@@ -187,10 +185,11 @@ def test_codex_only_rule_install_skips_before_fetch_when_offline_cold(
     assert rows[0]["target"] is None, rows
 
 
-
 def _declare(project_dir: Path, table: str, key: str, ref: str) -> None:
     (project_dir / "grimoire.toml").write_text(
-        f'[options]\nclients = ["claude"]\n\n[{table}]\n"{key}" = "{ref}"\n', encoding="utf-8", newline="\n"
+        f'[options]\nclients = ["claude"]\n\n[{table}]\n"{key}" = "{ref}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -229,8 +228,14 @@ if sys.platform != "win32":
 
 @pytest.mark.parametrize(("table", "kind", "key", "dest"), NESTED_KEYS)
 def test_keys_released_grim_installs_keep_installing_where_they_did(
-    grim_at, project_dir: Path, registry: str, unique_repo: str,
-    table: str, kind: str, key: str, dest: str,
+    grim_at,
+    project_dir: Path,
+    registry: str,
+    unique_repo: str,
+    table: str,
+    kind: str,
+    key: str,
+    dest: str,
 ) -> None:
     """Issue #90 review B1 (Principle 9): nested and colon keys install,
     report, and uninstall exactly as on released grim."""
@@ -261,7 +266,9 @@ def test_traversal_lock_entry_name_is_refused_with_78(
 ) -> None:
     """Issue #90: a hand-edited lock naming a traversal is refused on load
     (78, the lock tier's class) before install writes anything."""
-    (project_dir / "grimoire.toml").write_text('[options]\nclients = ["claude"]\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        '[options]\nclients = ["claude"]\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock")
     lock = project_dir / "grimoire.lock"
@@ -269,7 +276,9 @@ def test_traversal_lock_entry_name_is_refused_with_78(
     entry = f'skill = [{{ name = "../../../escaped", pinned = "localhost:5000/x/y@{digest}" }}]'
     body = lock.read_text(encoding="utf-8")
     assert "skill = []" in body, body
-    lock.write_text(body.replace("skill = []", entry, 1), encoding="utf-8", newline="\n")
+    lock.write_text(
+        body.replace("skill = []", entry, 1), encoding="utf-8", newline="\n"
+    )
 
     result = runner.run("install", "--client", "claude", check=False)
     assert result.returncode == 78, result.stderr

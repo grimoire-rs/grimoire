@@ -18,6 +18,7 @@ deleting the marker — which is the whole reason to prefer it over a plain skip
 S-014's lock half has no test here: an older binary emits that message, and
 the suite has no multi-binary fixture.
 """
+
 from __future__ import annotations
 
 import json
@@ -29,7 +30,8 @@ import pytest
 from src.helpers import make_artifact, write_config
 
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 HOOK_TOML = """\
@@ -62,7 +64,11 @@ def _rows(runner) -> list[dict]:
     path = Path(runner.grim_home) / "hooks" / "dispatch.json"
     if not path.is_file():
         return []
-    return [row for root in json.loads(path.read_text(encoding="utf-8"))["roots"].values() for row in root["hooks"]]
+    return [
+        row
+        for root in json.loads(path.read_text(encoding="utf-8"))["roots"].values()
+        for row in root["hooks"]
+    ]
 
 
 def _hook_row(report: dict) -> dict:
@@ -85,7 +91,9 @@ def _declare_globally(runner, fq: str) -> None:
     home = Path(runner.grim_home)
     home.mkdir(parents=True, exist_ok=True)
     (home / "grimoire.toml").write_text(
-        f'[hooks]\nshell-guard = "{fq}"\n\n[options.experimental]\nhooks = true\n', encoding="utf-8", newline="\n"
+        f'[hooks]\nshell-guard = "{fq}"\n\n[options.experimental]\nhooks = true\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -138,7 +146,9 @@ def test_s003_a_global_install_arms_the_hook_it_materialized(
     grim.run("lock", "--global")
     grim.run("install", "--global", "--trust-hooks")
 
-    assert [row["id"] for row in _rows(grim)] == ["guard"], "a global install armed nothing"
+    assert [row["id"] for row in _rows(grim)] == ["guard"], (
+        "a global install armed nothing"
+    )
     launcher = grim_home / "hooks" / "grim-hook"
     assert launcher.is_file() and os.access(launcher, os.X_OK)
 
@@ -169,11 +179,17 @@ def test_s002_the_install_report_names_the_arming_client_and_the_tier(
     runner.run("lock")
 
     report = runner.json("install", "--trust-hooks")
-    assert len(_rows(runner)) == 1, "the hook must really be armed, or this asserts nothing"
+    assert len(_rows(runner)) == 1, (
+        "the hook must really be armed, or this asserts nothing"
+    )
 
     row = json.dumps(_hook_row(report))
-    assert "claude" in row, f"the install report never names the client that was armed: {row}"
-    assert "observer" in row, f"the install report never names the tier that was armed: {row}"
+    assert "claude" in row, (
+        f"the install report never names the client that was armed: {row}"
+    )
+    assert "observer" in row, (
+        f"the install report never names the tier that was armed: {row}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -183,7 +199,10 @@ def test_s002_the_install_report_names_the_arming_client_and_the_tier(
 
 @pytest.mark.parametrize(
     "write",
-    [("config", "set", "options.experimental.hooks", "false"), ("config", "unset", "options.experimental.hooks")],
+    [
+        ("config", "set", "options.experimental.hooks", "false"),
+        ("config", "unset", "options.experimental.hooks"),
+    ],
     ids=["set-false", "unset"],
 )
 def test_s012_a_config_write_clears_the_flag_but_does_not_itself_disarm(
@@ -215,14 +234,18 @@ def test_s012_a_config_write_clears_the_flag_but_does_not_itself_disarm(
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
     runner.run("install", "--trust-hooks")
-    assert len(_rows(runner)) == 1, "the hook must really be armed, or this proves nothing"
+    assert len(_rows(runner)) == 1, (
+        "the hook must really be armed, or this proves nothing"
+    )
 
     result = runner.run(*write, check=False)
     assert result.returncode == 0, f"the write is permitted: {result.stderr}"
     # The warning has to name the step that remains. A silent write would read as
     # "already disarmed", which is the misreading the old refusal was guarding
     # against — the guard moved from refusing to explaining.
-    assert "grim install" in result.stderr, f"must name the command that disarms: {result.stderr}"
+    assert "grim install" in result.stderr, (
+        f"must name the command that disarms: {result.stderr}"
+    )
     assert "disarm" in result.stderr, result.stderr
 
     # The claim, asserted rather than trusted: still armed after the write.
@@ -257,7 +280,9 @@ def test_s013_a_client_with_no_hook_surface_declines_warns_and_records_nothing(
     satisfied by a build that installs nothing anywhere.
     """
     hook = _publish_hook(unique_repo)
-    write_config(project_dir, hooks={"shell-guard": hook.fq}, options={"clients": '["cursor"]'})
+    write_config(
+        project_dir, hooks={"shell-guard": hook.fq}, options={"clients": '["cursor"]'}
+    )
     (project_dir / ".cursor").mkdir(exist_ok=True)
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
@@ -276,15 +301,25 @@ def test_s013_a_client_with_no_hook_surface_declines_warns_and_records_nothing(
     status = runner.json("status")
     row = _hook_row(status)
     assert row["state"] == "gated", row
-    assert [(a["client"], a["cause"]) for a in row["arming"]] == [("cursor", "client-has-no-hook-surface")], row
+    assert [(a["client"], a["cause"]) for a in row["arming"]] == [
+        ("cursor", "client-has-no-hook-surface")
+    ], row
     assert row["outputs"] == [], f"a declined hook must record zero outputs: {row}"
     assert _rows(runner) == [], "a declined client must not produce a dispatch row"
 
     # Positive control: Claude, same everything else, arms.
     config = project_dir / "grimoire.toml"
-    config.write_text(config.read_text(encoding="utf-8").replace('clients = ["cursor"]', 'clients = ["claude"]'), encoding="utf-8", newline="\n")
+    config.write_text(
+        config.read_text(encoding="utf-8").replace(
+            'clients = ["cursor"]', 'clients = ["claude"]'
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
     runner.run("install", "--trust-hooks")
-    assert len(_rows(runner)) == 1, "POSITIVE CONTROL FAILED: claude must arm the same artifact"
+    assert len(_rows(runner)) == 1, (
+        "POSITIVE CONTROL FAILED: claude must arm the same artifact"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +359,9 @@ def test_s014_install_state_from_a_newer_grim_names_the_version_requirement(
     state_path.write_text(json.dumps(state), encoding="utf-8", newline="\n")
 
     result = runner.run("status", check=False)
-    assert result.returncode != 0, "unreadable state must not be reported as a healthy scope"
+    assert result.returncode != 0, (
+        "unreadable state must not be reported as a healthy scope"
+    )
     for fragment in ("newer version of grim", "99", "upgrade"):
         assert fragment in result.stderr, f"missing {fragment!r} in: {result.stderr}"
     assert "expected one of" not in result.stderr, (
@@ -381,7 +418,9 @@ def test_s015_hook_list_reports_the_declared_hook_its_tier_and_its_arming_state(
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
     runner.run("install", "--trust-hooks")
-    assert len(_rows(runner)) == 1, "the hook must really be armed, or this asserts nothing"
+    assert len(_rows(runner)) == 1, (
+        "the hook must really be armed, or this asserts nothing"
+    )
 
     report = runner.json("hook", "list")
     assert len(report["items"]) == 1, report

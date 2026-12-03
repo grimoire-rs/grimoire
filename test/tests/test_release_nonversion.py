@@ -7,6 +7,7 @@ with no cascade.  Full semver (`X.Y.Z`) cascades as already covered by
 test_release.py.  An empty tag (no `:tag` in the reference) is rejected
 with exit 65.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -149,7 +150,9 @@ def test_release_cascade_on_non_semver_exits_65(
     repo = f"{registry}/{unique_repo}/code-review"
     runner = grim_at(project_dir)
 
-    result = runner.run("release", str(skill), f"{repo}:canary", "--cascade", check=False)
+    result = runner.run(
+        "release", str(skill), f"{repo}:canary", "--cascade", check=False
+    )
     assert result.returncode == 65, (
         f"--cascade on a non-semver tag must exit 65, got "
         f"{result.returncode}; stderr: {result.stderr}"

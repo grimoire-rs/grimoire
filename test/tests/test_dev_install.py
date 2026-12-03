@@ -6,6 +6,7 @@ The config and lock stay byte-untouched; the record is dev-marked so
 status lists it, update refreshes it, prune spares it, uninstall removes
 it. Fully offline.
 """
+
 from __future__ import annotations
 
 import json
@@ -68,9 +69,7 @@ def test_dev_install_visible_in_status(grim_at, project_dir: Path) -> None:
     assert dev[0]["state"] == "installed"
 
 
-def test_update_refreshes_drifted_dev_install(
-    grim_at, project_dir: Path
-) -> None:
+def test_update_refreshes_drifted_dev_install(grim_at, project_dir: Path) -> None:
     d = _project(project_dir)
     runner = _offline(grim_at(project_dir))
     runner.run("lock")
@@ -80,9 +79,9 @@ def test_update_refreshes_drifted_dev_install(
         d / "SKILL.md",
         "---\nname: dev-skill\ndescription: Dev.\n---\n# Dev v2\n",
     )
-    assert (
-        runner.json("status")["items"][-1]["state"] == "outdated"
-    ), "source drift must flag the dev record outdated"
+    assert runner.json("status")["items"][-1]["state"] == "outdated", (
+        "source drift must flag the dev record outdated"
+    )
 
     runner.run("update", "--client", "claude")
     rendered = project_dir / ".claude" / "skills" / "dev-skill" / "SKILL.md"
@@ -167,9 +166,9 @@ def test_global_dev_install_honors_vendor_env_override(
     runner.run("--global", "install", str(src), "--client", client)
 
     assert (override / "skills" / "dev-skill" / "SKILL.md").is_file()
-    assert not (
-        runner.home / default_root / "skills" / "dev-skill"
-    ).exists(), f"default {default_root} must stay untouched with {env_var} set"
+    assert not (runner.home / default_root / "skills" / "dev-skill").exists(), (
+        f"default {default_root} must stay untouched with {env_var} set"
+    )
 
 
 def test_bare_word_positional_is_64(grim_at, project_dir: Path) -> None:
@@ -249,9 +248,13 @@ def test_dev_install_state_record_has_exactly_one_dev_true_record(
     runner = _offline(grim_at(project_dir))
     runner.run("install", "./dev-skill", "--client", "claude")
 
-    state = json.loads((project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8")
+    )
     records = state["records"]
-    assert len(records) == 1, f"exactly one record expected after dev-install: {records}"
+    assert len(records) == 1, (
+        f"exactly one record expected after dev-install: {records}"
+    )
     assert records[0]["name"] == "dev-skill"
     assert records[0]["dev"] is True
 
@@ -362,7 +365,9 @@ def test_add_declaration_after_dev_install_same_name_is_rejected(
         "---\nname: dev-skill\ndescription: Would-be declaration.\n---\n# Decl\n",
     )
 
-    result = runner.run("add", str(other), "--kind", "skill", "--no-install", check=False)
+    result = runner.run(
+        "add", str(other), "--kind", "skill", "--no-install", check=False
+    )
     assert result.returncode == 64, result.stderr
 
     cfg_after = (project_dir / "grimoire.toml").read_text(encoding="utf-8")
@@ -404,9 +409,7 @@ def test_dev_install_name_collision_with_declared_rule_binding_is_rejected(
     )
 
 
-def test_add_declaration_aborts_on_unreadable_state(
-    grim_at, project_dir: Path
-) -> None:
+def test_add_declaration_aborts_on_unreadable_state(grim_at, project_dir: Path) -> None:
     # C2 fail-closed (Codex round-2): the dev-collision guard must NOT swallow
     # a state-read error. A corrupt `.grimoire/state.json` must abort `grim
     # add` before it writes the declaration — swallowing the error would skip
@@ -426,7 +429,9 @@ def test_add_declaration_aborts_on_unreadable_state(
     )
 
     runner = _offline(grim_at(project_dir))
-    result = runner.run("add", str(to_add), "--kind", "skill", "--no-install", check=False)
+    result = runner.run(
+        "add", str(to_add), "--kind", "skill", "--no-install", check=False
+    )
     assert result.returncode != 0, "a corrupt state file must abort add, not fail open"
 
     cfg_after = (project_dir / "grimoire.toml").read_text(encoding="utf-8")
@@ -461,7 +466,9 @@ def test_dev_record_survives_update_prune_with_real_orphan(
 
     rows = runner.json("update")["items"]
     by_name = {r["name"]: r for r in rows}
-    assert by_name["a"]["action"] == "removed", "the undeclared rule must be reaped as an orphan"
+    assert by_name["a"]["action"] == "removed", (
+        "the undeclared rule must be reaped as an orphan"
+    )
 
     items = runner.json("status")["items"]
     dev = [e for e in items if e["name"] == "dev-skill"]
@@ -486,7 +493,9 @@ def _published_review(unique_repo: str):
     return make_artifact(
         f"{unique_repo}/review",
         "skill",
-        {"review/SKILL.md": "---\nname: review\ndescription: Published.\n---\n# PUBLISHED\n"},
+        {
+            "review/SKILL.md": "---\nname: review\ndescription: Published.\n---\n# PUBLISHED\n"
+        },
         tag="1",
     )
 
@@ -495,7 +504,9 @@ def _review_bundle(unique_repo: str):
     from src.helpers import make_bundle
 
     member = _published_review(unique_repo)
-    return make_bundle(f"{unique_repo}/stack", [("skill", "review", member.fq)], tag="1")
+    return make_bundle(
+        f"{unique_repo}/stack", [("skill", "review", member.fq)], tag="1"
+    )
 
 
 def _installed_review(project_dir: Path) -> str:
@@ -526,7 +537,9 @@ def test_dev_install_over_bundle_member_is_rejected(
     runner.run("add", _review_bundle(unique_repo).fq)
     assert "# PUBLISHED" in _installed_review(project_dir)
 
-    result = runner.run("install", str(_local_review(project_dir)), "--client", "claude", check=False)
+    result = runner.run(
+        "install", str(_local_review(project_dir)), "--client", "claude", check=False
+    )
 
     assert result.returncode == 64, result.stderr
     assert "# PUBLISHED" in _installed_review(project_dir)
@@ -544,14 +557,18 @@ def test_dev_install_over_dependency_is_rejected(
         f"{unique_repo}/planner",
         "1",
         "skill",
-        {"planner/SKILL.md": "---\nname: planner\ndescription: Plans.\n---\n# planner\n"},
+        {
+            "planner/SKILL.md": "---\nname: planner\ndescription: Plans.\n---\n# planner\n"
+        },
         [("skill", "review", "./review:1")],
     )
     runner = grim_at(project_dir)
     runner.run("add", planner.fq)
     assert "# PUBLISHED" in _installed_review(project_dir)
 
-    result = runner.run("install", str(_local_review(project_dir)), "--client", "claude", check=False)
+    result = runner.run(
+        "install", str(_local_review(project_dir)), "--client", "claude", check=False
+    )
 
     assert result.returncode == 64, result.stderr
     assert "# PUBLISHED" in _installed_review(project_dir)
@@ -567,7 +584,9 @@ def test_dev_install_over_locked_uninstalled_member_is_rejected(
     runner = grim_at(project_dir)
     runner.run("add", "--no-install", _review_bundle(unique_repo).fq)
 
-    result = runner.run("install", str(_local_review(project_dir)), "--client", "claude", check=False)
+    result = runner.run(
+        "install", str(_local_review(project_dir)), "--client", "claude", check=False
+    )
 
     assert result.returncode == 64, result.stderr
     assert not (project_dir / ".claude" / "skills" / "review").exists()
@@ -630,7 +649,9 @@ def test_dev_install_over_installed_record_without_lock_entry_is_rejected(
     write_config(project_dir)
     runner.run("lock")
 
-    result = runner.run("install", str(_local_review(project_dir)), "--client", "claude", check=False)
+    result = runner.run(
+        "install", str(_local_review(project_dir)), "--client", "claude", check=False
+    )
 
     assert result.returncode == 64, result.stderr
     assert "# PUBLISHED" in _installed_review(project_dir)

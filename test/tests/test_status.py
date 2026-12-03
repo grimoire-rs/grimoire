@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim status` acceptance tests — state is data, always exit 0."""
+
 from __future__ import annotations
 
 import re
@@ -146,12 +147,27 @@ def test_status_item_carries_client_drift_fields(
     # addition a decision rather than a drift, so extend the list and the count
     # together and never relax it to a subset check.
     assert set(rows[0].keys()) == {
-        "kind", "name", "source", "pinned", "state", "outputs",
+        "kind",
+        "name",
+        "source",
+        "pinned",
+        "state",
+        "outputs",
         "outputs_pending",
-        "clients_missing", "clients_extra", "clients_unresolved",
-        "deprecated", "replaced_by", "update_available",
-        "arming", "direct", "required_by", "moved_nested_bundles", "serves",
-    }, f"status item must carry exactly the 18 frozen fields; got: {sorted(rows[0].keys())}"
+        "clients_missing",
+        "clients_extra",
+        "clients_unresolved",
+        "deprecated",
+        "replaced_by",
+        "update_available",
+        "arming",
+        "direct",
+        "required_by",
+        "moved_nested_bundles",
+        "serves",
+    }, (
+        f"status item must carry exactly the 18 frozen fields; got: {sorted(rows[0].keys())}"
+    )
     assert rows[0]["arming"] == [], "a skill reports no hook arming state"
     assert rows[0]["clients_missing"] == []
     assert rows[0]["clients_extra"] == []
@@ -289,9 +305,7 @@ def test_status_client_drift_narrow_then_widen(
 
     # Widen to include codex, never installed: it's now missing, and the
     # still-present opencode output is no longer extra.
-    runner.run(
-        "config", "set", "options.clients", "claude,opencode,codex", check=False
-    )
+    runner.run("config", "set", "options.clients", "claude,opencode,codex", check=False)
     row = runner.json("--offline", "status")["items"][0]
     assert row["clients_missing"] == ["codex"]
     assert row["clients_extra"] == []
@@ -365,9 +379,7 @@ def test_status_outdated_when_lock_advances(
 # ── --check: live catalog re-check (issue #43, C3) ─────────────────────
 
 
-def _install_deprecated_skill(
-    grim_at, project_dir: Path, unique_repo: str
-) -> tuple:
+def _install_deprecated_skill(grim_at, project_dir: Path, unique_repo: str) -> tuple:
     """Publish a deprecated, replaced skill and declare/lock/install it.
 
     Reuses the `com.grimoire.deprecated` / `com.grimoire.replaced-by`
@@ -441,8 +453,10 @@ def test_status_check_offline_degrades(
 
     result = runner.run(
         "--offline",
-        "--registry", f"{REGISTRY_HOST}/{unique_repo}",
-        "status", "--check",
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "status",
+        "--check",
         format="json",
         check=False,
     )
@@ -479,7 +493,9 @@ def test_status_check_reports_update_available(
     local = project_dir / "skills" / "local"
     local.mkdir(parents=True)
     (local / "SKILL.md").write_text(
-        "---\nname: local\ndescription: Local demo skill.\n---\n# local\n", encoding="utf-8", newline="\n"
+        "---\nname: local\ndescription: Local demo skill.\n---\n# local\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
     write_config(
@@ -608,7 +624,11 @@ def test_status_check_answers_for_a_row_only_requires_reaches(
     assert answers() == expected
 
     lock = project_dir / "grimoire.lock"
-    lock.write_text(_PINNED_TAG.sub(r"\1\2", lock.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    lock.write_text(
+        _PINNED_TAG.sub(r"\1\2", lock.read_text(encoding="utf-8")),
+        encoding="utf-8",
+        newline="\n",
+    )
     assert answers() == expected
 
     runner.run("update")
@@ -632,7 +652,9 @@ def test_status_check_reports_a_nested_bundle_tag_move(
     stays = skill("stays")
     gained = skill("gained")
     inner = make_bundle(f"{unique_repo}/inner", [("skill", "stays", stays.fq)], tag="1")
-    outer = make_bundle(f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1")
+    outer = make_bundle(
+        f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1"
+    )
     write_config(project_dir, bundles={"outer": outer.fq})
     runner = grim_at(project_dir)
     runner.run("lock")
@@ -665,7 +687,9 @@ def test_status_check_reports_a_nested_bundle_tag_move(
     lock = project_dir / "grimoire.lock"
     before = lock.read_text(encoding="utf-8")
     runner.run("update", "--", "outer")
-    assert lock.read_text(encoding="utf-8") == before, "the row's own pin held, so a named update moves nothing"
+    assert lock.read_text(encoding="utf-8") == before, (
+        "the row's own pin held, so a named update moves nothing"
+    )
     assert answers() == {"outer": (False, moved), "stays": (False, [])}
 
     runner.run("update", "--", "inner")
@@ -692,11 +716,19 @@ def test_a_global_check_note_names_the_global_flag(
     skill("v2")
 
     plain = runner.run(
-        "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--global", "status", "--check", check=False
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--global",
+        "status",
+        "--check",
+        check=False,
     )
 
     assert plain.returncode == 0, plain.stderr
-    assert "`grim --global update -- x` moves its pin, or says why it cannot" in plain.stderr, plain.stderr
+    assert (
+        "`grim --global update -- x` moves its pin, or says why it cannot"
+        in plain.stderr
+    ), plain.stderr
 
 
 def test_status_json_lists_new_vendor_client_name_additively(
@@ -711,7 +743,12 @@ def test_status_json_lists_new_vendor_client_name_additively(
     """
 
     repo = f"{unique_repo}/s"
-    make_artifact(repo, "skill", {"s/SKILL.md": "---\nname: s\ndescription: d\n---\n# body\n"}, tag="v1")
+    make_artifact(
+        repo,
+        "skill",
+        {"s/SKILL.md": "---\nname: s\ndescription: d\n---\n# body\n"},
+        tag="v1",
+    )
     write_config(project_dir, skills={"s": f"{registry}/{repo}:v1"})
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
@@ -721,11 +758,19 @@ def test_status_json_lists_new_vendor_client_name_additively(
     assert row["state"] == "installed", row
     # The per-item shape is unchanged (frozen 8-key set + drift arrays).
     assert set(row.keys()) >= {
-        "kind", "name", "source", "pinned", "state", "outputs",
-        "clients_missing", "clients_extra",
+        "kind",
+        "name",
+        "source",
+        "pinned",
+        "state",
+        "outputs",
+        "clients_missing",
+        "clients_extra",
     }, f"status item shape must be additive-only: {sorted(row)}"
     # The new vendor name appears inside the existing outputs array.
     clients = {o["client"] for o in row["outputs"]}
-    assert "cursor" in clients, f"the new vendor client name must surface in outputs: {clients}"
+    assert "cursor" in clients, (
+        f"the new vendor client name must surface in outputs: {clients}"
+    )
     for output in row["outputs"]:
         assert set(output.keys()) == {"client", "path", "element"}, output

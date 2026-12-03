@@ -39,7 +39,6 @@ def current_platform() -> str:
 HOST_MANAGED_CLAUDE_CONFIG_DIR: str | None = None
 
 
-
 class GrimRunner:
     """Wraps the ``grim`` binary with per-test environment isolation.
 

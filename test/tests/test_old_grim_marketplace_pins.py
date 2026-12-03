@@ -955,8 +955,12 @@ def test_a_pick_over_an_old_part_refuses_a_dependent_beside_another_version_of_a
     req1 = make_bundle(f"{unique_repo}/req", [("skill", "x", x1.fq)], tag="1")
     req2 = make_bundle(f"{unique_repo}/req", [("skill", "x", x2.fq)], tag="2")
     files = {"y/SKILL.md": "---\nname: y\ndescription: d\n---\n# y\n"}
-    y = make_dependent(f"{unique_repo}/y", "1", "skill", files, [("bundle", "req", req1.fq)])
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    y = make_dependent(
+        f"{unique_repo}/y", "1", "skill", files, [("bundle", "req", req1.fq)]
+    )
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -970,14 +974,18 @@ def test_a_pick_over_an_old_part_refuses_a_dependent_beside_another_version_of_a
         tag="1",
     )
     retag(f"{unique_repo}/y", "keep", y.digest)
-    make_dependent(f"{unique_repo}/y", "1", "skill", files, [("bundle", "req", req2.fq)])
+    make_dependent(
+        f"{unique_repo}/y", "1", "skill", files, [("bundle", "req", req2.fq)]
+    )
     written = _lock_text(work)
 
     assert _update(old, "team:pack").returncode == 65
     result = _update(current, "team:pack")
 
     assert result.returncode == 78, result.stderr
-    assert "skill 'y'" in result.stderr and "bundle 'req'" in result.stderr, result.stderr
+    assert "skill 'y'" in result.stderr and "bundle 'req'" in result.stderr, (
+        result.stderr
+    )
     assert "requires" in result.stderr and "req:2" in result.stderr, result.stderr
     assert _lock_text(work) == written
     by_member = _update(current, "team:extra")
@@ -1005,7 +1013,9 @@ def test_a_pick_over_an_old_part_refuses_a_dependent_requiring_the_moved_bundle_
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", files, [("bundle", "other", req1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1057,7 +1067,9 @@ def test_a_pick_over_an_old_part_shows_no_moved_bundle_where_the_requirement_tag
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", files, [("bundle", "req", req1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1110,7 +1122,9 @@ def test_a_pick_over_an_old_part_shows_no_moved_row_below_a_held_bundle_requirem
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", files, [("bundle", "outer", outer1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1162,7 +1176,9 @@ def test_a_pick_over_an_old_part_refuses_a_dependent_beside_another_version_of_a
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", files, [("bundle", "outer", outer1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1219,7 +1235,9 @@ def test_a_pick_over_an_old_part_judges_every_binding_a_nested_list_names_one_bu
     y = make_dependent(
         f"{unique_repo}/y", "1", "skill", files, [("bundle", "outer", outer1.fq)]
     )
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "leaving", leaving.fq)], tag="1"
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1279,7 +1297,9 @@ def test_a_pick_over_an_old_part_refuses_a_dependent_beside_another_version_of_a
     req1 = make_bundle(f"{unique_repo}/req", [("skill", "x", x1.fq)], tag="1")
     req2 = make_bundle(f"{unique_repo}/req", [("skill", "x", x2.fq)], tag="2")
     y_files = {"y/SKILL.md": "---\nname: y\ndescription: d\n---\n# y\n"}
-    y = make_dependent(f"{unique_repo}/y", "1", "skill", y_files, [("bundle", "req", req1.fq)])
+    y = make_dependent(
+        f"{unique_repo}/y", "1", "skill", y_files, [("bundle", "req", req1.fq)]
+    )
     pk2 = make_bundle(
         f"{unique_repo}/pk2", [("skill", "y", y.fq), ("skill", "b", b.fq)], tag="1"
     )
@@ -1289,14 +1309,20 @@ def test_a_pick_over_an_old_part_refuses_a_dependent_beside_another_version_of_a
     retag(f"{unique_repo}/p", "keep", p.digest)
     retag(f"{unique_repo}/y", "keep", y.digest)
     p_files = {"p/SKILL.md": "---\nname: p\ndescription: d\n---\n# p\n"}
-    make_dependent(f"{unique_repo}/p", "1", "skill", p_files, [("bundle", "req", req2.fq)])
-    make_dependent(f"{unique_repo}/y", "1", "skill", y_files, [("bundle", "req", req2.fq)])
+    make_dependent(
+        f"{unique_repo}/p", "1", "skill", p_files, [("bundle", "req", req2.fq)]
+    )
+    make_dependent(
+        f"{unique_repo}/y", "1", "skill", y_files, [("bundle", "req", req2.fq)]
+    )
     written = _lock_text(work)
 
     result = _update(current, "team:p")
 
     assert result.returncode == 78, result.stderr
-    assert "skill 'y'" in result.stderr and "bundle 'req'" in result.stderr, result.stderr
+    assert "skill 'y'" in result.stderr and "bundle 'req'" in result.stderr, (
+        result.stderr
+    )
     assert "requires" in result.stderr and "req:2" in result.stderr, result.stderr
     assert _lock_text(work) == written
     by_member = _update(current, "team:extra")

@@ -163,7 +163,9 @@ def test_install_state_stays_tagless(
 
     runner.run("install", "--client", "claude")
 
-    state = json.loads((project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8")
+    )
     assert [record["pinned"] for record in state["records"]] == [skill.pinned]
 
 
@@ -485,7 +487,9 @@ def test_a_global_remove_note_names_the_global_commands(
 
     removed = runner.run("--global", "remove", "--no-relock", "skill", "x")
 
-    assert "run `grim --global lock`, which keeps the pin" in removed.stderr, removed.stderr
+    assert "run `grim --global lock`, which keeps the pin" in removed.stderr, (
+        removed.stderr
+    )
     assert "then `grim --global update -- x`" in removed.stderr, removed.stderr
     assert "`grim lock`" not in removed.stderr, removed.stderr
     assert "`grim update" not in removed.stderr, removed.stderr
@@ -551,15 +555,15 @@ def test_remove_then_lock_keeps_a_nested_bundle_pin(
     inner = make_bundle(
         f"{unique_repo}/inner", [("skill", "member", member.fq)], tag="1"
     )
-    outer = make_bundle(f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1")
+    outer = make_bundle(
+        f"{unique_repo}/outer", [("bundle", "inner", inner.fq)], tag="1"
+    )
     other = _skill(unique_repo, "other")
     write_config(project_dir, skills={"other": other.fq}, bundles={"outer": outer.fq})
     runner = grim_at(project_dir)
     runner.run("lock")
     retag(f"{unique_repo}/inner", "keep", inner.digest)
-    moved = make_bundle(
-        f"{unique_repo}/inner", [("skill", "other", other.fq)], tag="1"
-    )
+    moved = make_bundle(f"{unique_repo}/inner", [("skill", "other", other.fq)], tag="1")
     assert moved.digest != inner.digest
 
     runner.run("remove", "skill", "other")
@@ -586,7 +590,9 @@ def test_remove_of_an_overriding_bundle_leaves_the_lock_stale(
     repo = f"{unique_repo}/inner"
     old_inner = make_bundle(repo, [("skill", "old-member", old_member.fq)], tag="1")
     new_inner = make_bundle(repo, [("skill", "new-member", new_member.fq)], tag="2")
-    outer = make_bundle(f"{unique_repo}/outer", [("bundle", "inner", old_inner.fq)], tag="1")
+    outer = make_bundle(
+        f"{unique_repo}/outer", [("bundle", "inner", old_inner.fq)], tag="1"
+    )
     write_config(project_dir, bundles={"inner": new_inner.fq, "outer": outer.fq})
     runner = grim_at(project_dir)
     runner.run("lock")
@@ -900,12 +906,20 @@ def _pre_change_part(
         leaf = _skill(unique_repo, "leaf")
     parent = _dependent(unique_repo, "parent", [("skill", "leaf", "./leaf:1")])
     manifest = project_dir / "marketplace.toml"
-    manifest.write_text(f"[plugins.team]\ninclude = [{json.dumps(parent.fq)}]\n", encoding="utf-8", newline="\n")
+    manifest.write_text(
+        f"[plugins.team]\ninclude = [{json.dumps(parent.fq)}]\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = grim_at(project_dir)
     runner.run("update", "--marketplace", str(manifest))
     lock = project_dir / "marketplace.lock"
     text = _ADVISORY_TAG.sub(r"\1\2", lock.read_text(encoding="utf-8"))
-    lock.write_text(text if edges else _REQUIRES_BLOCK.sub("\n", text), encoding="utf-8", newline="\n")
+    lock.write_text(
+        text if edges else _REQUIRES_BLOCK.sub("\n", text),
+        encoding="utf-8",
+        newline="\n",
+    )
     assert ("requires" in lock.read_text(encoding="utf-8")) == edges
     _move_tag(unique_repo, "leaf")
     return runner, manifest, leaf, parent
@@ -930,19 +944,21 @@ def test_marketplace_warning_names_the_part(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
     """C-013: in `marketplace.lock` the warning says which part resolved."""
-    runner, manifest, leaf, parent = _pre_change_part(
-        grim_at, project_dir, unique_repo
-    )
+    runner, manifest, leaf, parent = _pre_change_part(grim_at, project_dir, unique_repo)
     extra = _skill(unique_repo, "extra")
     includes = json.dumps([parent.fq, extra.fq])
-    manifest.write_text(f"[plugins.team]\ninclude = {includes}\n", encoding="utf-8", newline="\n")
+    manifest.write_text(
+        f"[plugins.team]\ninclude = {includes}\n", encoding="utf-8", newline="\n"
+    )
 
     result = runner.run(
         "export", "plugin", "--client", "claude", "-o", "dist", "--force", check=False
     )
 
     assert result.returncode == 0, result.stderr
-    assert f"/leaf:1@{leaf.digest}" not in (project_dir / "marketplace.lock").read_text(encoding="utf-8")
+    assert f"/leaf:1@{leaf.digest}" not in (project_dir / "marketplace.lock").read_text(
+        encoding="utf-8"
+    )
     assert "plugin 'team'" in result.stderr, result.stderr
     assert "skill 'leaf'" in result.stderr, result.stderr
     assert "no tag recorded" in result.stderr, "the warning must name the cause"
@@ -1082,7 +1098,9 @@ def test_hand_deleting_a_direct_line_releases_a_pin_its_range_claim_refuses(
     write_config(project_dir, skills={"x": one.fq, "q": q.fq})
     runner = grim_at(project_dir)
     runner.run("lock")
-    assert _pins(project_dir)["x"] == f"{REGISTRY_HOST}/{unique_repo}/x:1.0.0@{one.digest}"
+    assert (
+        _pins(project_dir)["x"] == f"{REGISTRY_HOST}/{unique_repo}/x:1.0.0@{one.digest}"
+    )
     write_config(project_dir, skills={"q": q.fq})
 
     rows = {r["name"]: r for r in runner.json("lock")["items"]}
@@ -1110,7 +1128,9 @@ def test_lock_keeps_a_tagless_pin_its_recorded_range_edge_shows(
     lock = project_dir / "grimoire.lock"
     text = lock.read_text(encoding="utf-8")
     tagless = f"{REGISTRY_HOST}/{unique_repo}/x@{held.digest}"
-    lock.write_text(text.replace(f'"{tagged}"', f'"{tagless}"'), encoding="utf-8", newline="\n")
+    lock.write_text(
+        text.replace(f'"{tagged}"', f'"{tagless}"'), encoding="utf-8", newline="\n"
+    )
     assert _pins(project_dir)["x"] == tagless
     _move_tag(unique_repo, "x", tag="2")
 
@@ -1128,12 +1148,18 @@ def test_lock_repacks_a_changed_path_source(
     """S-016: a path source has no tag to carry, so `grim lock` re-packs it."""
     source = project_dir / "skills" / "local" / "SKILL.md"
     source.parent.mkdir(parents=True)
-    source.write_text("---\nname: local\ndescription: d\n---\n# one\n", encoding="utf-8", newline="\n")
-    (project_dir / "grimoire.toml").write_text('[skills]\nlocal = "./skills/local"\n', encoding="utf-8", newline="\n")
+    source.write_text(
+        "---\nname: local\ndescription: d\n---\n# one\n", encoding="utf-8", newline="\n"
+    )
+    (project_dir / "grimoire.toml").write_text(
+        '[skills]\nlocal = "./skills/local"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock")
     before = _lock(project_dir)["skill"]
-    source.write_text("---\nname: local\ndescription: d\n---\n# two\n", encoding="utf-8", newline="\n")
+    source.write_text(
+        "---\nname: local\ndescription: d\n---\n# two\n", encoding="utf-8", newline="\n"
+    )
     assert runner.run("install", check=False).returncode == 65
 
     runner.run("lock")
@@ -1153,7 +1179,11 @@ def test_lock_repairs_stale_dependencies(
     runner = grim_at(project_dir)
     runner.run("lock")
     lock_path = project_dir / "grimoire.lock"
-    lock_path.write_text(_REQUIRES_BLOCK.sub("\n", lock_path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    lock_path.write_text(
+        _REQUIRES_BLOCK.sub("\n", lock_path.read_text(encoding="utf-8")),
+        encoding="utf-8",
+        newline="\n",
+    )
     assert "requires" not in lock_path.read_text(encoding="utf-8")
     assert runner.run("install", check=False).returncode == 65
 
@@ -1210,7 +1240,14 @@ def test_add_target_held_as_a_dependency_keeps_its_pin(
     moved = _move_tag(unique_repo, "target")
 
     result = runner.run(
-        "add", "--kind", "skill", "--name", "target", moved.fq, format="json", check=False
+        "add",
+        "--kind",
+        "skill",
+        "--name",
+        "target",
+        moved.fq,
+        format="json",
+        check=False,
     )
 
     assert result.returncode == 0, result.stderr
@@ -1218,8 +1255,13 @@ def test_add_target_held_as_a_dependency_keeps_its_pin(
     assert pins["target"].endswith(held.digest)
     assert pins["parent"].endswith(parent.digest)
     assert json.loads(result.stdout)["moved"] == []
-    assert "`grim update -- target` moves it to what its tag names now, or says why it cannot" in result.stderr
-    assert "Declare a reference that exists if that tag is gone" in result.stderr, result.stderr
+    assert (
+        "`grim update -- target` moves it to what its tag names now, or says why it cannot"
+        in result.stderr
+    )
+    assert "Declare a reference that exists if that tag is gone" in result.stderr, (
+        result.stderr
+    )
 
 
 def test_add_target_held_as_a_dependency_at_another_tag_moves_it_alone(
@@ -1673,7 +1715,9 @@ def test_a_ghost_typed_into_the_declaration_stays_gone_after_its_uninstall(
             r'declaration_hash = ".*"',
             f'declaration_hash = "{proof["metadata"]["declaration_hash"]}"',
             with_ghost,
-        ), encoding="utf-8", newline="\n"
+        ),
+        encoding="utf-8",
+        newline="\n",
     )
     write_config(project_dir, skills={"x": kept.fq, "g": ghost.fq})
 
@@ -1764,7 +1808,9 @@ def test_a_remove_keeps_an_unrelated_diamond_pin(
     retag(f"{unique_repo}/z", "v2", z.digest)
     r = _dependent(unique_repo, "r", [("skill", "z", "./z:v1")])
     s = _dependent(unique_repo, "s", [("skill", "z", "./z:v2")])
-    write_config(project_dir, skills={"p": p.fq, "q": q.fq, "z": z.fq, "r": r.fq, "s": s.fq})
+    write_config(
+        project_dir, skills={"p": p.fq, "q": q.fq, "z": z.fq, "r": r.fq, "s": s.fq}
+    )
     runner = grim_at(project_dir)
     runner.run("lock")
     runner.run("remove", "skill", "z")
@@ -1835,4 +1881,6 @@ def test_install_state_is_tagless_after_add_as_after_install(
 
     assert recorded() == after_add
     assert installed_rows() == ["installed"]
-    assert _pins(project_dir)["s"] == f"{REGISTRY_HOST}/{unique_repo}/s:1@{skill.digest}"
+    assert (
+        _pins(project_dir)["s"] == f"{REGISTRY_HOST}/{unique_repo}/s:1@{skill.digest}"
+    )

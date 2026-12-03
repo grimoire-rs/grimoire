@@ -25,7 +25,9 @@ _OUTPUT = {"skill": ".claude/skills/{}/SKILL.md", "rule": ".claude/rules/{}.md"}
 
 def _publish(repo: str, kind: str, name: str, body: str, tag: str) -> PublishedArtifact:
     if kind == "skill":
-        files = {f"{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n# {body}\n"}
+        files = {
+            f"{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n# {body}\n"
+        }
     else:
         files = {f"{name}.md": f"---\npaths: ['**/*.rs']\n---\n# {body}\n"}
     return make_artifact(f"{repo}/{name}", kind, files, tag=tag)
@@ -41,7 +43,11 @@ def _cut_tags(project_dir: Path) -> None:
     """Rewrite `pinned = "repo:tag@sha256:…"` as `repo@sha256:…`, as 0.15.1 did."""
     path = project_dir / "grimoire.lock"
     text = path.read_text(encoding="utf-8")
-    path.write_text(re.sub(r'(pinned = "[^"@]*?):[^":/@]+@', r"\1@", text), encoding="utf-8", newline="\n")
+    path.write_text(
+        re.sub(r'(pinned = "[^"@]*?):[^":/@]+@', r"\1@", text),
+        encoding="utf-8",
+        newline="\n",
+    )
 
 
 def _setup(
@@ -51,7 +57,9 @@ def _setup(
     base = f"{REGISTRY_HOST}/{repo}"
     old = _publish(repo, kind, "m", "v1", "1")
     other = _publish(repo, kind, "m", "other", "2")
-    bundle = make_bundle(f"{repo}/pack", [(kind, "m", f"{base}/m:{listed_tag}")], tag="1")
+    bundle = make_bundle(
+        f"{repo}/pack", [(kind, "m", f"{base}/m:{listed_tag}")], tag="1"
+    )
     write_config(
         project_dir,
         **{f"{kind}s": {"m": old.fq}},
@@ -60,7 +68,9 @@ def _setup(
     grim.run("lock")
     grim.run("install")
     _cut_tags(project_dir)
-    assert "@" in _pin(project_dir, kind, "m") and ":1@" not in _pin(project_dir, kind, "m")
+    assert "@" in _pin(project_dir, kind, "m") and ":1@" not in _pin(
+        project_dir, kind, "m"
+    )
     retag(f"{repo}/m", "keep", old.digest)
     moved = _publish(repo, kind, "m", "v2", "1")
     assert moved.digest != old.digest
@@ -79,7 +89,9 @@ def test_undeclaring_a_bundle_member_keeps_its_tagless_pin(
     grim.run(command, kind, "m")
 
     assert old in _pin(project_dir, kind, "m")
-    assert (project_dir / _OUTPUT[kind].format("m")).read_text(encoding="utf-8") == before
+    assert (project_dir / _OUTPUT[kind].format("m")).read_text(
+        encoding="utf-8"
+    ) == before
 
 
 @pytest.mark.parametrize("kind", ["skill", "rule"])

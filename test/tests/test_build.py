@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim build` acceptance tests — validate + pack a local skill/rule."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -84,8 +85,7 @@ def test_build_rejects_missing_description(grim_at, project_dir: Path) -> None:
     runner = grim_at(project_dir)
     result = runner.run("build", str(skill), check=False)
     assert result.returncode == 65, (
-        f"missing description must exit 65, got {result.returncode}; "
-        f"{result.stderr}"
+        f"missing description must exit 65, got {result.returncode}; {result.stderr}"
     )
 
 
@@ -183,9 +183,7 @@ def test_build_omits_default_ignored_junk(grim_at, project_dir: Path) -> None:
     assert _layer_digest(runner, skill) == clean
 
 
-def test_build_grimignore_negation_ships_a_default(
-    grim_at, project_dir: Path
-) -> None:
+def test_build_grimignore_negation_ships_a_default(grim_at, project_dir: Path) -> None:
     skill = _grimignore_skill(project_dir)
     _write(skill / ".grimignore", "!.DS_Store\n")
     runner = grim_at(project_dir)
@@ -195,9 +193,7 @@ def test_build_grimignore_negation_ships_a_default(
     assert _layer_digest(runner, skill) != without, "`!.DS_Store` must ship it"
 
 
-def test_build_grimignore_excludes_listed_file(
-    grim_at, project_dir: Path
-) -> None:
+def test_build_grimignore_excludes_listed_file(grim_at, project_dir: Path) -> None:
     skill = _grimignore_skill(project_dir)
     _write(skill / ".grimignore", "secret.txt\n")
     runner = grim_at(project_dir)
@@ -212,9 +208,7 @@ def test_build_rejects_invalid_grimignore(grim_at, project_dir: Path) -> None:
     _write(skill / ".grimignore", "ok.txt\n{unclosed\n")
     result = grim_at(project_dir).run("build", str(skill), check=False)
     assert result.returncode == 65, result.stderr
-    assert ".grimignore" in result.stderr and "line 2" in result.stderr, (
-        result.stderr
-    )
+    assert ".grimignore" in result.stderr and "line 2" in result.stderr, result.stderr
 
 
 def test_build_relative_path_honours_multi_segment_pattern(
@@ -248,6 +242,8 @@ def test_build_hook_applies_metadata_flags(grim_at, project_dir: Path) -> None:
     )
     runner = grim_at(project_dir)
     bare = runner.json("build", str(hook))
-    withmeta = runner.json("build", str(hook), "--authors", "Acme", "--vendor", "Acme Inc")
+    withmeta = runner.json(
+        "build", str(hook), "--authors", "Acme", "--vendor", "Acme Inc"
+    )
     assert bare["kind"] == "hook"
     assert withmeta["annotation_count"] == bare["annotation_count"] + 2

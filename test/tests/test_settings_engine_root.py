@@ -33,7 +33,11 @@ FROM_OUTSIDE = "run grim --global install from outside this repository"
 
 
 def _package(repo: str) -> PublishedArtifact:
-    return make_settings(f"{repo}/team", "1", {"description": "team defaults", "kiro": KIRO, "copilot": COPILOT})
+    return make_settings(
+        f"{repo}/team",
+        "1",
+        {"description": "team defaults", "kiro": KIRO, "copilot": COPILOT},
+    )
 
 
 @pytest.fixture()
@@ -44,23 +48,47 @@ def repo(tmp_path: Path) -> Path:
     home = tmp_path / "git-home"
     home.mkdir()
     # An inherited GIT_DIR or GIT_WORK_TREE would point `git init` at the outer repository.
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
     env |= {"HOME": str(home), "XDG_CONFIG_HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
-    subprocess.run(["git", "init", "-q"], cwd=checkout, env=env, check=True, capture_output=True, timeout=60)
+    subprocess.run(
+        ["git", "init", "-q"],
+        cwd=checkout,
+        env=env,
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
     return checkout
 
 
-def _locked(grim_binary: Path, grim_home: Path, repo: Path, team: PublishedArtifact, *clients: str) -> GrimRunner:
+def _locked(
+    grim_binary: Path,
+    grim_home: Path,
+    repo: Path,
+    team: PublishedArtifact,
+    *clients: str,
+) -> GrimRunner:
     """A global scope selecting `clients` and locking `team`, run from inside `repo`."""
     options = {"clients": json.dumps(list(clients))}
-    write_config(grim_home, settings={"team": team.fq}, options=options, experimental_settings=True)
+    write_config(
+        grim_home,
+        settings={"team": team.fq},
+        options=options,
+        experimental_settings=True,
+    )
     runner = GrimRunner(grim_binary, grim_home, cwd=repo)
     runner.run("--global", "lock")
     return runner
 
 
 def _row(runner: GrimRunner) -> dict:
-    [row] = [item for item in runner.json("--global", "status")["items"] if item["name"] == "team"]
+    [row] = [
+        item
+        for item in runner.json("--global", "status")["items"]
+        if item["name"] == "team"
+    ]
     return row
 
 
@@ -69,7 +97,9 @@ def _causes(row: dict) -> list[tuple[str, str]]:
 
 
 def _install_row(result: subprocess.CompletedProcess[str]) -> dict:
-    [row] = [item for item in json.loads(result.stdout)["items"] if item["name"] == "team"]
+    [row] = [
+        item for item in json.loads(result.stdout)["items"] if item["name"] == "team"
+    ]
     return row
 
 
@@ -88,18 +118,27 @@ def _moved_inside(runner: GrimRunner, repo: Path, tmp_path: Path) -> Path:
 
 def _records(runner: GrimRunner) -> list[dict]:
     state = Path(runner.grim_home) / "state" / "global.json"
-    records = json.loads(state.read_text(encoding="utf-8"))["records"] if state.exists() else []
+    records = (
+        json.loads(state.read_text(encoding="utf-8"))["records"]
+        if state.exists()
+        else []
+    )
     return [record for record in records if record["kind"] == "settings"]
 
 
-def test_a_relative_root_is_refused(grim_binary: Path, grim_home: Path, repo: Path, unique_repo: str) -> None:
+def test_a_relative_root_is_refused(
+    grim_binary: Path, grim_home: Path, repo: Path, unique_repo: str
+) -> None:
     runner = _locked(grim_binary, grim_home, repo, _package(unique_repo), "kiro")
     runner.env["KIRO_HOME"] = "kiro-rel"
 
     result = runner.run("--global", "install", "--client", "kiro")
 
     assert result.returncode == 0, result.stderr
-    assert "(settings-root-relative); set KIRO_HOME to an absolute path, or unset it" in result.stderr
+    assert (
+        "(settings-root-relative); set KIRO_HOME to an absolute path, or unset it"
+        in result.stderr
+    )
     assert not (repo / "kiro-rel").exists()
     row = _row(runner)
     assert row["state"] == "not-armed"
@@ -123,13 +162,18 @@ def test_a_root_inside_the_repository_is_refused(
     result = runner.run("--global", "install", "--client", "kiro")
 
     assert result.returncode == 0, result.stderr
-    assert f"which lies inside the repository this command runs in {INSIDE}; {remedy}" in result.stderr
+    assert (
+        f"which lies inside the repository this command runs in {INSIDE}; {remedy}"
+        in result.stderr
+    )
     assert list(inside.iterdir()) == []
     row = _row(runner)
     assert row["state"] == "not-armed"
     assert _causes(row) == [("kiro", "settings-root-in-workspace")]
     [message] = [entry["message"] for entry in row["arming"]]
-    assert message.endswith(f"which lies inside the repository this command runs in; {remedy}")
+    assert message.endswith(
+        f"which lies inside the repository this command runs in; {remedy}"
+    )
     assert remedy in runner.plain("--global", "status").stderr
 
     # Positive control: the same run with the root outside the repository writes.
@@ -138,8 +182,13 @@ def test_a_root_inside_the_repository_is_refused(
     runner.env["KIRO_HOME"] = str(outside)
     result = runner.run("--global", "install", "--client", "kiro")
     assert "settings-root" not in result.stderr
-    assert json.loads((outside / "settings" / "cli.json").read_text(encoding="utf-8")) == KIRO
-    assert not [cause for _, cause in _causes(_row(runner)) if cause.startswith("settings-root")]
+    assert (
+        json.loads((outside / "settings" / "cli.json").read_text(encoding="utf-8"))
+        == KIRO
+    )
+    assert not [
+        cause for _, cause in _causes(_row(runner)) if cause.startswith("settings-root")
+    ]
 
 
 def test_every_run_under_a_refused_root_names_its_cause_once(
@@ -153,8 +202,14 @@ def test_every_run_under_a_refused_root_names_its_cause_once(
         result = runner.run("--global", command)
 
         assert result.returncode == 0, result.stderr
-        assert result.stderr.count("(settings-root-relative)") == 1, (command, result.stderr)
-        assert "(settings-root-relative); set KIRO_HOME to an absolute path, or unset it" in result.stderr
+        assert result.stderr.count("(settings-root-relative)") == 1, (
+            command,
+            result.stderr,
+        )
+        assert (
+            "(settings-root-relative); set KIRO_HOME to an absolute path, or unset it"
+            in result.stderr
+        )
         # The root refusal is the cause, so the nothing-applies note stays out.
         assert "no-applicable-settings" not in result.stderr
     assert not (repo / "kiro-rel").exists()
@@ -194,7 +249,11 @@ def test_a_file_the_fence_refuses_is_never_read(
 
     assert result.returncode == 0, result.stderr
     assert result.stderr.count(INSIDE) == 1, result.stderr
-    [row] = [item for item in runner.json("--global", "status", timeout=30)["items"] if item["name"] == "team"]
+    [row] = [
+        item
+        for item in runner.json("--global", "status", timeout=30)["items"]
+        if item["name"] == "team"
+    ]
     assert row["state"] == "not-armed"
     assert _causes(row) == [("kiro", "settings-root-in-workspace")]
 
@@ -204,12 +263,18 @@ def test_a_root_linked_into_the_repository_names_the_link(
     grim_binary: Path, grim_home: Path, repo: Path, unique_repo: str
 ) -> None:
     """No variable put the file inside, so the remedy names none and says where to run from."""
-    team = make_settings(f"{unique_repo}/team", "1", {"description": "team defaults", "claude": {"model": "sonnet"}})
+    team = make_settings(
+        f"{unique_repo}/team",
+        "1",
+        {"description": "team defaults", "claude": {"model": "sonnet"}},
+    )
     runner = _locked(grim_binary, grim_home, repo, team, "claude")
     dotfiles = repo / "dotfiles" / ".claude"
     dotfiles.mkdir(parents=True)
     (runner.home / ".claude").symlink_to(dotfiles, target_is_directory=True)
-    decline = f"which links into the repository this command runs in {INSIDE}; {FROM_OUTSIDE}"
+    decline = (
+        f"which links into the repository this command runs in {INSIDE}; {FROM_OUTSIDE}"
+    )
 
     result = runner.run("--global", "install")
 
@@ -222,7 +287,9 @@ def test_a_root_linked_into_the_repository_names_the_link(
     assert row["state"] == "not-armed"
     assert _causes(row) == [("claude", "settings-root-in-workspace")]
     [message] = [entry["message"] for entry in row["arming"]]
-    assert message.endswith(f"which links into the repository this command runs in; {FROM_OUTSIDE}")
+    assert message.endswith(
+        f"which links into the repository this command runs in; {FROM_OUTSIDE}"
+    )
     plain = runner.plain("--global", "status").stderr
     assert FROM_OUTSIDE in plain
     assert "CLAUDE_CONFIG_DIR" not in plain
@@ -234,7 +301,9 @@ def test_a_dropped_client_the_fence_withholds_is_not_kept_modified(
     """A narrowing update leaves a fenced client's value recorded, and reports no user edit for it."""
     team = _package(unique_repo)
     both = {"clients": json.dumps(["kiro", "copilot"])}
-    write_config(grim_home, settings={"team": team.fq}, options=both, experimental_settings=True)
+    write_config(
+        grim_home, settings={"team": team.fq}, options=both, experimental_settings=True
+    )
     runner = GrimRunner(grim_binary, grim_home, cwd=repo)
     copilot = tmp_path / "copilot-out"
     copilot.mkdir()
@@ -242,7 +311,12 @@ def test_a_dropped_client_the_fence_withholds_is_not_kept_modified(
     runner.run("--global", "lock")
     planted = _moved_inside(runner, repo, tmp_path)
     narrowed = {"clients": json.dumps(["copilot"])}
-    write_config(grim_home, settings={"team": team.fq}, options=narrowed, experimental_settings=True)
+    write_config(
+        grim_home,
+        settings={"team": team.fq},
+        options=narrowed,
+        experimental_settings=True,
+    )
 
     result = runner.run("--global", "update", format="json")
 
@@ -251,7 +325,9 @@ def test_a_dropped_client_the_fence_withholds_is_not_kept_modified(
     row = _install_row(result)
     assert (row["reaped_clients"], row["kept_modified_clients"]) == ([], [])
     assert json.loads(planted.read_text(encoding="utf-8")) == KIRO
-    assert "kiro" in [output["client"] for record in _records(runner) for output in record["outputs"]]
+    assert "kiro" in [
+        output["client"] for record in _records(runner) for output in record["outputs"]
+    ]
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs a FIFO")
@@ -261,7 +337,9 @@ def test_status_never_reads_a_refused_file_of_a_client_no_longer_selected(
     """A recorded client dropped from the selection is held to the fence too, before any read of its file."""
     team = _package(unique_repo)
     both = {"clients": json.dumps(["kiro", "copilot"])}
-    write_config(grim_home, settings={"team": team.fq}, options=both, experimental_settings=True)
+    write_config(
+        grim_home, settings={"team": team.fq}, options=both, experimental_settings=True
+    )
     runner = GrimRunner(grim_binary, grim_home, cwd=repo)
     copilot = tmp_path / "copilot-out"
     copilot.mkdir()
@@ -269,13 +347,24 @@ def test_status_never_reads_a_refused_file_of_a_client_no_longer_selected(
     runner.run("--global", "lock")
     planted = _moved_inside(runner, repo, tmp_path)
     narrowed = {"clients": json.dumps(["copilot"])}
-    write_config(grim_home, settings={"team": team.fq}, options=narrowed, experimental_settings=True)
+    write_config(
+        grim_home,
+        settings={"team": team.fq},
+        options=narrowed,
+        experimental_settings=True,
+    )
     runner.run("--global", "update")
-    assert "kiro" in [output["client"] for record in _records(runner) for output in record["outputs"]]
+    assert "kiro" in [
+        output["client"] for record in _records(runner) for output in record["outputs"]
+    ]
     planted.unlink()
     os.mkfifo(planted)
 
-    [row] = [item for item in runner.json("--global", "status", timeout=30)["items"] if item["name"] == "team"]
+    [row] = [
+        item
+        for item in runner.json("--global", "status", timeout=30)["items"]
+        if item["name"] == "team"
+    ]
     plain = runner.plain("--global", "status", timeout=30)
 
     assert row["state"] == "not-armed"
@@ -288,7 +377,9 @@ def test_a_refused_client_is_named_once_when_its_package_is_read(
     grim_binary: Path, grim_home: Path, repo: Path, tmp_path: Path, unique_repo: str
 ) -> None:
     """Another client's missing value makes the run read the package; the refused client is still named once."""
-    runner = _locked(grim_binary, grim_home, repo, _package(unique_repo), "copilot", "kiro")
+    runner = _locked(
+        grim_binary, grim_home, repo, _package(unique_repo), "copilot", "kiro"
+    )
     copilot = tmp_path / "copilot-out"
     copilot.mkdir()
     runner.env["COPILOT_HOME"] = str(copilot)
@@ -299,13 +390,18 @@ def test_a_refused_client_is_named_once_when_its_package_is_read(
 
     assert result.returncode == 0, result.stderr
     assert result.stderr.count(INSIDE) == 1, result.stderr
-    assert json.loads((copilot / "settings.json").read_text(encoding="utf-8")) == COPILOT
+    assert (
+        json.loads((copilot / "settings.json").read_text(encoding="utf-8")) == COPILOT
+    )
     assert json.loads(planted.read_text(encoding="utf-8")) == KIRO
 
 
 @pytest.mark.parametrize(
     ("client", "variable", "file", "document"),
-    [("copilot", "COPILOT_HOME", "settings.json", COPILOT), ("kiro", "KIRO_HOME", "settings/cli.json", KIRO)],
+    [
+        ("copilot", "COPILOT_HOME", "settings.json", COPILOT),
+        ("kiro", "KIRO_HOME", "settings/cli.json", KIRO),
+    ],
 )
 def test_a_recorded_value_stays_when_its_root_moves_into_the_repository(
     grim_binary: Path,
@@ -334,7 +430,10 @@ def test_a_recorded_value_stays_when_its_root_moves_into_the_repository(
     result = runner.run("--global", "install", "--client", client)
 
     assert result.returncode == 0, result.stderr
-    assert f"{INSIDE}; set {variable} to a path outside this repository, or unset it" in result.stderr
+    assert (
+        f"{INSIDE}; set {variable} to a path outside this repository, or unset it"
+        in result.stderr
+    )
     assert result.stderr.count(INSIDE) == 1, result.stderr
     assert planted.read_text(encoding="utf-8") == "{}"
     assert _records(runner) == [before]
@@ -361,7 +460,10 @@ def test_uninstall_leaves_a_file_inside_the_repository(
     result = runner.run("--global", "uninstall", "settings", "team")
 
     assert result.returncode == 0, result.stderr
-    assert "(settings-root-in-workspace); set KIRO_HOME to a path outside this repository" in result.stderr
+    assert (
+        "(settings-root-in-workspace); set KIRO_HOME to a path outside this repository"
+        in result.stderr
+    )
     assert json.loads(planted.read_text(encoding="utf-8")) == KIRO
 
 

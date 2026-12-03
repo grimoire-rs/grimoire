@@ -3,6 +3,7 @@
 """`grim status --check` reads a dependency row's reference from edges the
 user's own store lists, never from the lock alone (CWE-345), and answers a key
 several references require only where they name one digest."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -21,7 +22,9 @@ from src.registry import REGISTRY_HOST, PublishedArtifact, retag
 
 def _skill(unique_repo: str, name: str, body: str) -> PublishedArtifact:
     text = f"---\nname: {name}\ndescription: d\n---\n# {body}\n"
-    return make_artifact(f"{unique_repo}/{name}", "skill", {f"{name}/SKILL.md": text}, tag="1")
+    return make_artifact(
+        f"{unique_repo}/{name}", "skill", {f"{name}/SKILL.md": text}, tag="1"
+    )
 
 
 def _edited_edge(lock: str, unique_repo: str, old: PublishedArtifact) -> str:
@@ -29,7 +32,9 @@ def _edited_edge(lock: str, unique_repo: str, old: PublishedArtifact) -> str:
 
 
 def _planted_parent(lock: str, unique_repo: str, old: PublishedArtifact) -> str:
-    return lock + f'''
+    return (
+        lock
+        + f'''
 [[skill]]
 name = "planted"
 pinned = "{REGISTRY_HOST}/{unique_repo}/planted@sha256:{"f" * 64}"
@@ -39,9 +44,12 @@ kind = "skill"
 name = "dep"
 id = "{REGISTRY_HOST}/{unique_repo}/dep:1@{old.digest}"
 '''
+    )
 
 
-@pytest.mark.parametrize("forge", [_edited_edge, _planted_parent], ids=["edited-edge", "planted-parent"])
+@pytest.mark.parametrize(
+    "forge", [_edited_edge, _planted_parent], ids=["edited-edge", "planted-parent"]
+)
 def test_status_check_answers_no_dependency_row_on_an_edge_the_store_does_not_list(
     grim_at, project_dir: Path, registry: str, unique_repo: str, forge
 ) -> None:
@@ -62,14 +70,22 @@ def test_status_check_answers_no_dependency_row_on_an_edge_the_store_does_not_li
     _skill(unique_repo, "dep", "v2")
 
     def dep_answer() -> bool | None:
-        result = runner.json("--registry", f"{REGISTRY_HOST}/{unique_repo}", "status", "--check")
+        result = runner.json(
+            "--registry", f"{REGISTRY_HOST}/{unique_repo}", "status", "--check"
+        )
         assert result["checked"] is True
-        return next(r["update_available"] for r in result["items"] if r["name"] == "dep")
+        return next(
+            r["update_available"] for r in result["items"] if r["name"] == "dep"
+        )
 
     assert dep_answer() is True
 
     lock = project_dir / "grimoire.lock"
-    lock.write_text(forge(lock.read_text(encoding="utf-8"), unique_repo, old), encoding="utf-8", newline="\n")
+    lock.write_text(
+        forge(lock.read_text(encoding="utf-8"), unique_repo, old),
+        encoding="utf-8",
+        newline="\n",
+    )
 
     assert dep_answer() is None
 
@@ -95,7 +111,9 @@ def test_status_check_answers_null_where_a_keys_references_name_different_digest
                 f"{unique_repo}/{name}",
                 "1",
                 "skill",
-                {f"{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n# {name}\n"},
+                {
+                    f"{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n# {name}\n"
+                },
                 [("skill", "x", wanted.fq)],
             ).fq
             for name, wanted in (("p", x1), ("q", x2))
@@ -105,7 +123,11 @@ def test_status_check_answers_null_where_a_keys_references_name_different_digest
         b1 = make_bundle(f"{unique_repo}/b1", [("skill", "x", x1.fq)], tag="1")
         b2 = make_bundle(f"{unique_repo}/b2", [("skill", "x", x2.fq)], tag="1")
         # The lock lists bundles by binding, so `a2` puts x:2's bundle first.
-        bundles = {"b1": b1.fq, "b2": b2.fq} if shape == "b1-first" else {"a2": b2.fq, "b1": b1.fq}
+        bundles = (
+            {"b1": b1.fq, "b2": b2.fq}
+            if shape == "b1-first"
+            else {"a2": b2.fq, "b1": b1.fq}
+        )
         write_config(project_dir, skills={"x": x2.fq}, bundles=bundles)
     runner = grim_at(project_dir)
     runner.run("lock")
@@ -118,9 +140,13 @@ def test_status_check_answers_null_where_a_keys_references_name_different_digest
     plain = runner.plain(*scope, "status", "--check")
 
     assert result["checked"] is True
-    assert [r["update_available"] for r in result["items"] if r["name"] == "x"] == [None]
+    assert [r["update_available"] for r in result["items"] if r["name"] == "x"] == [
+        None
+    ]
     assert f"{x1.fq} and {x2.fq} name different digests" in plain.stderr, plain.stderr
-    assert "`grim update` exits 78 until grimoire.toml declares one" in plain.stderr, plain.stderr
+    assert "`grim update` exits 78 until grimoire.toml declares one" in plain.stderr, (
+        plain.stderr
+    )
     assert "tag moved" not in plain.stderr, plain.stderr
     assert runner.run("update", "--", "x", check=False).returncode == 78
 
@@ -152,7 +178,10 @@ def test_status_check_answers_a_range_claimed_row_by_its_lines_target_tag(
     files = {"x/SKILL.md": "---\nname: x\ndescription: d\n---\n# x\n"}
     for version in ("1.0.0", release):
         publish_release(repo, version, files)
-    low_claim, high_claim = f"{REGISTRY_HOST}/{repo}:1", f"{REGISTRY_HOST}/{repo}:{high}"
+    low_claim, high_claim = (
+        f"{REGISTRY_HOST}/{repo}:1",
+        f"{REGISTRY_HOST}/{repo}:{high}",
+    )
     parents = {
         name: make_dependent(
             f"{unique_repo}/{name}",
@@ -175,7 +204,9 @@ def test_status_check_answers_a_range_claimed_row_by_its_lines_target_tag(
     plain = runner.plain(*scope, "status", "--check")
 
     assert result["checked"] is True
-    assert [r["update_available"] for r in result["items"] if r["name"] == "x"] == [answer]
+    assert [r["update_available"] for r in result["items"] if r["name"] == "x"] == [
+        answer
+    ]
     if answer is None:
         split = f"{low_claim} and {high_claim} name different digests; `grim update` exits 78 until grimoire.toml declares one"
         assert split in plain.stderr, plain.stderr
@@ -192,7 +223,9 @@ def test_status_check_answers_a_range_claimed_row_by_its_lines_target_tag(
 
 def _skill_at(unique_repo: str, name: str, tag: str, body: str) -> PublishedArtifact:
     text = f"---\nname: {name}\ndescription: d\n---\n# {body}\n"
-    return make_artifact(f"{unique_repo}/{name}", "skill", {f"{name}/SKILL.md": text}, tag=tag)
+    return make_artifact(
+        f"{unique_repo}/{name}", "skill", {f"{name}/SKILL.md": text}, tag=tag
+    )
 
 
 def _x_answer(runner, unique_repo: str) -> tuple[bool | None, str]:
@@ -236,7 +269,10 @@ def test_status_check_answers_a_bare_declaration_by_the_claim_it_yields_to(
     shipped = publish_release(repo, "2.7.0", files)
     answer, stderr = _x_answer(runner, unique_repo)
     assert answer is True, stderr
-    assert "update available: skill 'x': `grim update -- x` moves its pin, or says why it cannot" in stderr, stderr
+    assert (
+        "update available: skill 'x': `grim update -- x` moves its pin, or says why it cannot"
+        in stderr
+    ), stderr
     runner.run("update", "--", "x")
     assert shipped.digest in lock.read_text(encoding="utf-8")
 
@@ -277,7 +313,10 @@ def test_status_check_answers_a_bare_declaration_by_its_claim_beside_a_literal(
     shipped = publish_release(repo, "2.7.0", files)
     answer, stderr = _x_answer(runner, unique_repo)
     assert answer is True, stderr
-    assert "update available: skill 'x': `grim update -- x` moves its pin, or says why it cannot" in stderr, stderr
+    assert (
+        "update available: skill 'x': `grim update -- x` moves its pin, or says why it cannot"
+        in stderr
+    ), stderr
     runner.run("update", "--", "x")
     assert shipped.digest in lock.read_text(encoding="utf-8")
 

@@ -7,6 +7,7 @@ it; with no such edge the fixed kind order is kept. `pin = true` is accepted on
 every kind and freezes the entry's `requires`. A cycle refuses the whole batch
 (65) before anything is pushed.
 """
+
 from __future__ import annotations
 
 import json
@@ -79,17 +80,29 @@ def test_requires_order(
     _skill(project_dir, "a")
     _skill(project_dir, "b")
     plain = _manifest(
-        project_dir, registry, unique_repo + "/control", _entry("skills", "a") + _entry("skills", "b")
+        project_dir,
+        registry,
+        unique_repo + "/control",
+        _entry("skills", "a") + _entry("skills", "b"),
     )
     runner = grim_at(project_dir)
-    assert _names(runner.json("publish", "--manifest", str(plain))["items"]) == ["a", "b"]
+    assert _names(runner.json("publish", "--manifest", str(plain))["items"]) == [
+        "a",
+        "b",
+    ]
 
     # a requires b: b is released first.
     _skill(project_dir, "a", {"skills.b": "./b:0.1.0"})
     edge = _manifest(
-        project_dir, registry, unique_repo, _entry("skills", "a") + _entry("skills", "b")
+        project_dir,
+        registry,
+        unique_repo,
+        _entry("skills", "a") + _entry("skills", "b"),
     )
-    assert _names(runner.json("publish", "--manifest", str(edge))["items"]) == ["b", "a"]
+    assert _names(runner.json("publish", "--manifest", str(edge))["items"]) == [
+        "b",
+        "a",
+    ]
 
 
 def test_requires_order_keeps_kind_order_as_tie_break(
@@ -105,7 +118,10 @@ def test_requires_order_keeps_kind_order_as_tie_break(
         project_dir,
         registry,
         unique_repo,
-        _entry("skills", "a") + _entry("skills", "c") + _entry("rules", "r") + _entry("mcp", "m"),
+        _entry("skills", "a")
+        + _entry("skills", "c")
+        + _entry("rules", "r")
+        + _entry("mcp", "m"),
     )
     rows = grim_at(project_dir).json("publish", "--manifest", str(manifest))["items"]
     assert _names(rows) == ["c", "r", "m", "a"]
@@ -128,7 +144,9 @@ def test_pin_accepted_on_skill(
     # b went first, so a's edge froze to the digest b was just pushed under.
     assert _names(rows) == ["b", "a"]
     requires = fetch_manifest(f"{unique_repo}/p/a", VERSION)["layers"][1]
-    members = json.loads(fetch_blob(f"{unique_repo}/p/a", requires["digest"]))["members"]
+    members = json.loads(fetch_blob(f"{unique_repo}/p/a", requires["digest"]))[
+        "members"
+    ]
     assert members[0]["id"].endswith(f"@{by_name['b']['digest']}")
 
 
@@ -161,7 +179,9 @@ def test_batch_cycle_refused(
         unique_repo,
         _entry("skills", "a") + _entry("skills", "b") + _entry("skills", "free"),
     )
-    result = grim_at(project_dir).run("publish", "--manifest", str(manifest), check=False)
+    result = grim_at(project_dir).run(
+        "publish", "--manifest", str(manifest), check=False
+    )
     assert result.returncode == 65, result.stderr
     assert "cycle" in result.stderr
     # Nothing was pushed, not even the entry outside the cycle.
@@ -180,7 +200,9 @@ def _publish_rows(runner, manifest: Path, *flags: str) -> dict[str, dict]:
 
 def _baked_requirement(unique_repo: str, name: str, version: str) -> str:
     requires = fetch_manifest(f"{unique_repo}/p/{name}", version)["layers"][1]
-    members = json.loads(fetch_blob(f"{unique_repo}/p/{name}", requires["digest"]))["members"]
+    members = json.loads(fetch_blob(f"{unique_repo}/p/{name}", requires["digest"]))[
+        "members"
+    ]
     return members[0]["id"]
 
 
@@ -209,7 +231,10 @@ def test_dry_run_pins_a_new_pinned_bundle_member(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
     _skill(project_dir, "b")
-    _write(project_dir / "bundles/s.toml", 'description = "d"\n\n[skills]\nb = "./b:latest"\n')
+    _write(
+        project_dir / "bundles/s.toml",
+        'description = "d"\n\n[skills]\nb = "./b:latest"\n',
+    )
     manifest = _manifest(
         project_dir,
         registry,
@@ -251,7 +276,9 @@ def test_dry_run_digest_matches_the_publish_after_a_member_edit(
     dry = _publish_rows(runner, manifest, "--dry-run", "--version", "0.2.0")
     real = _publish_rows(runner, manifest, "--version", "0.2.0")
     assert dry["a"]["digest"] == real["a"]["digest"]
-    assert _baked_requirement(unique_repo, "a", "0.2.0").endswith(f"@{real['b']['digest']}")
+    assert _baked_requirement(unique_repo, "a", "0.2.0").endswith(
+        f"@{real['b']['digest']}"
+    )
 
 
 def test_pinned_publish_refuses_before_push_without_the_member_tag(
@@ -286,7 +313,9 @@ def test_dry_run_digest_matches_the_publish_on_a_backport(
         _INHERITED,
     )
     runner = grim_at(project_dir)
-    runner.json("publish", "--manifest", str(manifest), "--version", "0.2.0", "--only", "b")
+    runner.json(
+        "publish", "--manifest", str(manifest), "--version", "0.2.0", "--only", "b"
+    )
 
     dry = _publish_rows(runner, manifest, "--dry-run")
     real = _publish_rows(runner, manifest)
@@ -306,7 +335,9 @@ def test_second_run_of_a_pinned_manifest_skips_every_entry(
     )
     runner = grim_at(project_dir)
     runner.json("publish", "--manifest", str(manifest))
-    result = runner.run("publish", "--manifest", str(manifest), format="json", check=False)
+    result = runner.run(
+        "publish", "--manifest", str(manifest), format="json", check=False
+    )
     assert result.returncode == 0, result.stderr
     assert {r["status"] for r in json.loads(result.stdout)["items"]} == {"skipped"}
 
@@ -335,4 +366,6 @@ def test_a_skipped_member_is_pinned_from_the_registry(
     real = _publish_rows(runner, second)
     assert real["b"]["status"] == "skipped"
     assert dry["a"]["digest"] == real["a"]["digest"]
-    assert _baked_requirement(unique_repo, "a", "0.2.0").endswith(f"@{published['b']['digest']}")
+    assert _baked_requirement(unique_repo, "a", "0.2.0").endswith(
+        f"@{published['b']['digest']}"
+    )

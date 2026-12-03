@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim describe` acceptance tests — manifest-level metadata, no blob pull."""
+
 from __future__ import annotations
 
 import json
@@ -32,7 +33,9 @@ FULL_ANNOTATIONS = {
 }
 
 
-def _publish(registry: str, unique_repo: str, *, tags=("latest",), annotations=None) -> str:
+def _publish(
+    registry: str, unique_repo: str, *, tags=("latest",), annotations=None
+) -> str:
     """Publish a describe-demo skill under one or more tags; return its ref."""
     repo = f"{unique_repo}/skills/describe-demo"
     for tag in tags:
@@ -69,7 +72,10 @@ def test_describe_json_reports_all_curated_fields(
     assert doc["replaced_by"] == "ghcr.io/acme/skills/describe-demo-2"
     assert doc["digest"].startswith("sha256:")
     # The verbatim annotation map is carried whole.
-    assert doc["annotations"]["com.grimoire.replaced-by"] == "ghcr.io/acme/skills/describe-demo-2"
+    assert (
+        doc["annotations"]["com.grimoire.replaced-by"]
+        == "ghcr.io/acme/skills/describe-demo-2"
+    )
     # git-provenance keys are absent here ⇒ explicit null (always-present policy).
     assert doc["revision"] is None
     assert doc["created"] is None
@@ -124,10 +130,14 @@ def test_describe_deprecated_and_replaced_by_together(
 def test_describe_plain_is_key_value_table(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
-    ref = _publish(registry, unique_repo, tags=("latest", "1.0.0"), annotations=FULL_ANNOTATIONS)
+    ref = _publish(
+        registry, unique_repo, tags=("latest", "1.0.0"), annotations=FULL_ANNOTATIONS
+    )
     runner = grim_at(project_dir)
     out = runner.plain("describe", ref).stdout
-    assert out.splitlines()[0].startswith("Key"), "flat key/value table like grim context"
+    assert out.splitlines()[0].startswith("Key"), (
+        "flat key/value table like grim context"
+    )
     assert "skill" in out
     assert "1.0.0,latest" in out, "tags comma-joined"
 
@@ -145,7 +155,9 @@ def test_describe_has_description_true_when_companion_present(
 
     doc = runner.json("describe", f"{registry}/{repo}:latest")
     assert doc["has_description"] is True
-    assert "__grimoire" not in doc["tags"], "the internal companion tag stays hidden from tags[]"
+    assert "__grimoire" not in doc["tags"], (
+        "the internal companion tag stays hidden from tags[]"
+    )
 
 
 def test_describe_has_description_false_when_absent(
@@ -182,7 +194,9 @@ def test_describe_unknown_flag_exits_64_without_json(
     ref = f"localhost:5000/grim-test/{uuid.uuid4().hex[:12]}/skills/x:latest"
     result = runner.run("--format", "json", "describe", ref, "--bogus", check=False)
     assert result.returncode == 64
-    assert result.stdout == "", f"no JSON document before the parse boundary: {result.stdout!r}"
+    assert result.stdout == "", (
+        f"no JSON document before the parse boundary: {result.stdout!r}"
+    )
     assert result.stderr.strip(), "clap usage message on stderr"
 
 
@@ -194,7 +208,10 @@ def _push_with_requires_layer(repo: str, layer: bytes) -> str:
     push_manifest(
         repo,
         "1",
-        [(LAYER_MEDIA_TYPE, tar_of({"req/SKILL.md": SKILL_DOC})), (REQUIRES_LAYER_TYPE, layer)],
+        [
+            (LAYER_MEDIA_TYPE, tar_of({"req/SKILL.md": SKILL_DOC})),
+            (REQUIRES_LAYER_TYPE, layer),
+        ],
         {"com.grimoire.kind": "skill"},
     )
     return f"{repo}:1"

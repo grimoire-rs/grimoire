@@ -7,6 +7,7 @@ A skill, rule, agent, hook or mcp source that declares `requires` is pushed as
 (canonical bytes, no descriptor annotations, never compressed). A source that
 declares nothing is pushed exactly as before.
 """
+
 from __future__ import annotations
 
 import json
@@ -35,11 +36,15 @@ BASELINE = (
 
 def _write(p: Path, body: str) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(body.encode())  # no CRLF translation on Windows: digests pin exact bytes
+    p.write_bytes(
+        body.encode()
+    )  # no CRLF translation on Windows: digests pin exact bytes
     return p
 
 
-def _dependent_skill(root: Path, requires: dict[str, str], name: str = "gws-drive") -> Path:
+def _dependent_skill(
+    root: Path, requires: dict[str, str], name: str = "gws-drive"
+) -> Path:
     """A skill whose frontmatter declares ``grim.requires.<table>.<binding>`` keys."""
     meta = "".join(f'  grim.requires.{key}: "{ref}"\n' for key, ref in requires.items())
     _write(
@@ -92,7 +97,12 @@ def test_two_layer_release(
     # Compression applies to the content layer only; the requires layer is
     # the same canonical document, never encoded.
     runner.json(
-        "release", str(skill), f"{reference}:1.1.0", "--no-cascade", "--compression", "gzip"
+        "release",
+        str(skill),
+        f"{reference}:1.1.0",
+        "--no-cascade",
+        "--compression",
+        "gzip",
     )
     gz_content, gz_requires = fetch_manifest(repo_path, "1.1.0")["layers"]
     assert gz_content["mediaType"] == GZIP_TYPE
@@ -129,9 +139,9 @@ def test_pin_freezes_requires(
     # Positive control: without --pin the same source keeps the relative id.
     runner.json("release", str(skill), f"{reference}:1.0.1", "--no-cascade")
     unpinned = fetch_manifest(repo_path, "1.0.1")["layers"][1]
-    assert json.loads(fetch_blob(repo_path, unpinned["digest"]))["members"][0]["id"] == (
-        "./gws-shared:1"
-    )
+    assert json.loads(fetch_blob(repo_path, unpinned["digest"]))["members"][0][
+        "id"
+    ] == ("./gws-shared:1")
 
 
 def test_rerelease_dependent_adopted(
@@ -158,7 +168,9 @@ def test_rerelease_dependent_adopted(
     changed = _dependent_skill(
         project_dir / "changed", {"skills.gws-shared": "./gws-shared:2"}
     )
-    refused = runner.run("release", str(changed), reference, "--no-cascade", check=False)
+    refused = runner.run(
+        "release", str(changed), reference, "--no-cascade", check=False
+    )
     assert refused.returncode == 65, refused.stderr
     assert tag_digest(repo_path, "1.0.0") == first["manifest_digest"]
 
@@ -182,13 +194,20 @@ def test_mcp_release_keeps_tag_exists(
     assert fetch_blob(repo_path, requires["digest"]) == members_layer(
         [("skill", "helper", "./helper:1")]
     )
-    assert runner.json("release", str(src), reference, "--no-cascade", "--kind", "mcp")["manifest_digest"] == first["manifest_digest"]
+    assert (
+        runner.json("release", str(src), reference, "--no-cascade", "--kind", "mcp")[
+            "manifest_digest"
+        ]
+        == first["manifest_digest"]
+    )
 
     other = _write(
         project_dir / "other/gdrive.toml",
         base + '[requires.skills]\nhelper = "./helper:2"\n',
     )
-    refused = runner.run("release", str(other), reference, "--no-cascade", "--kind", "mcp", check=False)
+    refused = runner.run(
+        "release", str(other), reference, "--no-cascade", "--kind", "mcp", check=False
+    )
     assert refused.returncode == 65, refused.stderr
     assert tag_digest(repo_path, "1.0.0") == first["manifest_digest"]
 
@@ -205,7 +224,11 @@ def test_unresolvable_ref_refused(
     # Climbs above the registry root of the release target.
     bad = _dependent_skill(project_dir / "bad", {"skills.dep": "../../../../../dep:1"})
     result = runner.run(
-        "release", str(bad), f"{registry}/{repo_path}:2.0.0", "--no-cascade", check=False
+        "release",
+        str(bad),
+        f"{registry}/{repo_path}:2.0.0",
+        "--no-cascade",
+        check=False,
     )
     assert result.returncode == 65, result.stderr
     assert "does not resolve" in result.stderr

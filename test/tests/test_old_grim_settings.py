@@ -84,7 +84,9 @@ def test_old_grim_rejects_a_lock_with_a_settings_table(old):
     (old.cwd / "grimoire.lock").write_text(
         _LOCK_HEAD
         + f'[[skill]]\nname = "a"\npinned = "{ref}"\n\n'
-        + f'[[settings]]\nname = "s"\npinned = "localhost:5000/x/s@sha256:{"2" * 64}"\n', encoding="utf-8", newline="\n"
+        + f'[[settings]]\nname = "s"\npinned = "localhost:5000/x/s@sha256:{"2" * 64}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
     result = old.run("status", check=False)
@@ -103,7 +105,9 @@ def test_old_grim_rejects_a_config_with_a_settings_table(old):
 
 
 def test_old_grim_rejects_the_experimental_settings_key(old):
-    write_config(old.cwd, skills={"a": "localhost:5000/x/a:1"}, experimental_settings=True)
+    write_config(
+        old.cwd, skills={"a": "localhost:5000/x/a:1"}, experimental_settings=True
+    )
 
     result = old.run("status", check=False)
 
@@ -143,9 +147,9 @@ def test_old_grim_rejects_a_requires_edge_to_settings(old, registry, unique_repo
 
     assert result.returncode == 65, result.stderr
     assert "expected a single-layer artifact, manifest has 2 layers" in result.stderr
-    assert (old.cwd / "grimoire.toml").read_text(encoding="utf-8") == declaration.replace(
-        "[skills]\n", f'[skills]\nparent = "{parent.fq}"\n', 1
-    )
+    assert (old.cwd / "grimoire.toml").read_text(
+        encoding="utf-8"
+    ) == declaration.replace("[skills]\n", f'[skills]\nparent = "{parent.fq}"\n', 1)
     lock = (old.cwd / "grimoire.lock").read_text(encoding="utf-8")
     assert lock.count("name = ") == 1 and f'pinned = "{parent.pinned}"' in lock, lock
     assert list((old.cwd / ".claude").iterdir()) == []
@@ -177,7 +181,10 @@ def _global_state(kind: str) -> str:
                     "outputs": [
                         {
                             "client": "claude",
-                            "target": {"anchor": "claude-root", "relative": "settings.json"},
+                            "target": {
+                                "anchor": "claude-root",
+                                "relative": "settings.json",
+                            },
                             "content_hash": f"sha256:{'4' * 64}",
                             "entry": "/model",
                         }
@@ -217,7 +224,9 @@ def test_old_grim_hook_allow_drops_settings_consent_keys(old, registry, unique_r
     assert hook_keys, record  # positive control: allow recorded the hook
     settings_key = f"settings:s@{REGISTRY_HOST}/{unique_repo}/s"
     record["hooks"] = [*hook_keys, settings_key]
-    records[0].write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
+    records[0].write_text(
+        json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
 
     old.run("hook", "allow")
 

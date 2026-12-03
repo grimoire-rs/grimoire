@@ -17,6 +17,7 @@ asserts on an empty scope: `items == []` is what the stub already returns. Each
 test either asserts the presence of a real row, or asserts a stderr line the
 stub never emits.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -31,7 +32,8 @@ from src.helpers import make_artifact, write_config
 # POSIX-only for the same reason `test_hook_arming.py` is: arming a hook writes
 # a `sh` launcher and a POSIX one-liner, and every test here arms one.
 pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="the hook launcher and its registered command are POSIX-only in v1"
+    os.name == "nt",
+    reason="the hook launcher and its registered command are POSIX-only in v1",
 )
 
 # Two entries on purpose: the report contract is one item per `[[hooks]]` entry,
@@ -294,7 +296,9 @@ def test_hook_list_writes_nothing_and_reports_a_missing_launcher_on_the_empty_pa
         "sha256": None,
         "state": "missing",
     }
-    assert not (Path(runner.grim_home) / "hooks").exists(), "hook list created something"
+    assert not (Path(runner.grim_home) / "hooks").exists(), (
+        "hook list created something"
+    )
 
 
 def test_hook_list_leaves_an_installed_launcher_and_table_untouched(
@@ -341,7 +345,9 @@ def test_a_directory_at_the_launcher_path_reads_launcher_path_occupied(
     install = runner.run("install")
     assert install.returncode == 0, install.stderr
     assert _rows(runner) == [], "an occupied launcher path must arm nothing"
-    assert (occupied / "keep").is_dir(), "grim must not touch what sits at the launcher path"
+    assert (occupied / "keep").is_dir(), (
+        "grim must not touch what sits at the launcher path"
+    )
 
     row = next(i for i in runner.json("status")["items"] if i["kind"] == "hook")
     assert row["state"] == "not-armed", row
@@ -349,6 +355,10 @@ def test_a_directory_at_the_launcher_path_reads_launcher_path_occupied(
     assert all(a["transient"] is False and a["message"] for a in row["arming"]), row
 
     listed = runner.json("hook", "list")
-    assert listed["launcher"] == {"path": str(occupied), "sha256": None, "state": "occupied"}
+    assert listed["launcher"] == {
+        "path": str(occupied),
+        "sha256": None,
+        "state": "occupied",
+    }
     assert {i["state"] for i in listed["items"]} == {"not-armed"}, listed["items"]
     assert (occupied / "keep").is_dir()

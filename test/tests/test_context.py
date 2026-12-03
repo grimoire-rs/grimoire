@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim context` acceptance tests — read-only resolution introspection."""
+
 from __future__ import annotations
 
 import hashlib
@@ -31,7 +32,9 @@ _OFFLINE_REGISTRY = "registry.example"
 def _project(project_dir: Path, registry: str) -> None:
     (project_dir / "grimoire.toml").write_text(
         f'[[registries]]\nalias = "test"\noci = "{registry}"\ndefault = true\n\n'
-        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+        "[skills]\n\n[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -58,7 +61,10 @@ def test_context_reports_scope_paths_clients_registries(
     assert "claude" in doc["clients"], doc["clients"]
     regs = doc["registries"]
     assert any(
-        r["alias"] == "test" and r["url"] == registry and r["default"] and r["kind"] == "registry"
+        r["alias"] == "test"
+        and r["url"] == registry
+        and r["default"]
+        and r["kind"] == "registry"
         for r in regs
     ), regs
     # `authenticated` is always present as a bool; the isolated HOME has no
@@ -79,7 +85,9 @@ def test_context_reports_an_unreadable_lock(
     points the diagnosis away from the actual fault.
     """
     _project(project_dir, registry)
-    (project_dir / "grimoire.lock").write_text("not a lock at all\n[[[\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.lock").write_text(
+        "not a lock at all\n[[[\n", encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
 
     doc = runner.json("context")
@@ -106,7 +114,9 @@ def test_context_registry_authenticated_from_docker_config(
     docker_dir.mkdir()
     # An `auths` entry for the host (namespace path stripped by the probe).
     (docker_dir / "config.json").write_text(
-        '{"auths": {"private.example.com": {"auth": "dXNlcjpwYXNz"}}}', encoding="utf-8", newline="\n"
+        '{"auths": {"private.example.com": {"auth": "dXNlcjpwYXNz"}}}',
+        encoding="utf-8",
+        newline="\n",
     )
 
     runner = grim_at(project_dir)
@@ -125,7 +135,9 @@ def test_context_global_scope(grim_at, project_dir: Path, grim_home: Path) -> No
     assert doc["config_path"] == str(grim_home / "grimoire.toml")
 
 
-def test_context_offline_flag_flips_source(grim_at, project_dir: Path, registry: str) -> None:
+def test_context_offline_flag_flips_source(
+    grim_at, project_dir: Path, registry: str
+) -> None:
     _project(project_dir, registry)
     runner = grim_at(project_dir)
     doc = runner.json("context", "--offline")
@@ -141,7 +153,9 @@ def test_context_outside_project_exits_79(grim_at, tmp_path: Path) -> None:
     assert result.returncode == 79, result.stderr
 
 
-def test_context_plain_is_key_value_table(grim_at, project_dir: Path, registry: str) -> None:
+def test_context_plain_is_key_value_table(
+    grim_at, project_dir: Path, registry: str
+) -> None:
     _project(project_dir, registry)
     runner = grim_at(project_dir)
     result = runner.plain("context")
@@ -161,11 +175,15 @@ def _filtered_project(project_dir: Path, registry: str = _OFFLINE_REGISTRY) -> N
         'include = ["acme/platform/**", "acme/tools/**"]\n'
         'exclude = ["acme/platform/legacy/**"]\n\n'
         f'[[registries]]\nalias = "plain"\noci = "{registry}/other"\n\n'
-        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+        "[skills]\n\n[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
-def test_context_reports_the_authored_browse_filters(grim_at, project_dir: Path) -> None:
+def test_context_reports_the_authored_browse_filters(
+    grim_at, project_dir: Path
+) -> None:
     """`registries[]` carries `include`/`exclude` verbatim, `[]` when unset.
 
     `grim context` is how a JSON-interface consumer learns what a browse
@@ -226,7 +244,9 @@ def test_context_registry_flag_reports_no_filter(grim_at, project_dir: Path) -> 
     assert regs[0]["exclude"] == [], regs
 
 
-def test_context_on_a_malformed_browse_filter_exits_78(grim_at, project_dir: Path) -> None:
+def test_context_on_a_malformed_browse_filter_exits_78(
+    grim_at, project_dir: Path
+) -> None:
     """`context` is the reference answer `grim search` was measured against (B1).
 
     The Block this pairs with was a `grim search` that swallowed an
@@ -263,7 +283,9 @@ def test_context_on_a_malformed_browse_filter_exits_78(grim_at, project_dir: Pat
         f"got: {result.stdout!r}"
     )
 
-    (project_dir / "grimoire.toml").write_text(broken.replace('acme/[', 'acme/**'), encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        broken.replace("acme/[", "acme/**"), encoding="utf-8", newline="\n"
+    )
     fixed = runner.json("context")
     assert [r["include"] for r in fixed["registries"]] == [["acme/**"]], (
         f"control: the only difference is the pattern itself; got: {fixed['registries']}"
@@ -291,7 +313,9 @@ def _one_include(project_dir: Path, pattern: str) -> None:
     """
     (project_dir / "grimoire.toml").write_text(
         f'[[registries]]\nalias = "acme"\noci = "{_OFFLINE_REGISTRY}/acme"\n'
-        f"default = true\ninclude = {json.dumps([pattern])}\n", encoding="utf-8", newline="\n"
+        f"default = true\ninclude = {json.dumps([pattern])}\n",
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -354,9 +378,7 @@ def test_context_rejects_uncompilable_filter_patterns(
     )
 
 
-def test_context_reports_the_authored_insecure_flag(
-    grim_at, project_dir: Path
-) -> None:
+def test_context_reports_the_authored_insecure_flag(grim_at, project_dir: Path) -> None:
     """`registries[].insecure` echoes the authored field, always present.
 
     It is the value `grim config get registry.<alias>.insecure` reads back,
@@ -368,7 +390,9 @@ def test_context_reports_the_authored_insecure_flag(
         '[[registries]]\nalias = "local"\noci = "localhost:5050/grimoire"\n'
         "insecure = true\ndefault = true\n\n"
         f'[[registries]]\nalias = "corp"\noci = "{_OFFLINE_REGISTRY}"\n\n'
-        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+        "[skills]\n\n[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -390,7 +414,9 @@ def test_context_registry_flag_reports_insecure_false(
     (project_dir / "grimoire.toml").write_text(
         '[[registries]]\nalias = "local"\noci = "localhost:5050/grimoire"\n'
         "insecure = true\ndefault = true\n\n"
-        "[skills]\n\n[rules]\n", encoding="utf-8", newline="\n"
+        "[skills]\n\n[rules]\n",
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
 
@@ -463,7 +489,9 @@ def test_context_reports_the_sync_state_of_an_index_source(
     assert catalog["generation"] == (DEFAULT_GENERATION if anchored else None)
     assert (catalog["fallbacks"], catalog["failures"]) == (0, 0)
     assert catalog["last_error"] is None and catalog["retry_after"] is None
-    assert len(kind_server.log) == requests, "context reads the sidecar and sends nothing"
+    assert len(kind_server.log) == requests, (
+        "context reads the sidecar and sends nothing"
+    )
 
 
 def test_context_reports_a_cold_first_failure_without_a_catalog(
@@ -520,7 +548,9 @@ def test_context_built_at_follows_a_quiet_refresh(
     result = runner.run("--format", "json", "search", check=False)
     assert result.returncode == 0, result.stderr
 
-    checked_at = json.loads(_sidecar_path(grim_home).read_text(encoding="utf-8"))["checked_at"]
+    checked_at = json.loads(_sidecar_path(grim_home).read_text(encoding="utf-8"))[
+        "checked_at"
+    ]
     assert checked_at != OLD, "the unforced run must have revalidated the catalog"
     assert (_catalog(runner) or {})["built_at"] == checked_at
 

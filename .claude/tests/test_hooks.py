@@ -61,7 +61,9 @@ class TestHookUtils:
         """ask() returns an ask response dict with the correct structure."""
         result = hook_utils.ask("please confirm")
         assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
-        assert result["hookSpecificOutput"]["permissionDecisionReason"] == "please confirm"
+        assert (
+            result["hookSpecificOutput"]["permissionDecisionReason"] == "please confirm"
+        )
         assert result["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
 
     def test_additional_context_builder(self) -> None:
@@ -71,7 +73,9 @@ class TestHookUtils:
 
     def test_relative_path_strips_project_dir_prefix(self) -> None:
         """relative_path removes the project dir prefix and leading slash."""
-        rel = hook_utils.relative_path("/home/user/project/src/main.rs", "/home/user/project")
+        rel = hook_utils.relative_path(
+            "/home/user/project/src/main.rs", "/home/user/project"
+        )
         assert rel == "src/main.rs"
 
     def test_relative_path_returns_path_unchanged_when_no_prefix(self) -> None:
@@ -160,6 +164,7 @@ class TestStateManager:
         session_file = sm.state_dir / "session_oldoldol.json"
         stale_time = time.time() - (48 * 3600)
         import os
+
         os.utime(session_file, (stale_time, stale_time))
         sm.clean_old_sessions(max_age_hours=24)
         assert not session_file.exists()
@@ -245,11 +250,7 @@ class TestPreToolUseValidator:
 
     def test_no_false_positive_on_normal_content(self) -> None:
         """Normal Rust source code does not trigger secret detection."""
-        content = (
-            "pub fn add(a: u32, b: u32) -> u32 {\n"
-            "    a + b\n"
-            "}\n"
-        )
+        content = "pub fn add(a: u32, b: u32) -> u32 {\n    a + b\n}\n"
         result = pre_tool_use_validator.detect_secrets(content)
         assert result is None
 
@@ -266,7 +267,10 @@ class TestPreCommitVerification:
 
     def test_git_commit_detected(self) -> None:
         """is_git_commit returns True for a git commit command."""
-        assert pre_commit_verification.is_git_commit('git commit -m "feat: add feature"') is True
+        assert (
+            pre_commit_verification.is_git_commit('git commit -m "feat: add feature"')
+            is True
+        )
 
     def test_git_options_before_the_subcommand_do_not_hide_it(self) -> None:
         for cmd in (
@@ -305,7 +309,11 @@ class TestPreCommitVerification:
             assert pre_commit_verification.is_git_commit(cmd) is True, cmd
 
     def test_an_option_value_named_like_the_subcommand_is_not_a_commit(self) -> None:
-        for cmd in ("git -C commit status", "git -c x=y log", "git --namespace commit log"):
+        for cmd in (
+            "git -C commit status",
+            "git -c x=y log",
+            "git --namespace commit log",
+        ):
             assert pre_commit_verification.is_git_commit(cmd) is False, cmd
 
     def test_detect_project_tools_rust(self, tmp_path: Path) -> None:
@@ -347,7 +355,10 @@ class TestCommitGateExemptions:
     @staticmethod
     def _git(repo: Path, *args: str) -> None:
         subprocess.run(
-            ["git", "-C", str(repo), *args], check=True, capture_output=True, encoding="utf-8"
+            ["git", "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            encoding="utf-8",
         )
 
     @pytest.fixture
@@ -364,7 +375,9 @@ class TestCommitGateExemptions:
         self._git(r, "commit", "-q", "--no-verify", "-m", "chore: init")
         return r
 
-    def _run(self, module, repo: Path, command: str, monkeypatch, capsys) -> tuple[bool, str]:
+    def _run(
+        self, module, repo: Path, command: str, monkeypatch, capsys
+    ) -> tuple[bool, str]:
         """Run a hook main(); return (denied, stderr)."""
         payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
         monkeypatch.setattr(sys, "stdin", StringIO(payload))
@@ -383,7 +396,9 @@ class TestCommitGateExemptions:
 
     def test_agents_only_staged_set_passes(self, repo, monkeypatch, capsys) -> None:
         self._stage_agents(repo)
-        denied, err = self._gate(repo, 'git commit -s -m "chore: notes"', monkeypatch, capsys)
+        denied, err = self._gate(
+            repo, 'git commit -s -m "chore: notes"', monkeypatch, capsys
+        )
         assert not denied
         assert ".agents" in err
 
@@ -402,7 +417,9 @@ class TestCommitGateExemptions:
         denied, _ = self._gate(repo, 'git commit -a -m "chore: x"', monkeypatch, capsys)
         assert denied
 
-    def test_pathspec_outside_agents_is_blocked(self, repo, monkeypatch, capsys) -> None:
+    def test_pathspec_outside_agents_is_blocked(
+        self, repo, monkeypatch, capsys
+    ) -> None:
         self._stage_agents(repo)
         (repo / "src" / "a.txt").write_text("dirty\n")
         denied, _ = self._gate(
@@ -438,36 +455,49 @@ class TestCommitGateExemptions:
     def test_git_error_is_blocked(self, tmp_path, monkeypatch, capsys) -> None:
         not_repo = tmp_path / "plain"
         not_repo.mkdir()
-        denied, _ = self._gate(not_repo, 'git commit -m "chore: x"', monkeypatch, capsys)
+        denied, _ = self._gate(
+            not_repo, 'git commit -m "chore: x"', monkeypatch, capsys
+        )
         assert denied
 
     def test_no_verify_on_hex_branch_passes(self, repo, monkeypatch, capsys) -> None:
         self._git(repo, "switch", "-q", "-c", "hex/x")
-        for cmd in ('git commit --no-verify -m "feat: x"', 'git commit -n -m "feat: x"'):
+        for cmd in (
+            'git commit --no-verify -m "feat: x"',
+            'git commit -n -m "feat: x"',
+        ):
             denied, err = self._gate(repo, cmd, monkeypatch, capsys)
             assert not denied, cmd
             assert "--no-verify" in err
 
-    def test_no_verify_on_other_branch_is_blocked(self, repo, monkeypatch, capsys) -> None:
+    def test_no_verify_on_other_branch_is_blocked(
+        self, repo, monkeypatch, capsys
+    ) -> None:
         self._git(repo, "switch", "-q", "-c", "feat/x")
         denied, _ = self._gate(
             repo, 'git commit --no-verify -m "feat: x"', monkeypatch, capsys
         )
         assert denied
 
-    def test_no_verify_on_detached_head_is_blocked(self, repo, monkeypatch, capsys) -> None:
+    def test_no_verify_on_detached_head_is_blocked(
+        self, repo, monkeypatch, capsys
+    ) -> None:
         self._git(repo, "switch", "-q", "--detach")
         denied, _ = self._gate(
             repo, 'git commit --no-verify -m "feat: x"', monkeypatch, capsys
         )
         assert denied
 
-    def test_hex_branch_without_no_verify_is_blocked(self, repo, monkeypatch, capsys) -> None:
+    def test_hex_branch_without_no_verify_is_blocked(
+        self, repo, monkeypatch, capsys
+    ) -> None:
         self._git(repo, "switch", "-q", "-c", "hex/x")
         denied, _ = self._gate(repo, 'git commit -m "feat: x"', monkeypatch, capsys)
         assert denied
 
-    def test_branch_switch_in_same_command_is_blocked(self, repo, monkeypatch, capsys) -> None:
+    def test_branch_switch_in_same_command_is_blocked(
+        self, repo, monkeypatch, capsys
+    ) -> None:
         self._git(repo, "switch", "-q", "-c", "hex/x")
         denied, _ = self._gate(
             repo,
@@ -483,11 +513,15 @@ class TestCommitGateExemptions:
         self._stage_agents(repo)
         bad = 'git commit -m "not conventional"'
         assert not self._gate(repo, bad, monkeypatch, capsys)[0]  # stamp gate exempt
-        assert self._run(conventional_commit_validator, repo, bad, monkeypatch, capsys)[0]
+        assert self._run(conventional_commit_validator, repo, bad, monkeypatch, capsys)[
+            0
+        ]
         self._git(repo, "switch", "-q", "-c", "hex/x")
         bad = 'git commit --no-verify -m "not conventional"'
         assert not self._gate(repo, bad, monkeypatch, capsys)[0]
-        assert self._run(conventional_commit_validator, repo, bad, monkeypatch, capsys)[0]
+        assert self._run(conventional_commit_validator, repo, bad, monkeypatch, capsys)[
+            0
+        ]
 
 
 class TestResolveCommitProjectDir:
@@ -591,7 +625,9 @@ class TestTargetsForeignRepository:
         cmd = f"cd {other} && ls\ncd {own}\ngit commit -m x"
         assert self._foreign(cmd, own) is False
 
-    def test_shapes_that_can_land_in_this_repository_keep_the_guard(self, tmp_path: Path) -> None:
+    def test_shapes_that_can_land_in_this_repository_keep_the_guard(
+        self, tmp_path: Path
+    ) -> None:
         own, other = self._main(tmp_path, "own"), self._main(tmp_path, "other")
         for cmd in (
             f"git -C {other} -C {own} commit -m x",
@@ -612,7 +648,9 @@ class TestTargetsForeignRepository:
         ):
             assert self._foreign(cmd, own) is False, cmd
 
-    def test_quoted_path_and_message_with_shell_characters_stay_foreign(self, tmp_path: Path) -> None:
+    def test_quoted_path_and_message_with_shell_characters_stay_foreign(
+        self, tmp_path: Path
+    ) -> None:
         own, other = self._main(tmp_path, "own"), self._main(tmp_path, "my other")
         cmd = f'git -C "{other}" add a.txt && git -C "{other}" commit -s -m "test(live): a; b && c | d"'
         assert self._foreign(cmd, own) is True
@@ -664,7 +702,9 @@ class TestTargetsForeignRepository:
         own, other = self._main(tmp_path, "own"), self._main(tmp_path, "other")
         assert self._foreign(f"cd {other}; git commit -m x", own) is False
 
-    def test_quoted_parens_and_git_dir_stripped_still_foreign(self, tmp_path: Path) -> None:
+    def test_quoted_parens_and_git_dir_stripped_still_foreign(
+        self, tmp_path: Path
+    ) -> None:
         own, other = self._main(tmp_path, "own"), self._main(tmp_path, "other")
         cmd = f'git -C {other} commit -m "fix (x): GIT_DIR note"'
         assert self._foreign(cmd, own) is True
@@ -736,58 +776,114 @@ class TestTargetsForeignRepository:
 class TestConventionalCommitValidator:
     def test_valid_feat_commit(self) -> None:
         """A feat: message is accepted."""
-        assert conventional_commit_validator.is_conventional_commit("feat: add search command") is True
+        assert (
+            conventional_commit_validator.is_conventional_commit(
+                "feat: add search command"
+            )
+            is True
+        )
 
     def test_valid_fix_with_scope(self) -> None:
         """A fix(scope): message is accepted."""
-        assert conventional_commit_validator.is_conventional_commit("fix(oci): handle missing manifest") is True
+        assert (
+            conventional_commit_validator.is_conventional_commit(
+                "fix(oci): handle missing manifest"
+            )
+            is True
+        )
 
     def test_valid_chore_commit(self) -> None:
         """A chore: message is accepted."""
-        assert conventional_commit_validator.is_conventional_commit("chore: update AI configuration") is True
+        assert (
+            conventional_commit_validator.is_conventional_commit(
+                "chore: update AI configuration"
+            )
+            is True
+        )
 
     def test_valid_breaking_change(self) -> None:
         """A feat!: breaking change message is accepted."""
-        assert conventional_commit_validator.is_conventional_commit("feat!: remove deprecated API") is True
+        assert (
+            conventional_commit_validator.is_conventional_commit(
+                "feat!: remove deprecated API"
+            )
+            is True
+        )
 
     def test_valid_breaking_with_scope(self) -> None:
         """A refactor(cli)!: breaking change with scope is accepted."""
-        assert conventional_commit_validator.is_conventional_commit("refactor(cli)!: rename commands") is True
+        assert (
+            conventional_commit_validator.is_conventional_commit(
+                "refactor(cli)!: rename commands"
+            )
+            is True
+        )
 
     def test_all_valid_types(self) -> None:
         """All conventional commit types are accepted."""
-        for commit_type in ("feat", "fix", "refactor", "ci", "chore", "docs", "test", "perf", "build", "style"):
-            assert conventional_commit_validator.is_conventional_commit(f"{commit_type}: description") is True
+        for commit_type in (
+            "feat",
+            "fix",
+            "refactor",
+            "ci",
+            "chore",
+            "docs",
+            "test",
+            "perf",
+            "build",
+            "style",
+        ):
+            assert (
+                conventional_commit_validator.is_conventional_commit(
+                    f"{commit_type}: description"
+                )
+                is True
+            )
 
     def test_invalid_no_type(self) -> None:
         """A message without a type prefix is rejected."""
-        assert conventional_commit_validator.is_conventional_commit("add new feature") is False
+        assert (
+            conventional_commit_validator.is_conventional_commit("add new feature")
+            is False
+        )
 
     def test_invalid_unknown_type(self) -> None:
         """An unknown type prefix is rejected."""
-        assert conventional_commit_validator.is_conventional_commit("feature: add search") is False
+        assert (
+            conventional_commit_validator.is_conventional_commit("feature: add search")
+            is False
+        )
 
     def test_invalid_missing_space_after_colon(self) -> None:
         """A message missing the space after colon is rejected."""
-        assert conventional_commit_validator.is_conventional_commit("feat:no space") is False
+        assert (
+            conventional_commit_validator.is_conventional_commit("feat:no space")
+            is False
+        )
 
     def test_invalid_checkpoint(self) -> None:
         """A 'Checkpoint' message is rejected."""
-        assert conventional_commit_validator.is_conventional_commit("Checkpoint") is False
+        assert (
+            conventional_commit_validator.is_conventional_commit("Checkpoint") is False
+        )
 
     def test_extract_double_quoted_message(self) -> None:
         """extract_commit_message parses double-quoted -m."""
-        msg = conventional_commit_validator.extract_commit_message('git commit -m "feat: add feature"')
+        msg = conventional_commit_validator.extract_commit_message(
+            'git commit -m "feat: add feature"'
+        )
         assert msg == "feat: add feature"
 
     def test_extract_single_quoted_message(self) -> None:
         """extract_commit_message parses single-quoted -m."""
-        msg = conventional_commit_validator.extract_commit_message("git commit -m 'fix: bug'")
+        msg = conventional_commit_validator.extract_commit_message(
+            "git commit -m 'fix: bug'"
+        )
         assert msg == "fix: bug"
 
     def test_extract_heredoc_message(self) -> None:
         """extract_commit_message parses heredoc-style -m."""
-        cmd = 'git commit -m "$(cat <<\'EOF\'\nchore: update config\n\nCo-Authored-By: test\nEOF\n)"'
+        cmd = "git commit -m \"$(cat <<'EOF'\nchore: update config\n\nCo-Authored-By: test\nEOF\n)\""
         msg = conventional_commit_validator.extract_commit_message(cmd)
         assert msg == "chore: update config"
 
@@ -798,11 +894,16 @@ class TestConventionalCommitValidator:
 
     def test_non_commit_command(self) -> None:
         """is_git_commit returns False for non-commit commands."""
-        assert conventional_commit_validator.is_git_commit("git push origin main") is False
+        assert (
+            conventional_commit_validator.is_git_commit("git push origin main") is False
+        )
 
     def test_git_commit_detected(self) -> None:
         """is_git_commit returns True for commit commands."""
-        assert conventional_commit_validator.is_git_commit('git commit -m "test: ok"') is True
+        assert (
+            conventional_commit_validator.is_git_commit('git commit -m "test: ok"')
+            is True
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -819,7 +920,10 @@ class TestPreToolUseValidatorGenerated:
 
     def test_non_generated_file_returns_none(self) -> None:
         """is_generated returns None for non-generated files."""
-        assert pre_tool_use_validator.is_generated(".github/workflows/verify-basic.yml") is None
+        assert (
+            pre_tool_use_validator.is_generated(".github/workflows/verify-basic.yml")
+            is None
+        )
 
     def test_regular_source_file_not_generated(self) -> None:
         """is_generated returns None for regular source files."""
@@ -834,15 +938,28 @@ class TestPreToolUseValidatorGenerated:
 class TestPrePushMainBlocker:
     def test_explicit_push_to_main_blocked(self) -> None:
         """A command that explicitly names 'main' as the branch is blocked."""
-        assert pre_push_main_blocker.is_push_to_main("git push origin main", "feature") is True
+        assert (
+            pre_push_main_blocker.is_push_to_main("git push origin main", "feature")
+            is True
+        )
 
     def test_push_to_feature_branch_allowed(self) -> None:
         """Pushing a feature branch is not blocked."""
-        assert pre_push_main_blocker.is_push_to_main("git push origin feature/my-work", "feature/my-work") is False
+        assert (
+            pre_push_main_blocker.is_push_to_main(
+                "git push origin feature/my-work", "feature/my-work"
+            )
+            is False
+        )
 
     def test_push_with_flags_to_main_blocked(self) -> None:
         """Explicit push with flags that names main is blocked."""
-        assert pre_push_main_blocker.is_push_to_main("git push --force origin master", "feature") is True
+        assert (
+            pre_push_main_blocker.is_push_to_main(
+                "git push --force origin master", "feature"
+            )
+            is True
+        )
 
     def test_bare_git_push_on_main_branch_blocked(self) -> None:
         """A bare 'git push' while on main is blocked (implicit tracking branch)."""
@@ -881,15 +998,23 @@ class TestPostToolUseTracker:
     def test_glob_match_basic_patterns(self) -> None:
         """glob_match handles literal patterns and ** wildcards."""
         assert post_tool_use_tracker.glob_match("taskfile.yml", "taskfile.yml") is True
-        assert post_tool_use_tracker.glob_match("src/other.yml", "taskfile.yml") is False
-        assert post_tool_use_tracker.glob_match(
-            "src/oci/client.rs",
-            "src/oci/**",
-        ) is True
-        assert post_tool_use_tracker.glob_match(
-            "src/other/file.rs",
-            "src/oci/**",
-        ) is False
+        assert (
+            post_tool_use_tracker.glob_match("src/other.yml", "taskfile.yml") is False
+        )
+        assert (
+            post_tool_use_tracker.glob_match(
+                "src/oci/client.rs",
+                "src/oci/**",
+            )
+            is True
+        )
+        assert (
+            post_tool_use_tracker.glob_match(
+                "src/other/file.rs",
+                "src/oci/**",
+            )
+            is False
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -908,27 +1033,24 @@ class TestPostToolUseTrackerMarkdownInfra:
 
     def test_user_docs_have_no_config_reminder(self) -> None:
         """User docs are not AI config — no reminder entry should match."""
-        assert post_tool_use_tracker.check_config_reminder(
-            "docs/user-guide.md"
-        ) is None
+        assert post_tool_use_tracker.check_config_reminder("docs/user-guide.md") is None
 
     def test_is_ai_config_markdown_rules(self) -> None:
         """Rule files under .claude/rules/ are AI config markdown."""
-        assert post_tool_use_tracker._is_ai_config_markdown(
-            ".claude/rules/quality-core.md"
-        ) is True
+        assert (
+            post_tool_use_tracker._is_ai_config_markdown(
+                ".claude/rules/quality-core.md"
+            )
+            is True
+        )
 
     def test_is_ai_config_markdown_user_doc(self) -> None:
         """User docs are not AI config markdown."""
-        assert post_tool_use_tracker._is_ai_config_markdown(
-            "docs/foo.md"
-        ) is False
+        assert post_tool_use_tracker._is_ai_config_markdown("docs/foo.md") is False
 
     def test_is_ai_config_markdown_changelog(self) -> None:
         """CHANGELOG.md is not AI config markdown."""
-        assert post_tool_use_tracker._is_ai_config_markdown(
-            "CHANGELOG.md"
-        ) is False
+        assert post_tool_use_tracker._is_ai_config_markdown("CHANGELOG.md") is False
 
 
 # ---------------------------------------------------------------------------
@@ -1025,9 +1147,7 @@ class TestPostToolUseContextSampling:
             project_dir=str(tmp_path),
         )
         jsonl = tmp_path / ".claude" / "state" / "context-samples.jsonl"
-        assert not jsonl.exists(), (
-            "Sampling must fail open on non-numeric env values"
-        )
+        assert not jsonl.exists(), "Sampling must fail open on non-numeric env values"
 
 
 # ---------------------------------------------------------------------------
@@ -1260,9 +1380,7 @@ class TestLearningsStore:
             "(Codex finding 1)."
         )
 
-    def test_merge_pending_skips_on_lock_contention(
-        self, tmp_path: Path
-    ) -> None:
+    def test_merge_pending_skips_on_lock_contention(self, tmp_path: Path) -> None:
         """When the merge lock is already held, merge_pending skips cleanly.
 
         Creates the lock directory manually to simulate a concurrent stop
@@ -1336,9 +1454,7 @@ class TestLearningsStore:
         )
         # Orphan store contains the malformed record.
         assert store.orphan_path.exists()
-        assert "broken canonical missing fingerprint" in (
-            store.orphan_path.read_text()
-        )
+        assert "broken canonical missing fingerprint" in (store.orphan_path.read_text())
 
         # Stage 1 summary surfaces the canonical rescue.
         summary = store.stage1_summary(stats)
@@ -1356,9 +1472,7 @@ class TestSubagentLearningCapture:
     queue. Tolerant of nested structures; no-op on input without markers.
     """
 
-    def test_capture_learnings_from_nested_string_payload(
-        self, tmp_path: Path
-    ) -> None:
+    def test_capture_learnings_from_nested_string_payload(self, tmp_path: Path) -> None:
         """A `[LEARNING]` marker buried in nested input produces a pending record."""
         input_data = {
             "session_id": "sess-nested",
@@ -1376,9 +1490,7 @@ class TestSubagentLearningCapture:
                 ],
             },
         }
-        count = subagent_stop_logger.capture_learnings(
-            input_data, str(tmp_path)
-        )
+        count = subagent_stop_logger.capture_learnings(input_data, str(tmp_path))
         assert count == 1
         store = LearningsStore(str(tmp_path))
         pending = store.read_pending()
@@ -1394,9 +1506,7 @@ class TestSubagentLearningCapture:
             "tool_name": "Task",
             "tool_response": {"content": [{"type": "text", "text": "Done."}]},
         }
-        count = subagent_stop_logger.capture_learnings(
-            input_data, str(tmp_path)
-        )
+        count = subagent_stop_logger.capture_learnings(input_data, str(tmp_path))
         assert count == 0
         store = LearningsStore(str(tmp_path))
         assert not store.pending_path.exists()
@@ -1429,9 +1539,7 @@ class TestSubagentLearningCapture:
                 ],
             },
         }
-        count = subagent_stop_logger.capture_learnings(
-            input_data, str(tmp_path)
-        )
+        count = subagent_stop_logger.capture_learnings(input_data, str(tmp_path))
         assert count == 1, (
             "Exactly the clean record should be captured; the record "
             "containing the AWS key must be redacted."
@@ -1460,9 +1568,7 @@ class TestSubagentLearningCapture:
                 "```\n"
             ),
         }
-        count = subagent_stop_logger.capture_learnings(
-            input_data, str(tmp_path)
-        )
+        count = subagent_stop_logger.capture_learnings(input_data, str(tmp_path))
         # Current Stage 1 behavior: captures the quoted example.
         assert count == 1, (
             "Stage 1: scanner captures quoted examples (acceptable noise; "
@@ -1481,9 +1587,7 @@ class TestStopValidatorLearnings:
     summary line. MEMORY.md is never touched.
     """
 
-    def _valid_record(
-        self, summary: str = "merge-path learning"
-    ) -> dict:
+    def _valid_record(self, summary: str = "merge-path learning") -> dict:
         from datetime import datetime, timezone
 
         now = datetime.now(timezone.utc).isoformat()
@@ -1537,9 +1641,7 @@ class TestStopValidatorLearnings:
             "Phase 4 hook code must never touch MEMORY.md"
         )
 
-    def test_process_stage1_summary_mentions_stage_1_gate(
-        self, tmp_path: Path
-    ) -> None:
+    def test_process_stage1_summary_mentions_stage_1_gate(self, tmp_path: Path) -> None:
         """The Stage 1 summary documents the 30-day gate policy."""
         store = LearningsStore(str(tmp_path))
         store.append_pending(self._valid_record())

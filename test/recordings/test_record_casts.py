@@ -97,6 +97,7 @@ carry those values and describe the column in prose instead.
 `demo.yaml` is the one `registry: public` cast -- design record § 8,
 amendment E-8.
 """
+
 from __future__ import annotations
 
 import json
@@ -119,7 +120,9 @@ from recordings.cast_recorder import CastRecorder, assert_tables_column_aligned
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 # GRIM_CASTS_DIR lets a test point collection at a fixture directory instead
 # of the real casts/ tree.
-_CASTS_DIR = Path(os.environ.get("GRIM_CASTS_DIR") or Path(__file__).resolve().parent / "casts")
+_CASTS_DIR = Path(
+    os.environ.get("GRIM_CASTS_DIR") or Path(__file__).resolve().parent / "casts"
+)
 
 # The site's own dark palette (the `:root` block in `docs/src/pages/
 # index.astro`), identical for every cast -- a module constant rather than a
@@ -167,17 +170,21 @@ class CastStep:
 
 @dataclass(frozen=True, slots=True)
 class CastScript:
-    path: Path          # the yaml file this came from
-    output: Path        # absolute, resolved against _REPO_ROOT
+    path: Path  # the yaml file this came from
+    output: Path  # absolute, resolved against _REPO_ROOT
     steps: tuple[CastStep, ...]
     title: str = ""
     registry: str = "local"
     columns: int = 180
     rows: int = 24
-    dirs: tuple[str, ...] = ()   # workspace-relative dirs created before recording
-    keys: tuple[tuple[str, float], ...] = ()   # (send, wait) pairs for the raw-stream last step
-    raw: bool = False            # the last step is launched via CastRecorder.run_raw
-    seed: tuple[str, ...] = ()   # OCI repos published into the session registry before the shell opens
+    dirs: tuple[str, ...] = ()  # workspace-relative dirs created before recording
+    keys: tuple[
+        tuple[str, float], ...
+    ] = ()  # (send, wait) pairs for the raw-stream last step
+    raw: bool = False  # the last step is launched via CastRecorder.run_raw
+    seed: tuple[
+        str, ...
+    ] = ()  # OCI repos published into the session registry before the shell opens
 
 
 _KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*\Z")
@@ -193,8 +200,16 @@ _INT_RE = re.compile(r"-?[0-9]+\Z")
 _FLOW_INDICATORS = "|>[{&*"
 _BLOCK_KEYS = ("steps", "dirs", "keys", "seed")
 _ALLOWED_KEYS = {
-    "output", "title", "registry", "columns", "rows", "dirs", "steps",
-    "keys", "raw", "seed",
+    "output",
+    "title",
+    "registry",
+    "columns",
+    "rows",
+    "dirs",
+    "steps",
+    "keys",
+    "raw",
+    "seed",
 }
 
 # `\e`, `\n` and `\t` -- the only two-character escapes a `keys:` item's
@@ -303,9 +318,15 @@ def parse_cast_yaml(text: str, source: Path) -> dict[str, object]:
 
         if block is None:
             if line.startswith("-"):
-                fail(n, f"a `- ` item outside a {'/'.join(f'`{k}:`' for k in _BLOCK_KEYS)} block")
+                fail(
+                    n,
+                    f"a `- ` item outside a {'/'.join(f'`{k}:`' for k in _BLOCK_KEYS)} block",
+                )
             if indent:
-                fail(n, "unexpected indentation -- nested mappings are not read; write `key: <scalar>` at column 0")
+                fail(
+                    n,
+                    "unexpected indentation -- nested mappings are not read; write `key: <scalar>` at column 0",
+                )
             key, value = pair(n, line)
             if key in data:
                 fail(n, f"duplicate top-level key `{key}` -- declare it once")
@@ -313,24 +334,36 @@ def parse_cast_yaml(text: str, source: Path) -> dict[str, object]:
                 data[key] = _scalar(value)
                 continue
             if key not in _BLOCK_KEYS:
-                fail(n, f"`{key}:` with no value opens a block, and only {'/'.join(_BLOCK_KEYS)} may -- write `{key}: <scalar>`")
+                fail(
+                    n,
+                    f"`{key}:` with no value opens a block, and only {'/'.join(_BLOCK_KEYS)} may -- write `{key}: <scalar>`",
+                )
             data[key] = all_blocks[key]
             block, block_indent, item_indent = key, indent, None
             continue
 
         is_item = line.startswith("- ")
         if is_item and item_indent is not None and indent > item_indent:
-            fail(n, f"a nested `- ` sequence inside a `{block}:` item -- an item is one flat `key: value` mapping")
+            fail(
+                n,
+                f"a nested `- ` sequence inside a `{block}:` item -- an item is one flat `key: value` mapping",
+            )
         if is_item:
             item_indent, body = indent, strip_comment(n, line[2:].strip())
         elif item_indent is None or indent <= item_indent:
-            fail(n, "expected `- key: value` opening an item, or a more-indented `key: value` continuing the last one")
+            fail(
+                n,
+                "expected `- key: value` opening an item, or a more-indented `key: value` continuing the last one",
+            )
         else:
             body = line
 
         if block in scalar_blocks:
             if not is_item or not body or body[0] in _FLOW_INDICATORS or ": " in body:
-                fail(n, f"a `{block}:` entry is one plain scalar per `- ` line (`  - .claude`), got {line!r}")
+                fail(
+                    n,
+                    f"a `{block}:` entry is one plain scalar per `- ` line (`  - .claude`), got {line!r}",
+                )
             scalar_blocks[block].append(_unquote(body))
             continue
         target = mapping_blocks[block]
@@ -374,21 +407,31 @@ def load_cast_script(path: Path) -> CastScript:
             f"allowed: {', '.join(sorted(_ALLOWED_KEYS))}"
         )
     if not data.get("output"):
-        raise CastScriptError(f"{path}: no `output` -- every cast declares where its .cast is written")
+        raise CastScriptError(
+            f"{path}: no `output` -- every cast declares where its .cast is written"
+        )
     raw_steps = data.get("steps") or []
     if not raw_steps:
-        raise CastScriptError(f"{path}: no `steps` -- a cast with nothing to run records nothing")
+        raise CastScriptError(
+            f"{path}: no `steps` -- a cast with nothing to run records nothing"
+        )
 
     registry = data.get("registry", "local")
     if registry not in ("local", "public"):
-        raise CastScriptError(f"{path}: registry {registry!r} -- must be `local` or `public`")
+        raise CastScriptError(
+            f"{path}: registry {registry!r} -- must be `local` or `public`"
+        )
     for key in ("columns", "rows"):
         if key in data and not isinstance(data[key], int):
-            raise CastScriptError(f"{path}: `{key}` must be a whole number, got {data[key]!r}")
+            raise CastScriptError(
+                f"{path}: `{key}` must be a whole number, got {data[key]!r}"
+            )
 
     raw_flag_value = data.get("raw")
     if raw_flag_value is not None and raw_flag_value not in ("true", "false"):
-        raise CastScriptError(f"{path}: `raw` {raw_flag_value!r} -- must be `true` or `false`")
+        raise CastScriptError(
+            f"{path}: `raw` {raw_flag_value!r} -- must be `true` or `false`"
+        )
     raw_flag = raw_flag_value == "true"
 
     raw_seed = data.get("seed") or ()
@@ -400,32 +443,46 @@ def load_cast_script(path: Path) -> CastScript:
 
     raw_keys = data.get("keys") or []
     if raw_keys and not raw_flag:
-        raise CastScriptError(f"{path}: `keys:` declared without `raw: true` -- nothing to send them to")
+        raise CastScriptError(
+            f"{path}: `keys:` declared without `raw: true` -- nothing to send them to"
+        )
     keys: list[tuple[str, float]] = []
     for item in raw_keys:
         extra = sorted(set(item) - {"send", "wait"})
         if extra:
-            raise CastScriptError(f"{path}: `keys:` item key(s) {', '.join(extra)} -- an item carries only `send` and `wait`")
+            raise CastScriptError(
+                f"{path}: `keys:` item key(s) {', '.join(extra)} -- an item carries only `send` and `wait`"
+            )
         send = item.get("send")
         if not send:
-            raise CastScriptError(f"{path}: a `keys:` item declares no `send` -- name the sequence it writes")
+            raise CastScriptError(
+                f"{path}: a `keys:` item declares no `send` -- name the sequence it writes"
+            )
         wait_str = item.get("wait", "0.5")
         try:
             wait = float(wait_str)
         except ValueError:
-            raise CastScriptError(f"{path}: `keys:` item's `wait` {wait_str!r} does not parse as a number") from None
+            raise CastScriptError(
+                f"{path}: `keys:` item's `wait` {wait_str!r} does not parse as a number"
+            ) from None
         if wait < 0:
-            raise CastScriptError(f"{path}: `keys:` item's `wait` {wait!r} -- must be >= 0")
+            raise CastScriptError(
+                f"{path}: `keys:` item's `wait` {wait!r} -- must be >= 0"
+            )
         keys.append((_unescape_send(send), wait))
 
     steps: list[CastStep] = []
     for item in raw_steps:
         extra = sorted(set(item) - {"type", "expect"})
         if extra:
-            raise CastScriptError(f"{path}: step key(s) {', '.join(extra)} -- a step carries only `type` and `expect`")
+            raise CastScriptError(
+                f"{path}: step key(s) {', '.join(extra)} -- a step carries only `type` and `expect`"
+            )
         command = item.get("type")
         if not command:
-            raise CastScriptError(f"{path}: a step declares no `type` -- name the command it runs")
+            raise CastScriptError(
+                f"{path}: a step declares no `type` -- name the command it runs"
+            )
         expect = item.get("expect")
         if not expect:
             raise CastScriptError(
@@ -481,7 +538,9 @@ def discover_cast_scripts() -> list[CastScript]:
     return [load_cast_script(p) for p in sorted(_CASTS_DIR.glob("*.yaml"))]
 
 
-def record_cast(script: CastScript, grim_binary: Path, registry_host: str | None) -> Path:
+def record_cast(
+    script: CastScript, grim_binary: Path, registry_host: str | None
+) -> Path:
     """Record *script* and write its `.cast`. Returns the written path.
 
     In order: create a short flat `tempfile.TemporaryDirectory(prefix=
@@ -516,7 +575,10 @@ def record_cast(script: CastScript, grim_binary: Path, registry_host: str | None
     for repo in script.seed:
         name = repo.rsplit("/", 1)[-1]
         make_artifact(
-            repo, "skill", {f"{name}/SKILL.md": _SEED_SKILL.format(name=name)}, tag="latest"
+            repo,
+            "skill",
+            {f"{name}/SKILL.md": _SEED_SKILL.format(name=name)},
+            tag="latest",
         )
 
     # `dir="/tmp"` deliberately ignores TMPDIR: the workspace path is *part
@@ -708,7 +770,9 @@ def test_expect_that_never_matches_fails_the_recording(
 
 
 @pytest.mark.parametrize("expect", [".*", "^", "x?", "(a)?"])
-def test_expect_matching_the_empty_string_is_rejected(tmp_path: Path, expect: str) -> None:
+def test_expect_matching_the_empty_string_is_rejected(
+    tmp_path: Path, expect: str
+) -> None:
     """An empty *match* asserts as little as an empty *string*.
 
     Rejecting only a missing `expect` left `.*` as a legal way to record a
@@ -718,7 +782,12 @@ def test_expect_matching_the_empty_string_is_rejected(tmp_path: Path, expect: st
     """
     script = _write_yaml(
         tmp_path / "vacuous.yaml",
-        [f"output: {tmp_path / 'out.cast'}", "steps:", "  - type: true", f'    expect: "{expect}"'],
+        [
+            f"output: {tmp_path / 'out.cast'}",
+            "steps:",
+            "  - type: true",
+            f'    expect: "{expect}"',
+        ],
     )
     with pytest.raises(CastScriptError, match="matches the empty string"):
         load_cast_script(script)
@@ -731,15 +800,23 @@ def test_unreadable_yaml_is_rejected(tmp_path: Path) -> None:
     a nested sequence flattened into a sibling step, a duplicate step key
     last-winning.
     """
+
     def load(name: str, *lines: str) -> str:
         with pytest.raises(CastScriptError) as excinfo:
             load_cast_script(_write_yaml(tmp_path / name, list(lines)))
         return str(excinfo.value)
 
     out = f"output: {tmp_path / 'out.cast'}"
-    assert "is not a regex" in load("badre.yaml", out, "steps:", "  - type: true", "    expect: a(b")
+    assert "is not a regex" in load(
+        "badre.yaml", out, "steps:", "  - type: true", "    expect: a(b"
+    )
     assert "nested `- ` sequence" in load(
-        "nested.yaml", out, "steps:", "  - type: true", "    expect: x", "    - type: false"
+        "nested.yaml",
+        out,
+        "steps:",
+        "  - type: true",
+        "    expect: x",
+        "    - type: false",
     )
     assert "duplicate key `expect`" in load(
         "dupe.yaml", out, "steps:", "  - type: true", "    expect: x", "    expect: y"
@@ -747,12 +824,20 @@ def test_unreadable_yaml_is_rejected(tmp_path: Path) -> None:
     # ` # comment` is a comment to every YAML reader. Absorbing it would
     # write the cast to a path ending in `  # the landing hero` and leave
     # the real asset stale, green.
-    assert load_cast_script(
-        _write_yaml(
-            tmp_path / "ok.yaml",
-            [f"output: {tmp_path / 'out.cast'}  # the landing hero", "steps:", "  - type: true", "    expect: x"],
-        )
-    ).output == tmp_path / "out.cast"
+    assert (
+        load_cast_script(
+            _write_yaml(
+                tmp_path / "ok.yaml",
+                [
+                    f"output: {tmp_path / 'out.cast'}  # the landing hero",
+                    "steps:",
+                    "  - type: true",
+                    "    expect: x",
+                ],
+            )
+        ).output
+        == tmp_path / "out.cast"
+    )
 
 
 def test_recording_workspace_ignores_a_deep_tmpdir(
@@ -873,7 +958,9 @@ def test_local_registry_cast_records_against_the_session_registry(
 
     assert written == out
     text = written.read_text(encoding="utf-8")
-    assert "ghcr.io" not in text, "a local-registry cast must not reach the public registry"
+    assert "ghcr.io" not in text, (
+        "a local-registry cast must not reach the public registry"
+    )
     assert registry in text, f"{registry} never appears in the recording"
 
 

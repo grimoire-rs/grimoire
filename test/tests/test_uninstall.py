@@ -8,6 +8,7 @@ undeclares the entry from the config + lock (unlike `remove`, which
 only undeclares and leaves files on disk). This is the acceptance
 surface for the shared uninstall seam the TUI delete action also uses.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -44,7 +45,9 @@ def test_uninstall_deletes_files_record_and_declaration(
 
     # Files gone, declaration gone, lock entry gone.
     assert not skill_dir.exists()
-    assert "code-review" not in (project_dir / "grimoire.toml").read_text(encoding="utf-8")
+    assert "code-review" not in (project_dir / "grimoire.toml").read_text(
+        encoding="utf-8"
+    )
     lock = project_dir / "grimoire.lock"
     if lock.is_file():
         assert "code-review" not in lock.read_text(encoding="utf-8")
@@ -74,11 +77,18 @@ def test_uninstall_report_carries_the_frozen_key_set_with_retained(
 
     out = runner.json("uninstall", "skill", "code-review")
     assert set(out.keys()) == {
-        "kind", "name", "status", "retained", "abandoned_entries", "settings_changes",
+        "kind",
+        "name",
+        "status",
+        "retained",
+        "abandoned_entries",
+        "settings_changes",
     }, f"uninstall must carry exactly the 6 frozen fields; got: {sorted(out.keys())}"
     assert out["status"] == "uninstalled"
     assert out["retained"] == [], "a healthy uninstall deletes everything it recorded"
-    assert out["abandoned_entries"] == [], "a healthy uninstall leaves no entry un-spliced"
+    assert out["abandoned_entries"] == [], (
+        "a healthy uninstall leaves no entry un-spliced"
+    )
     assert out["settings_changes"] == [], "no settings value moved"
 
     # A no-op uninstall reports the key too — never an absent key a client

@@ -91,7 +91,10 @@ def test_one_refresh_finds_a_settings_package_cached_kindless(upgraded) -> None:
 def test_grim_0_15_1_lists_the_rows_this_grim_cached(upgraded, tmp_path: Path) -> None:
     runner, locator, cache, _, foreign = upgraded
     runner.json("search", "--registry", locator, "--refresh")
-    assert json.loads(cache.read_text(encoding="utf-8"))["entries"][foreign]["kind_read"] is True
+    assert (
+        json.loads(cache.read_text(encoding="utf-8"))["entries"][foreign]["kind_read"]
+        is True
+    )
 
     identity = tmp_path / "old-grim-identity"
     identity.mkdir()

@@ -1,0 +1,16 @@
+target-version = "py313"
+exclude = [
+    "test/.venv",
+    "test/data",
+    ".claude/hooks/.state",
+    ".claude/rules",
+    ".claude/skills",
+    ".agents/skills",
+    "external",
+    "target",
+]
+
+[lint]
+select = ["E", "F", "I"]
+# The formatter owns line length.
+ignore = ["E501"]

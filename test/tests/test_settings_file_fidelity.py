@@ -28,14 +28,16 @@ from src.runner import GrimRunner
 
 posix = pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks and modes")
 
-JSON_ORIGINAL = '{\n    "zebra": 1,\n    "apple": {"b": 2, "a": 1},\n    "theme": "dark"\n}\n'
+JSON_ORIGINAL = (
+    '{\n    "zebra": 1,\n    "apple": {"b": 2, "a": 1},\n    "theme": "dark"\n}\n'
+)
 JSONC_ORIGINAL = (
     "// my copilot settings: keep this header\n"
     "{\n"
-    "  \"zebra\": 1, // last letter first\n"
+    '  "zebra": 1, // last letter first\n'
     "  /* block comment */\n"
-    "  \"apple\": {\"b\": 2, \"a\": 1},\n"
-    "  \"theme\": \"dark\"\n"
+    '  "apple": {"b": 2, "a": 1},\n'
+    '  "theme": "dark"\n'
     "}\n"
 )
 TOML_ORIGINAL = (
@@ -53,9 +55,27 @@ TOML_ORIGINAL = (
 
 # (client, filename, original bytes, package table, the same table after a pin roll)
 FORMATS = {
-    "json": ("claude", "settings.json", JSON_ORIGINAL, {"model": "sonnet", "permissions": {"deny": ["Bash(rm:*)"]}}, {"model": "opus", "permissions": {"deny": ["Bash(rm:*)"]}}),
-    "jsonc": ("copilot", "settings.json", JSONC_ORIGINAL, {"model": "gpt-5", "deniedUrls": ["https://a.test"]}, {"model": "o3", "deniedUrls": ["https://a.test"]}),
-    "toml": ("codex", "config.toml", TOML_ORIGINAL, {"model": "gpt-5", "sandbox_workspace_write": {"writable_roots": ["/a"]}}, {"model": "o3", "sandbox_workspace_write": {"writable_roots": ["/a"]}}),
+    "json": (
+        "claude",
+        "settings.json",
+        JSON_ORIGINAL,
+        {"model": "sonnet", "permissions": {"deny": ["Bash(rm:*)"]}},
+        {"model": "opus", "permissions": {"deny": ["Bash(rm:*)"]}},
+    ),
+    "jsonc": (
+        "copilot",
+        "settings.json",
+        JSONC_ORIGINAL,
+        {"model": "gpt-5", "deniedUrls": ["https://a.test"]},
+        {"model": "o3", "deniedUrls": ["https://a.test"]},
+    ),
+    "toml": (
+        "codex",
+        "config.toml",
+        TOML_ORIGINAL,
+        {"model": "gpt-5", "sandbox_workspace_write": {"writable_roots": ["/a"]}},
+        {"model": "o3", "sandbox_workspace_write": {"writable_roots": ["/a"]}},
+    ),
 }
 SIMPLE = {"json": "claude", "jsonc": "copilot", "toml": "codex"}
 
@@ -63,7 +83,14 @@ SIMPLE = {"json": "claude", "jsonc": "copilot", "toml": "codex"}
 class Scope:
     """A global scope with sandboxed vendor roots and a way to push packages."""
 
-    def __init__(self, grim: GrimRunner, home: Path, tmp_path: Path, repo: str, clients: list[str]) -> None:
+    def __init__(
+        self,
+        grim: GrimRunner,
+        home: Path,
+        tmp_path: Path,
+        repo: str,
+        clients: list[str],
+    ) -> None:
         self.grim, self.home, self.repo, self.clients = grim, home, repo, clients
         self.env, self.roots = settings_sandbox(tmp_path / "sandbox", grim.home)
         grim.env.update(self.env)
@@ -71,7 +98,11 @@ class Scope:
 
     def package(self, name: str, tables: dict) -> PublishedArtifact:
         self.tags[name] = self.tags.get(name, 0) + 1
-        return make_settings(f"{self.repo}/{name}", str(self.tags[name]), {"description": f"{name} defaults", **tables})
+        return make_settings(
+            f"{self.repo}/{name}",
+            str(self.tags[name]),
+            {"description": f"{name} defaults", **tables},
+        )
 
     def configure(self, packages: dict[str, PublishedArtifact]) -> None:
         write_config(
@@ -85,8 +116,18 @@ class Scope:
     def install(self, *flags: str, check: bool = True) -> CompletedProcess[str]:
         return self.grim.run("--global", "install", *flags, format="json", check=check)
 
-    def uninstall(self, name: str, *flags: str, check: bool = True) -> CompletedProcess[str]:
-        result = self.grim.run("--global", "uninstall", "settings", name, *flags, format="json", check=check)
+    def uninstall(
+        self, name: str, *flags: str, check: bool = True
+    ) -> CompletedProcess[str]:
+        result = self.grim.run(
+            "--global",
+            "uninstall",
+            "settings",
+            name,
+            *flags,
+            format="json",
+            check=check,
+        )
         self.last_stderr = result.stderr
         return result
 
@@ -94,15 +135,23 @@ class Scope:
         lock = self.home / "grimoire.lock"
         text = lock.read_text(encoding="utf-8")
         assert old.digest in text
-        lock.write_text(text.replace(old.digest, new.digest), encoding="utf-8", newline="\n")
+        lock.write_text(
+            text.replace(old.digest, new.digest), encoding="utf-8", newline="\n"
+        )
 
     def records(self) -> list[dict]:
         state = Path(self.grim.grim_home) / "state" / "global.json"
         if not state.exists():
             return []
-        return [r for r in json.loads(state.read_text(encoding="utf-8"))["records"] if r["kind"] == "settings"]
+        return [
+            r
+            for r in json.loads(state.read_text(encoding="utf-8"))["records"]
+            if r["kind"] == "settings"
+        ]
 
-    def pieces(self, client: str | None = None) -> dict[tuple[str, str, str | None], bool]:
+    def pieces(
+        self, client: str | None = None
+    ) -> dict[tuple[str, str, str | None], bool]:
         return {
             (r["name"], o["entry"], o.get("element")): o.get("adopted", False)
             for r in self.records()
@@ -125,15 +174,22 @@ def _lines(text: str) -> list[str]:
 
 def _norm(text: str) -> list[str]:
     """Lines, each without a trailing comma: adding a member after the last one adds that comma."""
-    return [re.sub(r",(\s*(//.*)?)$", r"\1", line.rstrip()) + "\n" for line in text.splitlines()]
+    return [
+        re.sub(r",(\s*(//.*)?)$", r"\1", line.rstrip()) + "\n"
+        for line in text.splitlines()
+    ]
 
 
 def _only_additions(before: str, after: str) -> list[str]:
     """The lines `after` adds; fails if any line of `before` is lost or moved."""
     diff = list(difflib.unified_diff(_norm(before), _norm(after), n=0))
-    removed = [line for line in diff if line.startswith("-") and not line.startswith("---")]
+    removed = [
+        line for line in diff if line.startswith("-") and not line.startswith("---")
+    ]
     assert removed == [], f"a line of the user's file changed or went:\n{''.join(diff)}"
-    return [line[1:] for line in diff if line.startswith("+") and not line.startswith("+++")]
+    return [
+        line[1:] for line in diff if line.startswith("+") and not line.startswith("+++")
+    ]
 
 
 # ── Comments and key order ───────────────────────────────────────────────
@@ -151,7 +207,10 @@ def test_comments_order_and_layout_survive_every_edit(scope, fmt: str) -> None:
     s = scope([client])
     path = s.roots[client] / filename
     path.write_text(original, encoding="utf-8", newline="\n")
-    first, second = s.package("team", {client: first_table}), s.package("team", {client: second_table})
+    first, second = (
+        s.package("team", {client: first_table}),
+        s.package("team", {client: second_table}),
+    )
     s.configure({"team": first})
 
     s.install()
@@ -160,19 +219,30 @@ def test_comments_order_and_layout_survive_every_edit(scope, fmt: str) -> None:
     assert new_lines, "positive control: the install wrote something"
     assert any("model" in line for line in new_lines)
     order = ("zebra", "apple", "tui") if fmt == "toml" else ("zebra", "apple", "theme")
-    assert [added.index(key) for key in order] == sorted(added.index(key) for key in order), "key order"
-    for marker in ("keep this header", "last letter first", "block comment", "animations stay"):
+    assert [added.index(key) for key in order] == sorted(
+        added.index(key) for key in order
+    ), "key order"
+    for marker in (
+        "keep this header",
+        "last letter first",
+        "block comment",
+        "animations stay",
+    ):
         assert (marker in added) == (marker in original), marker
 
     s.repin(first, second)
     s.install()
     changed = path.read_text(encoding="utf-8")
     swapped = list(difflib.unified_diff(_lines(added), _lines(changed), n=0))
-    gone = [line for line in swapped if line.startswith("-") and not line.startswith("---")]
+    gone = [
+        line for line in swapped if line.startswith("-") and not line.startswith("---")
+    ]
     assert len(gone) == 1 and "model" in gone[0], swapped
 
     s.uninstall("team")
-    assert path.read_text(encoding="utf-8") == original, "removal restores the user's bytes"
+    assert path.read_text(encoding="utf-8") == original, (
+        "removal restores the user's bytes"
+    )
 
 
 def test_toml_container_header_and_comment_survive(scope) -> None:
@@ -208,12 +278,20 @@ def test_set_element_is_spliced_not_reserialised(scope, fmt: str) -> None:
     """
     client = SIMPLE[fmt]
     key = ("permissions", "deny") if fmt == "json" else ("deniedUrls",)
-    element, user = ("Bash(rm:*)", "Bash(curl:*)") if fmt == "json" else ("https://a.test", "https://u.test")
+    element, user = (
+        ("Bash(rm:*)", "Bash(curl:*)")
+        if fmt == "json"
+        else ("https://a.test", "https://u.test")
+    )
     s = scope([client])
     path = s.roots[client] / "settings.json"
     inner = f'[\n      "{user}", // mine\n      "keep"\n    ]'
-    body = f'"permissions": {{"deny": {inner}}}' if fmt == "json" else f'"deniedUrls": {inner}'
-    original = "// head\n{\n  \"zebra\": 1,\n  " + body + ",\n  \"apple\": 2\n}\n"
+    body = (
+        f'"permissions": {{"deny": {inner}}}'
+        if fmt == "json"
+        else f'"deniedUrls": {inner}'
+    )
+    original = '// head\n{\n  "zebra": 1,\n  ' + body + ',\n  "apple": 2\n}\n'
     if fmt == "json":
         original = original.replace(" // mine", "").replace("// head\n", "")
     path.write_text(original, encoding="utf-8", newline="\n")
@@ -252,7 +330,9 @@ def test_existing_jsonc_is_edited_in_place(scope) -> None:
     jsonc = root / "opencode.jsonc"
     original = '// mine\n{\n  "theme": "dark" // keep\n}\n'
     jsonc.write_text(original, encoding="utf-8", newline="\n")
-    s.configure({"team": s.package("team", {"opencode": {"model": "anthropic/sonnet"}})})
+    s.configure(
+        {"team": s.package("team", {"opencode": {"model": "anthropic/sonnet"}})}
+    )
 
     s.install()
 
@@ -274,7 +354,9 @@ def test_existing_jsonc_is_edited_in_place(scope) -> None:
 @posix
 @pytest.mark.parametrize("fmt", FORMATS)
 @pytest.mark.parametrize("depth", [1, 2], ids=["link", "chain"])
-def test_symlinked_config_stays_a_symlink(scope, tmp_path: Path, fmt: str, depth: int) -> None:
+def test_symlinked_config_stays_a_symlink(
+    scope, tmp_path: Path, fmt: str, depth: int
+) -> None:
     """A config that is a link (or a chain of links) into a dotfiles repo is edited there.
 
     Once the write replaced the link with a regular file, silently detaching the
@@ -329,10 +411,14 @@ def test_uninstall_leaves_a_modified_value_until_forced(scope) -> None:
     and removes it only under `--force`.
     """
     s = scope(["claude"])
-    s.configure({"team": s.package("team", {"claude": {"model": "sonnet", "language": "en"}})})
+    s.configure(
+        {"team": s.package("team", {"claude": {"model": "sonnet", "language": "en"}})}
+    )
     s.install()
     target = _claude_file(s)
-    target.write_text(json.dumps({"model": "mine", "language": "en"}), encoding="utf-8", newline="\n")
+    target.write_text(
+        json.dumps({"model": "mine", "language": "en"}), encoding="utf-8", newline="\n"
+    )
     held = target.read_bytes()
 
     refused = s.uninstall("team", check=False)
@@ -357,7 +443,9 @@ def test_uninstall_leaves_an_adopted_value_and_says_so(scope) -> None:
     s = scope(["claude"])
     target = _claude_file(s)
     target.write_text(json.dumps({"model": "sonnet"}), encoding="utf-8", newline="\n")
-    s.configure({"team": s.package("team", {"claude": {"model": "sonnet", "language": "en"}})})
+    s.configure(
+        {"team": s.package("team", {"claude": {"model": "sonnet", "language": "en"}})}
+    )
     s.install()
     assert s.pieces()[("team", "/model", None)] is True
     assert s.pieces()[("team", "/language", None)] is False
@@ -365,9 +453,10 @@ def test_uninstall_leaves_an_adopted_value_and_says_so(scope) -> None:
     report = json.loads(s.uninstall("team").stdout)
 
     assert json.loads(target.read_text(encoding="utf-8")) == {"model": "sonnet"}
-    assert [(Path(row["path"]).resolve(), row["pointer"]) for row in report["abandoned_entries"]] == [
-        (target.resolve(), "/model")
-    ]
+    assert [
+        (Path(row["path"]).resolve(), row["pointer"])
+        for row in report["abandoned_entries"]
+    ] == [(target.resolve(), "/model")]
     assert s.pieces() == {}
 
 
@@ -381,8 +470,13 @@ def test_adopted_value_stays_adopted_and_reachable(scope) -> None:
     s = scope(["claude", "codex"])
     target = _claude_file(s)
     target.write_text(json.dumps({"model": "sonnet"}), encoding="utf-8", newline="\n")
-    first = s.package("team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})
-    second = s.package("team", {"claude": {"model": "sonnet", "language": "en"}, "codex": {"model": "gpt"}})
+    first = s.package(
+        "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+    )
+    second = s.package(
+        "team",
+        {"claude": {"model": "sonnet", "language": "en"}, "codex": {"model": "gpt"}},
+    )
     s.configure({"team": first})
     s.grim.run("--global", "install", "--client", "claude")
     assert s.pieces("claude")[("team", "/model", None)] is True
@@ -390,15 +484,21 @@ def test_adopted_value_stays_adopted_and_reachable(scope) -> None:
     s.repin(first, second)
     s.install()
 
-    assert s.pieces("claude")[("team", "/model", None)] is True, "a rebuilt record keeps the flag"
-    assert json.loads(target.read_text(encoding="utf-8")) == {"model": "sonnet", "language": "en"}
+    assert s.pieces("claude")[("team", "/model", None)] is True, (
+        "a rebuilt record keeps the flag"
+    )
+    assert json.loads(target.read_text(encoding="utf-8")) == {
+        "model": "sonnet",
+        "language": "en",
+    }
 
     # An intact adopted value is left even under `--force`, and named so the user can take it out.
     report = json.loads(s.uninstall("team", "--force").stdout)
     assert json.loads(target.read_text(encoding="utf-8")) == {"model": "sonnet"}
-    assert [(Path(row["path"]).resolve(), row["pointer"]) for row in report["abandoned_entries"]] == [
-        (target.resolve(), "/model")
-    ]
+    assert [
+        (Path(row["path"]).resolve(), row["pointer"])
+        for row in report["abandoned_entries"]
+    ] == [(target.resolve(), "/model")]
     assert s.pieces() == {}
 
 
@@ -451,19 +551,33 @@ def test_relocated_root_strands_nothing_unreported(scope, tmp_path: Path) -> Non
     moved = s.install()
 
     new = new_root / "settings.json"
-    assert json.loads(new.read_text(encoding="utf-8")) == {"model": "sonnet"}, "the value lands at the new root"
-    assert json.loads(old.read_text(encoding="utf-8")) == {"model": "sonnet"}, "a copy at the old root is not deleted"
-    assert "old root" in moved.stderr, "the run that found the move says a copy may remain"
-    assert "old root" not in s.install().stderr, "the record now holds the new root, so the next run is quiet"
+    assert json.loads(new.read_text(encoding="utf-8")) == {"model": "sonnet"}, (
+        "the value lands at the new root"
+    )
+    assert json.loads(old.read_text(encoding="utf-8")) == {"model": "sonnet"}, (
+        "a copy at the old root is not deleted"
+    )
+    assert "old root" in moved.stderr, (
+        "the run that found the move says a copy may remain"
+    )
+    assert "old root" not in s.install().stderr, (
+        "the record now holds the new root, so the next run is quiet"
+    )
 
     report = json.loads(s.uninstall("team").stdout)
 
-    assert report["abandoned_entries"] == [], "no name can be given for a file the record does not reach"
+    assert report["abandoned_entries"] == [], (
+        "no name can be given for a file the record does not reach"
+    )
     assert "model" not in json.loads(new.read_text(encoding="utf-8"))
-    assert json.loads(old.read_text(encoding="utf-8")) == {"model": "sonnet"}, "the old copy is the user's to remove"
+    assert json.loads(old.read_text(encoding="utf-8")) == {"model": "sonnet"}, (
+        "the old copy is the user's to remove"
+    )
 
 
-def test_relocated_root_warns_when_uninstall_finds_the_move(scope, tmp_path: Path) -> None:
+def test_relocated_root_warns_when_uninstall_finds_the_move(
+    scope, tmp_path: Path
+) -> None:
     """An uninstall that is the first run after a shell move warns too: the record is about to go."""
     s = scope(["claude"])
     old = s.roots["claude"] / "settings.json"
@@ -496,24 +610,36 @@ def test_settings_derived_root_move_names_the_old_copy(scope, tmp_path: Path) ->
     moved = s.install()
 
     new = new_root / "settings.json"
-    assert json.loads(new.read_text(encoding="utf-8")) == {"model": "sonnet"}, "the value lands at the new root"
+    assert json.loads(new.read_text(encoding="utf-8")) == {"model": "sonnet"}, (
+        "the value lands at the new root"
+    )
     assert str(old) in moved.stderr and "left in place" in moved.stderr, moved.stderr
     assert "old root" not in moved.stderr, "a named copy needs no guess"
-    assert "left in place" not in s.install().stderr, "the record now holds the new root, so the next run is quiet"
+    assert "left in place" not in s.install().stderr, (
+        "the record now holds the new root, so the next run is quiet"
+    )
 
     report = json.loads(s.uninstall("team").stdout)
 
-    named = [(Path(row["path"]).resolve(), row["pointer"]) for row in report["abandoned_entries"]]
+    named = [
+        (Path(row["path"]).resolve(), row["pointer"])
+        for row in report["abandoned_entries"]
+    ]
     assert named == [(old.resolve(), "/model")]
     assert "model" not in json.loads(new.read_text(encoding="utf-8"))
-    assert json.loads(old.read_text(encoding="utf-8"))["model"] == "sonnet", "the old copy is the user's to remove"
+    assert json.loads(old.read_text(encoding="utf-8"))["model"] == "sonnet", (
+        "the old copy is the user's to remove"
+    )
 
 
 # ── A run that stops partway ─────────────────────────────────────────────
 
 
 @posix
-@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a non-root user to deny a write")
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs a non-root user to deny a write",
+)
 def test_partial_run_records_what_it_wrote(scope) -> None:
     """When a later client cannot be written, the earlier one is still recorded.
 
@@ -522,7 +648,13 @@ def test_partial_run_records_what_it_wrote(scope) -> None:
     and every reinstall re-refused it as foreign.
     """
     s = scope(["claude", "codex"])
-    s.configure({"team": s.package("team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}})})
+    s.configure(
+        {
+            "team": s.package(
+                "team", {"claude": {"model": "sonnet"}, "codex": {"model": "gpt"}}
+            )
+        }
+    )
     codex_root = s.roots["codex"]
     codex_root.chmod(0o500)
     try:
@@ -531,7 +663,11 @@ def test_partial_run_records_what_it_wrote(scope) -> None:
         codex_root.chmod(0o700)
 
     assert failed.returncode != 0
-    written = json.loads(_claude_file(s).read_text(encoding="utf-8")) if _claude_file(s).exists() else {}
+    written = (
+        json.loads(_claude_file(s).read_text(encoding="utf-8"))
+        if _claude_file(s).exists()
+        else {}
+    )
     recorded = {(name, entry) for (name, entry, _) in s.pieces()}
     if written == {"model": "sonnet"}:
         assert ("team", "/model") in recorded, "a value grim wrote must be recorded"
@@ -539,9 +675,13 @@ def test_partial_run_records_what_it_wrote(scope) -> None:
 
     # The retry converges: both files carry the value, recorded and not adopted.
     s.install()
-    assert json.loads(_claude_file(s).read_text(encoding="utf-8")) == {"model": "sonnet"}
+    assert json.loads(_claude_file(s).read_text(encoding="utf-8")) == {
+        "model": "sonnet"
+    }
     assert 'model = "gpt"' in (codex_root / "config.toml").read_text(encoding="utf-8")
-    assert set(s.pieces().values()) == {False}, "grim's own earlier write is not adopted"
+    assert set(s.pieces().values()) == {False}, (
+        "grim's own earlier write is not adopted"
+    )
     s.uninstall("team")
     assert json.loads(_claude_file(s).read_text(encoding="utf-8")) == {}
 
@@ -560,13 +700,27 @@ def test_awkward_key_is_escaped(scope, fmt: str) -> None:
     """
     client, filename = SIMPLE[fmt], FORMATS[fmt][1]
     table = {
-        "json": {"extraKnownMarketplaces": {AWKWARD: {"source": {"source": "github", "repo": "acme/tools"}}}},
-        "jsonc": {"extraKnownMarketplaces": {AWKWARD: {"source": "https://example.com/a"}}},
-        "toml": {"marketplaces": {AWKWARD: {"source": "https://example.com/a", "source_type": "git"}}},
+        "json": {
+            "extraKnownMarketplaces": {
+                AWKWARD: {"source": {"source": "github", "repo": "acme/tools"}}
+            }
+        },
+        "jsonc": {
+            "extraKnownMarketplaces": {AWKWARD: {"source": "https://example.com/a"}}
+        },
+        "toml": {
+            "marketplaces": {
+                AWKWARD: {"source": "https://example.com/a", "source_type": "git"}
+            }
+        },
     }[fmt]
     s = scope([client])
     path = s.roots[client] / filename
-    original = {"json": '{\n  "theme": "dark"\n}\n', "jsonc": '// mine\n{\n  "theme": "dark"\n}\n', "toml": "# mine\ntheme = 'dark'\n"}[fmt]
+    original = {
+        "json": '{\n  "theme": "dark"\n}\n',
+        "jsonc": '// mine\n{\n  "theme": "dark"\n}\n',
+        "toml": "# mine\ntheme = 'dark'\n",
+    }[fmt]
     path.write_text(original, encoding="utf-8", newline="\n")
     s.configure({"team": s.package("team", {client: table})})
 
@@ -576,7 +730,9 @@ def test_awkward_key_is_escaped(scope, fmt: str) -> None:
     if fmt == "toml":
         parsed = tomllib.loads(text)
     else:
-        parsed = json.loads("\n".join(line for line in text.splitlines() if not line.startswith("//")))
+        parsed = json.loads(
+            "\n".join(line for line in text.splitlines() if not line.startswith("//"))
+        )
     container = parsed["marketplaces" if fmt == "toml" else "extraKnownMarketplaces"]
     assert list(container) == [AWKWARD]
     assert parsed["theme"] == "dark"
@@ -588,7 +744,9 @@ def test_awkward_key_is_escaped(scope, fmt: str) -> None:
 # ── A repointed OPENCODE_CONFIG ──────────────────────────────────────────
 
 
-def test_repointed_opencode_config_edits_the_recorded_file(scope, tmp_path: Path) -> None:
+def test_repointed_opencode_config_edits_the_recorded_file(
+    scope, tmp_path: Path
+) -> None:
     """After `OPENCODE_CONFIG` moves, grim edits the file it wrote, not the one the variable now names.
 
     Once the removal recomputed the path from the current environment, so a
@@ -604,7 +762,9 @@ def test_repointed_opencode_config_edits_the_recorded_file(scope, tmp_path: Path
     team = s.package("team", {"opencode": {"model": "anthropic/sonnet"}})
     s.configure({"team": team})
     s.install()
-    assert json.loads(first.read_text(encoding="utf-8")) == {"model": "anthropic/sonnet"}
+    assert json.loads(first.read_text(encoding="utf-8")) == {
+        "model": "anthropic/sonnet"
+    }
 
     s.grim.env["OPENCODE_CONFIG"] = str(second)
     other = s.package("team", {"opencode": {"small_model": "anthropic/haiku"}})
@@ -613,18 +773,29 @@ def test_repointed_opencode_config_edits_the_recorded_file(scope, tmp_path: Path
 
     result = s.install()
 
-    assert json.loads(second.read_text(encoding="utf-8"))["model"] == "mine/own", "the user's own key is not removed"
-    assert first.read_bytes() == held, "a file this run does not resolve is not edited from a recomputed path"
+    assert json.loads(second.read_text(encoding="utf-8"))["model"] == "mine/own", (
+        "the user's own key is not removed"
+    )
+    assert first.read_bytes() == held, (
+        "a file this run does not resolve is not edited from a recomputed path"
+    )
     assert "set aside" in result.stderr
-    assert json.loads(second.read_text(encoding="utf-8"))["small_model"] == "anthropic/haiku", "positive control: the run wrote"
+    assert (
+        json.loads(second.read_text(encoding="utf-8"))["small_model"]
+        == "anthropic/haiku"
+    ), "positive control: the run wrote"
 
     # Pointed back, the recorded file is the one edited.
     s.grim.env["OPENCODE_CONFIG"] = str(first)
     s.install()
-    assert "model" not in json.loads(first.read_text(encoding="utf-8")), "the recorded file lost the dropped key"
+    assert "model" not in json.loads(first.read_text(encoding="utf-8")), (
+        "the recorded file lost the dropped key"
+    )
 
 
-def test_repointed_run_holds_the_pin_only_for_a_dropped_value(scope, tmp_path: Path) -> None:
+def test_repointed_run_holds_the_pin_only_for_a_dropped_value(
+    scope, tmp_path: Path
+) -> None:
     """The pin waits for a dropped value in another file, and for nothing else.
 
     Moved at once, no later run would see a change, and the dropped value would
@@ -645,7 +816,9 @@ def test_repointed_run_holds_the_pin_only_for_a_dropped_value(scope, tmp_path: P
 
     # The same value under a new pin: a run from the other file drops nothing.
     s.grim.env["OPENCODE_CONFIG"] = str(second)
-    same = s.package("team", {"description": "reworded", "opencode": {"model": "anthropic/sonnet"}})
+    same = s.package(
+        "team", {"description": "reworded", "opencode": {"model": "anthropic/sonnet"}}
+    )
     s.repin(team, same)
     s.install()
     assert pin() != installed, "a value the lock still declares holds no pin back"
@@ -655,14 +828,20 @@ def test_repointed_run_holds_the_pin_only_for_a_dropped_value(scope, tmp_path: P
     s.repin(same, other)
     s.grim.env["OPENCODE_CONFIG"] = str(first)
     s.install()
-    assert "model" in json.loads(second.read_text(encoding="utf-8")), "the dropped value sits in the other file"
+    assert "model" in json.loads(second.read_text(encoding="utf-8")), (
+        "the dropped value sits in the other file"
+    )
     assert pin() == dropped, "the pin waits for a run that reaches the dropped value"
 
     repeat = s.install()
-    assert json.loads(repeat.stdout)["settings_changes"] == [], "a held pin rewrites nothing on a repeat run"
+    assert json.loads(repeat.stdout)["settings_changes"] == [], (
+        "a held pin rewrites nothing on a repeat run"
+    )
     assert pin() == dropped
 
     s.grim.env["OPENCODE_CONFIG"] = str(second)
     s.install()
-    assert "model" not in json.loads(second.read_text(encoding="utf-8")), "the recorded file lost the dropped key"
+    assert "model" not in json.loads(second.read_text(encoding="utf-8")), (
+        "the recorded file lost the dropped key"
+    )
     assert pin() != dropped, "with the value judged the pin moves"

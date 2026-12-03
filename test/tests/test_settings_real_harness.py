@@ -133,14 +133,20 @@ def _assert_no_credentials(env: dict[str, str], anchor: Path) -> None:
     for key in sorted(_ROOT_KEYS & set(env)):
         root = Path(env[key])
         assert root.is_absolute(), f"{key} must be absolute"
-        assert root.resolve().is_relative_to(anchor.resolve()), f"{key} must sit under the test's tmp dir"
+        assert root.resolve().is_relative_to(anchor.resolve()), (
+            f"{key} must sit under the test's tmp dir"
+        )
 
 
-def _run(binary: Path, args: list[str], env: dict[str, str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def _run(
+    binary: Path, args: list[str], env: dict[str, str], cwd: Path
+) -> subprocess.CompletedProcess[str]:
     gap = _isolation_gap(sys.platform)
     assert gap is None, gap
     verb = tuple(arg for arg in args if not arg.startswith("-") and "=" not in arg)[:2]
-    assert any(verb[: len(allowed)] == allowed for allowed in _OFFLINE_VERBS), f"not an offline verb: {args}"
+    assert any(verb[: len(allowed)] == allowed for allowed in _OFFLINE_VERBS), (
+        f"not an offline verb: {args}"
+    )
     assert "exec" not in args and "-p" not in args and "--print" not in args
     return subprocess.run(  # noqa: S603
         [str(binary), *args],
@@ -163,9 +169,14 @@ def _render(
     grim: GrimRunner, home: Path, sandbox: Path, repo: str, client: str, document: dict
 ) -> dict[str, Path]:
     """Install `document` for one client through grim and return the client roots."""
-    team = make_settings(f"{repo}/team", "1", {"description": "team defaults", **document})
+    team = make_settings(
+        f"{repo}/team", "1", {"description": "team defaults", **document}
+    )
     write_config(
-        home, settings={"team": team.fq}, options={"clients": json.dumps([client])}, experimental_settings=True
+        home,
+        settings={"team": team.fq},
+        options={"clients": json.dumps([client])},
+        experimental_settings=True,
     )
     env, roots = settings_sandbox(sandbox, grim.home)
     grim.env.update(env)
@@ -180,7 +191,9 @@ def _copy_root(root: Path, name: str) -> Path:
     return copy
 
 
-def test_harness_env_is_built_from_scratch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_harness_env_is_built_from_scratch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Ambient credentials and unrelated variables never reach a harness child."""
     secrets = {
         "ANTHROPIC_API_KEY": "canary-a",
@@ -195,7 +208,9 @@ def test_harness_env_is_built_from_scratch(monkeypatch: pytest.MonkeyPatch, tmp_
         monkeypatch.setenv(key, value)
     home = tmp_path / "harness-home"
     env = _harness_env(
-        tmp_path / "bin" / "claude", tmp_path, {"CLAUDE_CONFIG_DIR": str(home / ".claude")}
+        tmp_path / "bin" / "claude",
+        tmp_path,
+        {"CLAUDE_CONFIG_DIR": str(home / ".claude")},
     )
 
     assert not set(secrets) & set(env)
@@ -206,10 +221,15 @@ def test_harness_env_is_built_from_scratch(monkeypatch: pytest.MonkeyPatch, tmp_
 _PLANTED: dict[str, Callable[[dict[str, str], Path], dict[str, str]]] = {
     "leaked-key": lambda env, _: {**env, "ANTHROPIC_API_KEY": "x"},
     "altered-opt-out": lambda env, _: {**env, "DO_NOT_TRACK": "0"},
-    "no-home": lambda env, _: {key: value for key, value in env.items() if key != "HOME"},
+    "no-home": lambda env, _: {
+        key: value for key, value in env.items() if key != "HOME"
+    },
     "home-outside": lambda env, tmp: {**env, "HOME": str(tmp.parent / "elsewhere")},
     "tmpdir-escapes": lambda env, tmp: {**env, "TMPDIR": str(tmp / ".." / "elsewhere")},
-    "vendor-root-outside": lambda env, tmp: {**env, "CLAUDE_CONFIG_DIR": str(tmp.parent / ".claude")},
+    "vendor-root-outside": lambda env, tmp: {
+        **env,
+        "CLAUDE_CONFIG_DIR": str(tmp.parent / ".claude"),
+    },
     "relative-root": lambda env, _: {**env, "CODEX_HOME": ".codex"},
 }
 
@@ -218,7 +238,9 @@ _PLANTED: dict[str, Callable[[dict[str, str], Path], dict[str, str]]] = {
 def test_a_planted_leak_fails_the_check(plant: str, tmp_path: Path) -> None:
     """Each way a child could reach a credential or the real home fails the check."""
     env = _harness_env(
-        tmp_path / "bin" / "claude", tmp_path, {"CLAUDE_CONFIG_DIR": str(tmp_path / "claude-root")}
+        tmp_path / "bin" / "claude",
+        tmp_path,
+        {"CLAUDE_CONFIG_DIR": str(tmp_path / "claude-root")},
     )
     _assert_no_credentials(env, tmp_path)
 
@@ -234,13 +256,19 @@ def test_harnesses_run_on_linux_only(
     the fixture skips and the runner refuses before anything is spawned."""
     marker = tmp_path / "ran"
     stand_in = tmp_path / "claude"
-    stand_in.write_text(f"#!/bin/sh\ntouch '{marker}'\n", encoding="utf-8", newline="\n")
+    stand_in.write_text(
+        f"#!/bin/sh\ntouch '{marker}'\n", encoding="utf-8", newline="\n"
+    )
     stand_in.chmod(0o755)
     monkeypatch.setenv(CLAUDE_VAR, str(stand_in))
-    env = _harness_env(stand_in, tmp_path, {"CLAUDE_CONFIG_DIR": str(tmp_path / "claude-root")})
+    env = _harness_env(
+        stand_in, tmp_path, {"CLAUDE_CONFIG_DIR": str(tmp_path / "claude-root")}
+    )
 
     monkeypatch.setattr(sys, "platform", "linux")
-    assert _binary(CLAUDE_VAR) == stand_in, "positive control: Linux hands the binary out"
+    assert _binary(CLAUDE_VAR) == stand_in, (
+        "positive control: Linux hands the binary out"
+    )
     monkeypatch.setattr(sys, "platform", platform)
     with pytest.raises(pytest.skip.Exception, match="Linux only"):
         _binary(CLAUDE_VAR)
@@ -256,7 +284,11 @@ CLAUDE_DOCUMENT = {
         "model": "sonnet",
         "effortLevel": "high",
         "alwaysThinkingEnabled": False,
-        "permissions": {"allow": ["Bash(npm test:*)"], "deny": ["Bash(rm:*)"], "defaultMode": "plan"},
+        "permissions": {
+            "allow": ["Bash(npm test:*)"],
+            "deny": ["Bash(rm:*)"],
+            "defaultMode": "plan",
+        },
         "sandbox": {"enabled": True},
         "extraKnownMarketplaces": {"acme": CLAUDE_ENTRY},
     }
@@ -276,7 +308,9 @@ def _claude_doctor(binary: Path, tmp_path: Path, root: Path) -> str:
 def test_claude_doctor_accepts_the_rendered_settings(
     claude_bin: Path, grim, grim_home: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    roots = _render(grim, grim_home, tmp_path / "s", unique_repo, "claude", CLAUDE_DOCUMENT)
+    roots = _render(
+        grim, grim_home, tmp_path / "s", unique_repo, "claude", CLAUDE_DOCUMENT
+    )
     root = roots["claude"]
     rendered = json.loads((root / "settings.json").read_text(encoding="utf-8"))
     assert rendered["permissions"] == CLAUDE_DOCUMENT["claude"]["permissions"]
@@ -284,16 +318,25 @@ def test_claude_doctor_accepts_the_rendered_settings(
 
     # Controls first: the binary names an invalid value and a malformed file.
     bad_value = _copy_root(root, "bad-value")
-    broken = {**rendered, "permissions": {**rendered["permissions"], "defaultMode": "bogus"}}
-    (bad_value / "settings.json").write_text(json.dumps(broken), encoding="utf-8", newline="\n")
+    broken = {
+        **rendered,
+        "permissions": {**rendered["permissions"], "defaultMode": "bogus"},
+    }
+    (bad_value / "settings.json").write_text(
+        json.dumps(broken), encoding="utf-8", newline="\n"
+    )
     report = _claude_doctor(claude_bin, tmp_path, bad_value)
     assert "Invalid settings" in report
     assert "permissions.defaultMode" in report
 
     malformed = _copy_root(root, "malformed")
     text = (malformed / "settings.json").read_text(encoding="utf-8")
-    (malformed / "settings.json").write_text(text[: len(text) // 2], encoding="utf-8", newline="\n")
-    assert "Invalid or malformed JSON" in _claude_doctor(claude_bin, tmp_path, malformed)
+    (malformed / "settings.json").write_text(
+        text[: len(text) // 2], encoding="utf-8", newline="\n"
+    )
+    assert "Invalid or malformed JSON" in _claude_doctor(
+        claude_bin, tmp_path, malformed
+    )
 
     report = _claude_doctor(claude_bin, tmp_path, root)
     assert "Invalid settings" not in report
@@ -314,7 +357,10 @@ CODEX_DOCUMENT = {
         "model": "gpt-5",
         "approval_policy": "never",
         "sandbox_mode": "workspace-write",
-        "sandbox_workspace_write": {"network_access": True, "writable_roots": ["/tmp/grim-real-harness"]},
+        "sandbox_workspace_write": {
+            "network_access": True,
+            "writable_roots": ["/tmp/grim-real-harness"],
+        },
         "tui": {"animations": False},
         "history": {"persistence": "none"},
         "marketplaces": {"acme": CODEX_ENTRY},
@@ -323,7 +369,9 @@ CODEX_DOCUMENT = {
 }
 
 
-def _codex(binary: Path, tmp_path: Path, root: Path, args: list[str], *, flags: bool = True) -> subprocess.CompletedProcess[str]:
+def _codex(
+    binary: Path, tmp_path: Path, root: Path, args: list[str], *, flags: bool = True
+) -> subprocess.CompletedProcess[str]:
     cwd = tmp_path / "harness-cwd"
     cwd.mkdir(exist_ok=True)
     env = _harness_env(binary, tmp_path, {"CODEX_HOME": str(root)})
@@ -333,7 +381,9 @@ def _codex(binary: Path, tmp_path: Path, root: Path, args: list[str], *, flags: 
 def test_codex_loads_the_rendered_config(
     codex_bin: Path, grim, grim_home: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    roots = _render(grim, grim_home, tmp_path / "s", unique_repo, "codex", CODEX_DOCUMENT)
+    roots = _render(
+        grim, grim_home, tmp_path / "s", unique_repo, "codex", CODEX_DOCUMENT
+    )
     root = roots["codex"]
     config = (root / "config.toml").read_text(encoding="utf-8")
     assert 'approval_policy = "never"' in config
@@ -341,14 +391,18 @@ def test_codex_loads_the_rendered_config(
     # Controls first: a bad value and a malformed file both stop the same verbs.
     bad_value = _copy_root(root, "bad-value")
     (bad_value / "config.toml").write_text(
-        config.replace('approval_policy = "never"', 'approval_policy = "bogus"'), encoding="utf-8", newline="\n"
+        config.replace('approval_policy = "never"', 'approval_policy = "bogus"'),
+        encoding="utf-8",
+        newline="\n",
     )
     refused = _codex(codex_bin, tmp_path, bad_value, ["mcp", "list"])
     assert refused.returncode != 0
     assert "approval_policy" in _output(refused)
 
     malformed = _copy_root(root, "malformed")
-    (malformed / "config.toml").write_text(config + "[tui\n", encoding="utf-8", newline="\n")
+    (malformed / "config.toml").write_text(
+        config + "[tui\n", encoding="utf-8", newline="\n"
+    )
     refused = _codex(codex_bin, tmp_path, malformed, ["mcp", "list"])
     assert refused.returncode != 0
     assert "failed to load bootstrap configuration" in _output(refused)
@@ -364,27 +418,43 @@ def test_codex_loads_the_rendered_config(
     assert "Approval policy is currently never" in shown.stdout
 
     other = _copy_root(root, "other-mode")
-    (other / "config.toml").write_text(config.replace('"workspace-write"', '"read-only"'), encoding="utf-8", newline="\n")
+    (other / "config.toml").write_text(
+        config.replace('"workspace-write"', '"read-only"'),
+        encoding="utf-8",
+        newline="\n",
+    )
     flipped = _codex(codex_bin, tmp_path, other, ["debug", "prompt-input"])
-    assert "`sandbox_mode` is `read-only`" in flipped.stdout, "the read-back follows the file"
+    assert "`sandbox_mode` is `read-only`" in flipped.stdout, (
+        "the read-back follows the file"
+    )
 
 
 def test_codex_execpolicy_reads_the_rendered_rules(
     codex_bin: Path, grim, grim_home: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    roots = _render(grim, grim_home, tmp_path / "s", unique_repo, "codex", CODEX_DOCUMENT)
+    roots = _render(
+        grim, grim_home, tmp_path / "s", unique_repo, "codex", CODEX_DOCUMENT
+    )
     rules = roots["codex"] / "rules" / "grim-team.rules"
     assert rules.is_file()
 
     def check(*files: Path, argv: list[str]) -> subprocess.CompletedProcess[str]:
         flags = [part for file in files for part in ("--rules", str(file))]
-        return _codex(codex_bin, tmp_path, roots["codex"], ["execpolicy", "check", *flags, *argv], flags=False)
+        return _codex(
+            codex_bin,
+            tmp_path,
+            roots["codex"],
+            ["execpolicy", "check", *flags, *argv],
+            flags=False,
+        )
 
     bad = tmp_path / "bad.rules"
     bad.write_text(BAD_RULES, encoding="utf-8", newline="\n")
     refused = check(bad, argv=["ls"])
     assert refused.returncode != 0
-    assert "failed to parse policy" in _output(refused), "the binary reports a bad rules file"
+    assert "failed to parse policy" in _output(refused), (
+        "the binary reports a bad rules file"
+    )
 
     forbidden = check(rules, argv=["rm", "-rf", "x"])
     assert forbidden.returncode == 0, _output(forbidden)
@@ -392,7 +462,10 @@ def test_codex_execpolicy_reads_the_rendered_rules(
     allowed = check(rules, argv=["npm", "test"])
     assert json.loads(allowed.stdout)["decision"] == "allow"
     unmatched = check(rules, argv=["ls"])
-    assert "matchedRules" not in json.loads(unmatched.stdout) or json.loads(unmatched.stdout)["matchedRules"] == []
+    assert (
+        "matchedRules" not in json.loads(unmatched.stdout)
+        or json.loads(unmatched.stdout)["matchedRules"] == []
+    )
 
 
 def test_codex_execpolicy_with_a_second_bad_rules_file(
@@ -404,7 +477,9 @@ def test_codex_execpolicy_with_a_second_bad_rules_file(
     Codex does, so a change upstream turns this red and the reference page is
     re-read.
     """
-    roots = _render(grim, grim_home, tmp_path / "s", unique_repo, "codex", CODEX_DOCUMENT)
+    roots = _render(
+        grim, grim_home, tmp_path / "s", unique_repo, "codex", CODEX_DOCUMENT
+    )
     rules = roots["codex"] / "rules" / "grim-team.rules"
     bad = tmp_path / "bad.rules"
     bad.write_text(BAD_RULES, encoding="utf-8", newline="\n")
@@ -412,14 +487,22 @@ def test_codex_execpolicy_with_a_second_bad_rules_file(
     def check(*files: Path) -> subprocess.CompletedProcess[str]:
         flags = [part for file in files for part in ("--rules", str(file))]
         return _codex(
-            codex_bin, tmp_path, roots["codex"], ["execpolicy", "check", *flags, "rm", "x"], flags=False
+            codex_bin,
+            tmp_path,
+            roots["codex"],
+            ["execpolicy", "check", *flags, "rm", "x"],
+            flags=False,
         )
 
-    assert json.loads(check(rules).stdout)["decision"] == "forbidden", "the good file alone decides"
+    assert json.loads(check(rules).stdout)["decision"] == "forbidden", (
+        "the good file alone decides"
+    )
     both = check(rules, bad)
     assert both.returncode != 0
     assert "failed to parse policy" in _output(both)
-    assert "decision" not in both.stdout, "the good file's rule is not applied when its neighbour is bad"
+    assert "decision" not in both.stdout, (
+        "the good file's rule is not applied when its neighbour is bad"
+    )
 
 
 def test_codex_session_loading_of_rules_needs_a_session(codex_bin: Path) -> None:

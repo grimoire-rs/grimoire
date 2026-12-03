@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim add` / `grim remove` acceptance tests — edit config + lock."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -117,13 +118,17 @@ def test_add_same_name_conflicting_reference_refuses(
     sk_a = make_artifact(
         f"{unique_repo}/vendor-a/code-review",
         "skill",
-        {"code-review/SKILL.md": "---\nname: code-review\ndescription: vendor a\n---\n# CR a\n"},
+        {
+            "code-review/SKILL.md": "---\nname: code-review\ndescription: vendor a\n---\n# CR a\n"
+        },
         tag="stable",
     )
     sk_b = make_artifact(
         f"{unique_repo}/vendor-b/code-review",
         "skill",
-        {"code-review/SKILL.md": "---\nname: code-review\ndescription: vendor b\n---\n# CR b\n"},
+        {
+            "code-review/SKILL.md": "---\nname: code-review\ndescription: vendor b\n---\n# CR b\n"
+        },
         tag="stable",
     )
     write_config(project_dir)
@@ -161,13 +166,17 @@ def test_add_repins_declared_artifact_to_new_tag(
     v1 = make_artifact(
         repo,
         "skill",
-        {"code-review/SKILL.md": "---\nname: code-review\ndescription: d\n---\n# CR v1\n"},
+        {
+            "code-review/SKILL.md": "---\nname: code-review\ndescription: d\n---\n# CR v1\n"
+        },
         tag="1.0.0",
     )
     v2 = make_artifact(
         repo,
         "skill",
-        {"code-review/SKILL.md": "---\nname: code-review\ndescription: d\n---\n# CR v2\n"},
+        {
+            "code-review/SKILL.md": "---\nname: code-review\ndescription: d\n---\n# CR v2\n"
+        },
         tag="2.0.0",
     )
     write_config(project_dir)
@@ -279,10 +288,11 @@ def test_config_writes_keep_comments_and_layout(
     runner.json("add", "--no-install", ru.fq)
     added = config.read_text(encoding="utf-8")
     assert added.startswith(authored), added
-    assert added[len(authored):].startswith("rust-style = "), added
+    assert added[len(authored) :].startswith("rust-style = "), added
 
     runner.run("config", "set", "options.clients", "claude,codex")
     runner.json("remove", "rule", "rust-style")
     assert config.read_text(encoding="utf-8") == authored.replace(
-        'clients = ["claude"] # claude only', 'clients = ["claude", "codex"] # claude only'
+        'clients = ["claude"] # claude only',
+        'clients = ["claude", "codex"] # claude only',
     )

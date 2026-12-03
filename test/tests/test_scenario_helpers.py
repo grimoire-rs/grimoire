@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """Self-tests for the scenario helpers (``src/scenarios.py``, ``src/oci_proxy.py``)."""
+
 from __future__ import annotations
 
 import os
@@ -37,7 +38,9 @@ def _write(path: Path, text: str) -> None:
 
 def _skill(unique_repo: str, name: str = "helper"):
     return make_artifact(
-        f"{unique_repo}/{name}", "skill", {f"{name}/SKILL.md": f"---\nname: {name}\n---\n# {name}\n"}
+        f"{unique_repo}/{name}",
+        "skill",
+        {f"{name}/SKILL.md": f"---\nname: {name}\n---\n# {name}\n"},
     )
 
 
@@ -97,7 +100,8 @@ def test_proxy_record_marks_no_authorization_and_stores_no_values(
 
     secret = "s3cret-value-123"
     request = urllib.request.Request(
-        f"http://{proxy.host}/v2/", headers={"Authorization": f"Bearer {secret}", "X-Probe": secret}
+        f"http://{proxy.host}/v2/",
+        headers={"Authorization": f"Bearer {secret}", "X-Probe": secret},
     )
     urllib.request.urlopen(request).close()
     last = proxy.requests[-1]
@@ -112,7 +116,9 @@ def test_proxy_hang_never_answers(oci_proxy: Callable[..., OciProxy]) -> None:
         urllib.request.urlopen(f"http://{proxy.host}/v2/", timeout=0.5)
 
 
-def test_git_team_co_commits_client_outputs(team: Callable[[str], Team], unique_repo: str) -> None:
+def test_git_team_co_commits_client_outputs(
+    team: Callable[[str], Team], unique_repo: str
+) -> None:
     t = team("CO")
     art = _skill(unique_repo)
     write_config(t.alice.work, skills={"helper": art.fq})
@@ -124,7 +130,9 @@ def test_git_team_co_commits_client_outputs(team: Callable[[str], Team], unique_
     assert not any(p.startswith(".grimoire/") for p in tracked)
 
 
-def test_git_team_go_ignores_client_outputs(team: Callable[[str], Team], unique_repo: str) -> None:
+def test_git_team_go_ignores_client_outputs(
+    team: Callable[[str], Team], unique_repo: str
+) -> None:
     t = team("GO")
     art = _skill(unique_repo)
     write_config(t.alice.work, skills={"helper": art.fq})

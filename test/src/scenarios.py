@@ -40,8 +40,12 @@ def _binary() -> Path:
 
 def allow_insecure(runner: GrimRunner, *hosts: str) -> None:
     """Add ``hosts`` to the runner's plain-HTTP set, keeping what it already holds."""
-    current = [h for h in runner.env.get("GRIM_INSECURE_REGISTRIES", "").split(",") if h]
-    runner.env["GRIM_INSECURE_REGISTRIES"] = ",".join([*current, *(h for h in hosts if h not in current)])
+    current = [
+        h for h in runner.env.get("GRIM_INSECURE_REGISTRIES", "").split(",") if h
+    ]
+    runner.env["GRIM_INSECURE_REGISTRIES"] = ",".join(
+        [*current, *(h for h in hosts if h not in current)]
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +120,13 @@ def pull_from(src: Path, dst: Path) -> None:
 # Git team
 # ---------------------------------------------------------------------------
 
-_CLIENT_IGNORES = (".claude/skills/", ".claude/rules/", ".claude/agents/", ".agents/", ".grimoire/")
+_CLIENT_IGNORES = (
+    ".claude/skills/",
+    ".claude/rules/",
+    ".claude/agents/",
+    ".agents/",
+    ".grimoire/",
+)
 _GIT_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
 
 
@@ -191,7 +201,9 @@ def git_team(tmp: Path, model: str, *, insecure: tuple[str, ...] = ()) -> Team:
         git(work, "config", "core.autocrlf", "false")
         exclude = work / ".git" / "info" / "exclude"
         exclude.write_text(".grimoire/\n", encoding="utf-8", newline="\n")
-        members.append(Member(name, work, fresh_runner(tmp, name, cwd=work, insecure=insecure)))
+        members.append(
+            Member(name, work, fresh_runner(tmp, name, cwd=work, insecure=insecure))
+        )
     alice, bob = members
 
     (alice.work / ".claude").mkdir()
@@ -281,7 +293,9 @@ def render_at(
     skip = {"grimoire.toml", "grimoire.lock", ".grimoire"}
     if partial is None:
         sources = [p for p in scratch.iterdir() if p.name not in skip]
-        files = [f for s in sources for f in ([s] if s.is_file() else sorted(s.rglob("*")))]
+        files = [
+            f for s in sources for f in ([s] if s.is_file() else sorted(s.rglob("*")))
+        ]
     else:
         files = [scratch / rel for rel in partial]
     copied: list[str] = []
@@ -310,8 +324,12 @@ def gone_pin(lock_path: Path, name: str) -> str:
     blocks = re.split(r"(?m)^(?=\[\[)", text)
     hits = 0
     for i, block in enumerate(blocks):
-        if re.search(rf'(?m)^name\s*=\s*"{re.escape(name)}"', block) and _PINNED_DIGEST.search(block):
-            blocks[i] = _PINNED_DIGEST.sub(lambda m: m.group(1) + _GONE_DIGEST, block, count=1)
+        if re.search(
+            rf'(?m)^name\s*=\s*"{re.escape(name)}"', block
+        ) and _PINNED_DIGEST.search(block):
+            blocks[i] = _PINNED_DIGEST.sub(
+                lambda m: m.group(1) + _GONE_DIGEST, block, count=1
+            )
             hits += 1
     assert hits == 1, f"expected one pinned row named {name!r}, found {hits}"
     lock_path.write_text("".join(blocks), encoding="utf-8", newline="\n")

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """`grim update` acceptance tests (rolling release)."""
+
 from __future__ import annotations
 
 import json
@@ -20,7 +21,9 @@ def _write_rule_config(project_dir: Path, rule_ref: str, clients: list[str]) -> 
     (project_dir / "grimoire.toml").write_text(
         f"[options]\nclients = [{clients_toml}]\n\n"
         "[rules]\n"
-        f'rust-style = "{rule_ref}"\n', encoding="utf-8", newline="\n"
+        f'rust-style = "{rule_ref}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -30,7 +33,9 @@ def _rule_row(rows: list[dict], name: str = "rust-style") -> dict:
 
 def _recorded_clients(project_dir: Path, name: str = "rust-style") -> set[str]:
     """The client names recorded in ``.grimoire/state.json`` for ``name``."""
-    state = json.loads((project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8")
+    )
     for rec in state.get("records", []):
         if rec.get("name") == name:
             return {o["client"] for o in rec.get("outputs", [])}
@@ -41,15 +46,11 @@ def test_update_rewrites_lock_and_rematerializes(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
     repo = f"{unique_repo}/code-review"
-    v1 = make_artifact(
-        repo, "skill", {"code-review/SKILL.md": "v1\n"}, tag="1.0.0"
-    )
+    v1 = make_artifact(repo, "skill", {"code-review/SKILL.md": "v1\n"}, tag="1.0.0")
     make_artifact(  # floating tag initially points at v1
         repo, "skill", {"code-review/SKILL.md": "v1\n"}, tag="stable"
     )
-    write_config(
-        project_dir, skills={"code-review": f"{registry}/{repo}:stable"}
-    )
+    write_config(project_dir, skills={"code-review": f"{registry}/{repo}:stable"})
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     runner.run("install", check=False)
@@ -57,9 +58,7 @@ def test_update_rewrites_lock_and_rematerializes(
     assert installed.read_text(encoding="utf-8") == "v1\n"
 
     # Publish v2 and move the floating tag onto it (rolling release).
-    v2 = make_artifact(
-        repo, "skill", {"code-review/SKILL.md": "v2\n"}, tag="2.0.0"
-    )
+    v2 = make_artifact(repo, "skill", {"code-review/SKILL.md": "v2\n"}, tag="2.0.0")
     retag(repo, "stable", v2.digest)
     assert v1.digest != v2.digest
 
@@ -97,7 +96,9 @@ def test_update_named_only_touches_that_artifact(
     assert "b" not in by_name, rows
     # A partial update carries non-named entries forward in the lock, so the
     # prune pass must not treat "b" as an orphan and delete it.
-    assert all(r["action"] != "removed" for r in rows), "partial update must not prune the unnamed entry"
+    assert all(r["action"] != "removed" for r in rows), (
+        "partial update must not prune the unnamed entry"
+    )
     assert (project_dir / ".claude/rules/a.md").read_text(encoding="utf-8") == "a2\n"
     assert (project_dir / ".claude/rules/b.md").read_text(encoding="utf-8") == "b1\n"
 
@@ -114,7 +115,9 @@ def test_prune_of_a_zero_output_declined_record_is_clean(
         {"rust-style.md": "---\npaths: ['**/*.rs']\n---\n# Rust Style\n"},
         tag="v1",
     )
-    (project_dir / "grimoire.toml").write_text(f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        f'[rules]\nrust-style = "{ru.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run("lock", check=False)
     rows = runner.json("install", "--client", "codex")["items"]
@@ -257,7 +260,9 @@ def test_update_reaps_unmodified_dropped_client(
     assert _recorded_clients(project_dir) == {"claude"}, "copilot must leave the record"
 
     # State stays a valid V2 file.
-    state = json.loads((project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8"))
+    state = json.loads(
+        (project_dir / ".grimoire" / "state.json").read_text(encoding="utf-8")
+    )
     assert state["version"] == 2, state
 
 
@@ -325,7 +330,9 @@ def test_update_preserves_modified_dropped_client_then_force_reaps(
     row = _rule_row(rows)
     assert row["kept_modified_clients"] == ["copilot"], row
     assert row["reaped_clients"] == [], row
-    assert copilot.read_text(encoding="utf-8") == "locally edited by the user\n", "edit preserved"
+    assert copilot.read_text(encoding="utf-8") == "locally edited by the user\n", (
+        "edit preserved"
+    )
     assert "copilot" in _recorded_clients(project_dir), "kept-modified stays in state"
 
     # --force reaps even the modified output.
@@ -333,7 +340,9 @@ def test_update_preserves_modified_dropped_client_then_force_reaps(
     row = _rule_row(rows)
     assert row["reaped_clients"] == ["copilot"], row
     assert_not_exists(copilot)
-    assert _recorded_clients(project_dir) == {"claude"}, "force drops copilot from state"
+    assert _recorded_clients(project_dir) == {"claude"}, (
+        "force drops copilot from state"
+    )
 
 
 def test_update_widens_client_set_materializes_added_client(
@@ -406,7 +415,10 @@ def test_update_autodetect_never_reaps_on_detection_drift(
     row = _rule_row(rows)
     assert row["reaped_clients"] == [], row
     assert row["kept_modified_clients"] == [], row
-    assert_path_exists(claude), "claude's output must survive a sibling's detection drift"
+    (
+        assert_path_exists(claude),
+        "claude's output must survive a sibling's detection drift",
+    )
     assert _recorded_clients(project_dir) == {"claude", "opencode"}, (
         "autodetect must never reap a client from state on detection drift"
     )
@@ -444,7 +456,9 @@ def test_update_never_reaps_a_client_when_only_the_global_list_selects(
     assert_path_exists(claude), "a client dropped from the global list is not reaped"
     assert _recorded_clients(project_dir) == {"claude", "opencode"}
 
-    status = next(r for r in runner.json("status")["items"] if r["name"] == "rust-style")
+    status = next(
+        r for r in runner.json("status")["items"] if r["name"] == "rust-style"
+    )
     assert status["clients_missing"] == [] and status["clients_extra"] == [], status
 
 
@@ -458,7 +472,9 @@ def test_a_global_named_update_names_cleanup_that_stays_in_the_global_scope(
     """
 
     def skill(name: str):
-        files = {f"{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n# {name}\n"}
+        files = {
+            f"{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n# {name}\n"
+        }
         return make_artifact(f"{unique_repo}/{name}", "skill", files, tag="1")
 
     runner = grim_at(project_dir)
@@ -491,13 +507,17 @@ def test_a_config_run_names_cleanup_that_stays_in_the_named_config(
     """
 
     def skill(name: str):
-        files = {f"{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n# {name}\n"}
+        files = {
+            f"{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n# {name}\n"
+        }
         return make_artifact(f"{unique_repo}/{name}", "skill", files, tag="1")
 
     m, k = skill("m"), skill("k")
     bundle = f"{unique_repo}/b"
     member = lambda name: f"{registry}/{unique_repo}/{name}:1"
-    pack = make_bundle(bundle, [("skill", "m", member("m")), ("skill", "k", member("k"))], tag="1")
+    pack = make_bundle(
+        bundle, [("skill", "m", member("m")), ("skill", "k", member("k"))], tag="1"
+    )
 
     write_config(project_dir, skills={"m": m.fq})
     here = grim_at(project_dir)
@@ -527,8 +547,12 @@ def test_a_config_run_names_cleanup_that_stays_in_the_named_config(
     uninstall = next((c for c in commands if " uninstall --force " in c), None)
     assert uninstall is not None, named.stderr
     argv = printed_argv(uninstall)[1:]
-    assert argv == ["--config", str(config), "uninstall", "--force", "skill", "m"], named.stderr
-    assert all(printed_argv(c)[1:3] == ["--config", str(config)] for c in commands), commands
+    assert argv == ["--config", str(config), "uninstall", "--force", "skill", "m"], (
+        named.stderr
+    )
+    assert all(printed_argv(c)[1:3] == ["--config", str(config)] for c in commands), (
+        commands
+    )
 
     followed = here.run(*argv, check=False)
 
@@ -548,13 +572,17 @@ def test_a_relative_config_remedy_still_names_that_file_from_another_directory(
     """
 
     def skill(name: str):
-        files = {f"{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n# {name}\n"}
+        files = {
+            f"{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n# {name}\n"
+        }
         return make_artifact(f"{unique_repo}/{name}", "skill", files, tag="1")
 
     skill("m"), skill("k")
     bundle = f"{unique_repo}/b"
     member = lambda name: f"{registry}/{unique_repo}/{name}:1"
-    pack = make_bundle(bundle, [("skill", "m", member("m")), ("skill", "k", member("k"))], tag="1")
+    pack = make_bundle(
+        bundle, [("skill", "m", member("m")), ("skill", "k", member("k"))], tag="1"
+    )
 
     other = tmp_path / "other"
     (other / ".claude").mkdir(parents=True)
@@ -575,7 +603,9 @@ def test_a_relative_config_remedy_still_names_that_file_from_another_directory(
     uninstall = next((c for c in commands if " uninstall --force " in c), None)
     assert uninstall is not None, named.stderr
     argv = printed_argv(uninstall)[1:]
-    assert argv == ["--config", str(config), "uninstall", "--force", "skill", "m"], named.stderr
+    assert argv == ["--config", str(config), "uninstall", "--force", "skill", "m"], (
+        named.stderr
+    )
 
     followed = grim_at(project_dir).run(*argv, check=False)
 

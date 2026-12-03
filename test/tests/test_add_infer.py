@@ -9,6 +9,7 @@ fallbacks).  When `--name` is omitted, the binding name defaults to the
 reference's last path segment.  Both flags remain overridable.  A reference
 that cannot be resolved yields exit 65 (DataError / KindInferenceFailed).
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -139,12 +140,14 @@ def test_add_name_override_installs_rebound_skill(
     index = project_dir / ".claude/skills/cr/SKILL.md"
     assert index.is_file(), "rebound skill must materialize under the binding dir"
     doc = index.read_text(encoding="utf-8")
-    assert "name: cr" in doc, f"frontmatter name must be rewritten to the binding:\n{doc}"
+    assert "name: cr" in doc, (
+        f"frontmatter name must be rewritten to the binding:\n{doc}"
+    )
     assert "name: code-review" not in doc, f"stale artifact name must be gone:\n{doc}"
     assert doc.endswith("# CR\n"), f"body must be preserved:\n{doc}"
-    assert (
-        project_dir / ".claude/skills/cr/scripts/run.sh"
-    ).read_text(encoding="utf-8") == "echo hi\n", "sibling files stay verbatim"
+    assert (project_dir / ".claude/skills/cr/scripts/run.sh").read_text(
+        encoding="utf-8"
+    ) == "echo hi\n", "sibling files stay verbatim"
 
 
 def test_add_rejects_invalid_binding_name(

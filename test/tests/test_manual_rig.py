@@ -19,6 +19,7 @@ Two regression surfaces:
    can silently break the rig. Building each catalog artifact in CI
    pins them to the current validation rules.
 """
+
 from __future__ import annotations
 
 import os
@@ -85,19 +86,15 @@ def _catalog_artifacts() -> list[pytest.param]:
     rules = sorted(_RIG_CATALOG_DIR.glob("rules/*.md"))
     agents = sorted(_RIG_CATALOG_DIR.glob("agents/*.md"))
     bundles = sorted(_RIG_CATALOG_DIR.glob("bundles/*.toml"))
-    params = [
-        pytest.param(p, "skill", None, id=f"skill:{p.name}") for p in skills
-    ]
+    params = [pytest.param(p, "skill", None, id=f"skill:{p.name}") for p in skills]
     params += [pytest.param(p, "rule", None, id=f"rule:{p.stem}") for p in rules]
-    params += [
-        pytest.param(p, "agent", "agent", id=f"agent:{p.stem}") for p in agents
-    ]
-    params += [
-        pytest.param(p, "bundle", None, id=f"bundle:{p.stem}") for p in bundles
-    ]
+    params += [pytest.param(p, "agent", "agent", id=f"agent:{p.stem}") for p in agents]
+    params += [pytest.param(p, "bundle", None, id=f"bundle:{p.stem}") for p in bundles]
     # A hook is a directory holding `hook.toml`; the kind is inferred, so the
     # rig's bootstrap passes no `--kind` and neither does this.
-    hooks = sorted(d for d in _RIG_CATALOG_DIR.glob("hooks/*") if (d / "hook.toml").is_file())
+    hooks = sorted(
+        d for d in _RIG_CATALOG_DIR.glob("hooks/*") if (d / "hook.toml").is_file()
+    )
     params += [pytest.param(p, "hook", None, id=f"hook:{p.name}") for p in hooks]
     # A mod is a directory holding `mod.toml`; like a hook, the kind is inferred.
     mods = sorted(p.parent for p in _RIG_CATALOG_DIR.glob("mods/*/mod.toml"))

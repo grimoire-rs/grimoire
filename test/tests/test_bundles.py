@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The Grimoire Authors
 """Bundle acceptance tests: expansion, conflict policy, provenance, publish."""
+
 from __future__ import annotations
 
 import json
@@ -50,7 +51,7 @@ def test_lock_expands_bundle_members(
     assert "code-review" in lock
     assert "rust-style" in lock
     assert "@sha256:" in lock
-    assert f"bundle = \"{REGISTRY_HOST}/{unique_repo}/python-stack\"" in lock
+    assert f'bundle = "{REGISTRY_HOST}/{unique_repo}/python-stack"' in lock
 
 
 def test_install_materializes_bundle_members(
@@ -103,7 +104,9 @@ def test_direct_declaration_wins_over_bundle(
 ) -> None:
     # Both the bundle and a direct declaration name "code-review", at
     # different versions. The direct declaration must win, with no conflict.
-    bundle_member = _member_skill(unique_repo, "code-review", body="bundle", tag="bundled")
+    bundle_member = _member_skill(
+        unique_repo, "code-review", body="bundle", tag="bundled"
+    )
     direct_member = make_artifact(
         f"{unique_repo}/code-review",
         "skill",
@@ -300,7 +303,9 @@ def test_remove_bundle_keeps_sibling_at_same_repo(
     runner.json("remove", "bundle", "stack-v1")
     lock = (project_dir / "grimoire.lock").read_text(encoding="utf-8")
     assert "skill-a" not in lock, "the removed bundle's member is dropped"
-    assert "skill-b" in lock, "the sibling bundle's member at the same repo is preserved"
+    assert "skill-b" in lock, (
+        "the sibling bundle's member at the same repo is preserved"
+    )
 
 
 def _shared_member_setup(project_dir: Path, unique_repo: str):
@@ -417,9 +422,13 @@ def test_release_bundle_pin_freezes_members(
     # Author a bundle source referencing the floating member tag, and
     # release it with --pin so the member is frozen to digest A.
     bundle_src = project_dir / "stack.toml"
-    bundle_src.write_text(f'[skills]\ncode-review = "{member.fq}"\n', encoding="utf-8", newline="\n")
+    bundle_src.write_text(
+        f'[skills]\ncode-review = "{member.fq}"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
-    runner.run("release", str(bundle_src), f"{registry}/{unique_repo}/stack:1.0.0", "--pin")
+    runner.run(
+        "release", str(bundle_src), f"{registry}/{unique_repo}/stack:1.0.0", "--pin"
+    )
 
     # The member tag rolls forward to new content (digest B).
     member_v2 = make_artifact(
@@ -434,7 +443,9 @@ def test_release_bundle_pin_freezes_members(
     # because --pin baked the digest into the published bundle.
     consumer = project_dir / "consumer"
     consumer.mkdir()
-    write_config(consumer, bundles={"stack": f"{REGISTRY_HOST}/{unique_repo}/stack:1.0.0"})
+    write_config(
+        consumer, bundles={"stack": f"{REGISTRY_HOST}/{unique_repo}/stack:1.0.0"}
+    )
     crunner = grim_at(consumer)
     crunner.run("lock")
     lock = (consumer / "grimoire.lock").read_text(encoding="utf-8")
@@ -519,7 +530,9 @@ def test_remove_direct_with_bundle_id_mismatch_goes_stale(
     # fresh lock that silently lost the bundle's variant.
     rows = runner.json("status")["items"]
     states = {r["name"]: r["state"] for r in rows}
-    assert states.get("stack") == "stale", f"bundle row must surface staleness: {states}"
+    assert states.get("stack") == "stale", (
+        f"bundle row must surface staleness: {states}"
+    )
 
     # `grim lock` heals: the bundle's variant resolves in.
     runner.run("lock")
@@ -587,9 +600,7 @@ def test_remove_standalone_skill_held_by_bundle_at_floating_tag_marks_stale_not_
     assert "grim lock" in stderr.lower(), (
         f"note must tell user to run `grim lock`: {stderr!r}"
     )
-    assert "stale" in stderr.lower(), (
-        f"note must say the lock is stale: {stderr!r}"
-    )
+    assert "stale" in stderr.lower(), f"note must say the lock is stale: {stderr!r}"
     assert "grim-essentials" in stderr, (
         f"note must name the bundle so the user knows what provides it: {stderr!r}"
     )
@@ -728,8 +739,12 @@ def test_uninstall_kept_by_bundle_names_the_bundle(
     """
     sk = _member_skill(unique_repo, "code-review")
     other = _member_skill(unique_repo, "lint")
-    stack = make_bundle(f"{unique_repo}/stack", [("skill", "code-review", sk.fq)], tag="1.0.0")
-    tools = make_bundle(f"{unique_repo}/tools", [("skill", "lint", other.fq)], tag="1.0.0")
+    stack = make_bundle(
+        f"{unique_repo}/stack", [("skill", "code-review", sk.fq)], tag="1.0.0"
+    )
+    tools = make_bundle(
+        f"{unique_repo}/tools", [("skill", "lint", other.fq)], tag="1.0.0"
+    )
     write_config(project_dir, bundles={"stack": stack.fq, "tools": tools.fq})
     (project_dir / ".claude").mkdir(exist_ok=True)
     runner = grim_at(project_dir)
@@ -758,8 +773,12 @@ def test_uninstall_of_a_direct_member_a_bundle_provides_names_the_bundle(
     to remove.
     """
     sk = _member_skill(unique_repo, "code-review")
-    stack = make_bundle(f"{unique_repo}/stack", [("skill", "code-review", sk.fq)], tag="1.0.0")
-    write_config(project_dir, skills={"code-review": sk.fq}, bundles={"stack": stack.fq})
+    stack = make_bundle(
+        f"{unique_repo}/stack", [("skill", "code-review", sk.fq)], tag="1.0.0"
+    )
+    write_config(
+        project_dir, skills={"code-review": sk.fq}, bundles={"stack": stack.fq}
+    )
     (project_dir / ".claude").mkdir(exist_ok=True)
     runner = grim_at(project_dir)
     runner.run("lock")
@@ -832,20 +851,28 @@ def test_release_bundle_with_agent_member(
     )
     bundle_src = project_dir / "stack.toml"
     bundle_src.write_text(
-        f'[skills]\ncode-review = "{sk.fq}"\n\n[agents]\nreviewer = "{agent.fq}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\ncode-review = "{sk.fq}"\n\n[agents]\nreviewer = "{agent.fq}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner = grim_at(project_dir)
     runner.run("release", str(bundle_src), f"{registry}/{unique_repo}/stack:1.0.0")
 
     consumer = project_dir / "consumer"
     consumer.mkdir()
-    write_config(consumer, bundles={"stack": f"{REGISTRY_HOST}/{unique_repo}/stack:1.0.0"})
+    write_config(
+        consumer, bundles={"stack": f"{REGISTRY_HOST}/{unique_repo}/stack:1.0.0"}
+    )
     crunner = grim_at(consumer)
     crunner.run("lock")
 
     rows = crunner.json("status")["items"]
-    agent_row = next((r for r in rows if r["kind"] == "agent" and r["name"] == "reviewer"), None)
-    assert agent_row is not None, "the authored [agents] member must expand into the lock"
+    agent_row = next(
+        (r for r in rows if r["kind"] == "agent" and r["name"] == "reviewer"), None
+    )
+    assert agent_row is not None, (
+        "the authored [agents] member must expand into the lock"
+    )
     assert agent_row["source"].startswith("bundle:")
 
 
@@ -878,7 +905,9 @@ def test_release_bundle_with_mcp_member(
 
     bundle_src = project_dir / "stack.toml"
     bundle_src.write_text(
-        f'[skills]\ncode-review = "{sk.fq}"\n\n[mcp]\nsrv = "{mcp_ref}"\n', encoding="utf-8", newline="\n"
+        f'[skills]\ncode-review = "{sk.fq}"\n\n[mcp]\nsrv = "{mcp_ref}"\n',
+        encoding="utf-8",
+        newline="\n",
     )
     runner.run("release", str(bundle_src), f"{registry}/{unique_repo}/stack:1.0.0")
 
@@ -886,7 +915,9 @@ def test_release_bundle_with_mcp_member(
     # `.claude/` marks the workspace as a detected Claude project, so the
     # client set is a stable ["claude"] with a real MCP surface (`.mcp.json`).
     (consumer / ".claude").mkdir(parents=True)
-    write_config(consumer, bundles={"stack": f"{REGISTRY_HOST}/{unique_repo}/stack:1.0.0"})
+    write_config(
+        consumer, bundles={"stack": f"{REGISTRY_HOST}/{unique_repo}/stack:1.0.0"}
+    )
     crunner = grim_at(consumer)
     crunner.run("lock")
 
@@ -898,7 +929,10 @@ def test_release_bundle_with_mcp_member(
     crunner.run("install")
     cfg = consumer / ".mcp.json"
     assert cfg.is_file(), "the bundle's mcp member must be registered"
-    assert json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["srv"]["command"] == "grim"
+    assert (
+        json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["srv"]["command"]
+        == "grim"
+    )
 
 
 def test_update_prunes_dropped_bundle_member(
@@ -914,7 +948,9 @@ def test_update_prunes_dropped_bundle_member(
         [("skill", "skill-a", sk_a.fq), ("skill", "skill-b", sk_b.fq)],
         tag="rolling",
     )
-    write_config(project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"})
+    write_config(
+        project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"}
+    )
     runner = grim_at(project_dir)
 
     runner.run("lock")
@@ -949,7 +985,9 @@ def test_update_installs_added_bundle_member(
     bundle_repo = f"{unique_repo}/stack"
     # Initially the bundle carries only skill-a.
     make_bundle(bundle_repo, [("skill", "skill-a", sk_a.fq)], tag="rolling")
-    write_config(project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"})
+    write_config(
+        project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"}
+    )
     runner = grim_at(project_dir)
 
     runner.run("lock")
@@ -995,7 +1033,9 @@ def test_update_adds_and_removes_in_one_upgrade(
         [("skill", "skill-a", sk_a.fq), ("skill", "skill-b", sk_b.fq)],
         tag="rolling",
     )
-    write_config(project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"})
+    write_config(
+        project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"}
+    )
     runner = grim_at(project_dir)
 
     runner.run("lock")
@@ -1044,14 +1084,20 @@ def test_update_keeps_modified_dropped_member_without_force(
         [("skill", "skill-a", sk_a.fq), ("skill", "skill-b", sk_b.fq)],
         tag="rolling",
     )
-    write_config(project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"})
+    write_config(
+        project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock")
     runner.run("install")
 
     # Hand-edit the member, then drop it from the bundle.
     edited = project_dir / ".claude/skills/skill-b/SKILL.md"
-    edited.write_text(edited.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8", newline="\n")
+    edited.write_text(
+        edited.read_text(encoding="utf-8") + "\n# local edit\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     make_bundle(bundle_repo, [("skill", "skill-a", sk_a.fq)], tag="rolling")
 
     # A plain update preserves the modified orphan and flags it.
@@ -1059,7 +1105,9 @@ def test_update_keeps_modified_dropped_member_without_force(
     kept = next(r for r in rows if r["name"] == "skill-b")
     assert kept["action"] == "kept-modified"
     assert_path_exists(edited)
-    assert "# local edit" in edited.read_text(encoding="utf-8"), "the user's edit survives"
+    assert "# local edit" in edited.read_text(encoding="utf-8"), (
+        "the user's edit survives"
+    )
 
     # The kept-modified prune must not touch the still-declared sibling:
     # skill-a's tree, its index file, and its lock entry all remain.
@@ -1084,14 +1132,20 @@ def test_update_force_prunes_modified_dropped_member(
         [("skill", "skill-a", sk_a.fq), ("skill", "skill-b", sk_b.fq)],
         tag="rolling",
     )
-    write_config(project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"})
+    write_config(
+        project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock")
     runner.run("install")
 
     # Hand-edit the member, then drop it from the bundle.
     edited = project_dir / ".claude/skills/skill-b/SKILL.md"
-    edited.write_text(edited.read_text(encoding="utf-8") + "\n# local edit\n", encoding="utf-8", newline="\n")
+    edited.write_text(
+        edited.read_text(encoding="utf-8") + "\n# local edit\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     make_bundle(bundle_repo, [("skill", "skill-a", sk_a.fq)], tag="rolling")
 
     # --force prunes the modified orphan despite the local edit.
@@ -1139,13 +1193,22 @@ def test_relative_members_resolve_at_install(
     )
 
     bundle_src = project_dir / "tools.toml"
-    bundle_src.write_text('[skills]\nx = "../skills/x:stable"\ny = "./y:stable"\n', encoding="utf-8", newline="\n")
+    bundle_src.write_text(
+        '[skills]\nx = "../skills/x:stable"\ny = "./y:stable"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = grim_at(project_dir)
-    runner.run("release", str(bundle_src), f"{registry}/{unique_repo}/bundles/tools:1.0.0")
+    runner.run(
+        "release", str(bundle_src), f"{registry}/{unique_repo}/bundles/tools:1.0.0"
+    )
 
     consumer = project_dir / "consumer"
     consumer.mkdir()
-    write_config(consumer, bundles={"tools": f"{REGISTRY_HOST}/{unique_repo}/bundles/tools:1.0.0"})
+    write_config(
+        consumer,
+        bundles={"tools": f"{REGISTRY_HOST}/{unique_repo}/bundles/tools:1.0.0"},
+    )
     crunner = grim_at(consumer)
     crunner.run("lock")
 
@@ -1166,10 +1229,16 @@ def test_relative_member_escape_fails_release(
     bundle_src = project_dir / "tools.toml"
     # unique_repo has 2 segments; +1 for bundles/ = dir depth 3. Five ../
     # escape the registry root.
-    bundle_src.write_text('[skills]\nx = "../../../../../skills/x:stable"\n', encoding="utf-8", newline="\n")
+    bundle_src.write_text(
+        '[skills]\nx = "../../../../../skills/x:stable"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
     runner = grim_at(project_dir)
     result = runner.run(
-        "release", str(bundle_src), f"{registry}/{unique_repo}/bundles/tools:1.0.0",
+        "release",
+        str(bundle_src),
+        f"{registry}/{unique_repo}/bundles/tools:1.0.0",
         check=False,
     )
     assert result.returncode == 65, (
@@ -1195,11 +1264,14 @@ def test_relative_bundle_mirrored_prefix(
         )
 
     bundle_src = project_dir / "tools.toml"
-    bundle_src.write_text('[skills]\nx = "../skills/x:stable"\n', encoding="utf-8", newline="\n")
+    bundle_src.write_text(
+        '[skills]\nx = "../skills/x:stable"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     for prefix in ("a", "b"):
         runner.run(
-            "release", str(bundle_src),
+            "release",
+            str(bundle_src),
             f"{registry}/{unique_repo}/{prefix}/bundles/tools:1.0.0",
         )
 
@@ -1208,7 +1280,9 @@ def test_relative_bundle_mirrored_prefix(
         consumer.mkdir()
         write_config(
             consumer,
-            bundles={"tools": f"{REGISTRY_HOST}/{unique_repo}/{prefix}/bundles/tools:1.0.0"},
+            bundles={
+                "tools": f"{REGISTRY_HOST}/{unique_repo}/{prefix}/bundles/tools:1.0.0"
+            },
         )
         crunner = grim_at(consumer)
         crunner.run("lock")
@@ -1236,16 +1310,23 @@ def test_release_bundle_pin_freezes_relative_member(
     digest = tag_digest(f"{unique_repo}/skills/x", "stable")
 
     bundle_src = project_dir / "tools.toml"
-    bundle_src.write_text('[skills]\nx = "../skills/x:stable"\n', encoding="utf-8", newline="\n")
+    bundle_src.write_text(
+        '[skills]\nx = "../skills/x:stable"\n', encoding="utf-8", newline="\n"
+    )
     runner = grim_at(project_dir)
     runner.run(
-        "release", str(bundle_src),
-        f"{registry}/{unique_repo}/bundles/tools:1.0.0", "--pin",
+        "release",
+        str(bundle_src),
+        f"{registry}/{unique_repo}/bundles/tools:1.0.0",
+        "--pin",
     )
 
     consumer = project_dir / "consumer"
     consumer.mkdir()
-    write_config(consumer, bundles={"tools": f"{REGISTRY_HOST}/{unique_repo}/bundles/tools:1.0.0"})
+    write_config(
+        consumer,
+        bundles={"tools": f"{REGISTRY_HOST}/{unique_repo}/bundles/tools:1.0.0"},
+    )
     crunner = grim_at(consumer)
     crunner.run("lock")
     lock = (consumer / "grimoire.lock").read_text(encoding="utf-8")
@@ -1268,7 +1349,9 @@ def test_status_check_reports_bundle_update_available(
     sk_b = _member_skill(unique_repo, "skill-b")
     bundle_repo = f"{unique_repo}/stack"
     make_bundle(bundle_repo, [("skill", "skill-a", sk_a.fq)], tag="rolling")
-    write_config(project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"})
+    write_config(
+        project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock")
     runner.run("install")
@@ -1297,7 +1380,9 @@ def test_status_check_reports_bundle_up_to_date(
     sk_a = _member_skill(unique_repo, "skill-a")
     bundle_repo = f"{unique_repo}/stack"
     make_bundle(bundle_repo, [("skill", "skill-a", sk_a.fq)], tag="rolling")
-    write_config(project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"})
+    write_config(
+        project_dir, bundles={"stack": f"{REGISTRY_HOST}/{bundle_repo}:rolling"}
+    )
     runner = grim_at(project_dir)
     runner.run("lock")
     runner.run("install")
@@ -1343,8 +1428,12 @@ def test_uninstall_nested_member_names_the_declared_bundle(
 ) -> None:
     """A member held through a nested bundle is removed via the declared outer bundle."""
     sk = _member_skill(unique_repo, "code-review")
-    pack = make_bundle(f"{unique_repo}/pack", [("skill", "code-review", sk.fq)], tag="1.0.0")
-    suite = make_bundle(f"{unique_repo}/suite", [("bundle", "pack", pack.fq)], tag="1.0.0")
+    pack = make_bundle(
+        f"{unique_repo}/pack", [("skill", "code-review", sk.fq)], tag="1.0.0"
+    )
+    suite = make_bundle(
+        f"{unique_repo}/suite", [("bundle", "pack", pack.fq)], tag="1.0.0"
+    )
     write_config(project_dir, bundles={"suite": suite.fq})
     (project_dir / ".claude").mkdir(exist_ok=True)
     runner = grim_at(project_dir)

@@ -33,7 +33,9 @@ TRUST = "--trust-workspace"
 FEATURES_KEY = "com.grimoire.requires-features"
 SKILL_DOC = "---\nname: good\ndescription: d\n---\n# Good\n"
 BASE_DOC = "---\nname: base\ndescription: b\n---\n# Base\n"
-REQUIRES_BLOCK = re.compile(r'\n\[\[settings\.requires\]\]\nkind = "[^"]*"\nname = "[^"]*"\nid = "[^"]*"\n')
+REQUIRES_BLOCK = re.compile(
+    r'\n\[\[settings\.requires\]\]\nkind = "[^"]*"\nname = "[^"]*"\nid = "[^"]*"\n'
+)
 LOCAL = ".claude/settings.local.json"
 DENY = "Bash(rm:*)"
 
@@ -43,15 +45,25 @@ def _skill(repo: str) -> PublishedArtifact:
 
 
 def _package(repo: str, name: str, tables: dict, tag: str = "1") -> PublishedArtifact:
-    return make_settings(f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables})
+    return make_settings(
+        f"{repo}/{name}", tag, {"description": f"{name} defaults", **tables}
+    )
 
 
 def _armed_later(
-    grim_at, workspace: Path, sandbox: Path, skill: PublishedArtifact, packages: dict[str, PublishedArtifact]
+    grim_at,
+    workspace: Path,
+    sandbox: Path,
+    skill: PublishedArtifact,
+    packages: dict[str, PublishedArtifact],
 ) -> GrimRunner:
     """A Claude workspace locked with the flag off, whose flag then went on."""
     (workspace / ".claude").mkdir(parents=True, exist_ok=True)
-    write_config(workspace, skills={"good": skill.fq}, settings={name: p.fq for name, p in packages.items()})
+    write_config(
+        workspace,
+        skills={"good": skill.fq},
+        settings={name: p.fq for name, p in packages.items()},
+    )
     runner = grim_at(workspace)
     runner.env.update(settings_sandbox(sandbox, runner.home)[0])
     runner.run("lock")
@@ -67,7 +79,9 @@ def _conflict_rows(result: CompletedProcess[str]) -> list[dict]:
     assert "conflict" in error["message"], error
     assert "reason" not in error and "forceable" not in error, error
     for row in error["pieces"]:
-        assert (row["file"], row["state"], row["marked"]) == (None, None, "conflict"), row
+        assert (row["file"], row["state"], row["marked"]) == (None, None, "conflict"), (
+            row
+        )
     return error["pieces"]
 
 
@@ -82,20 +96,28 @@ def _refusal(result: CompletedProcess[str], reason: str) -> dict:
     return error
 
 
-def _team(grim_at, workspace: Path, tmp_path: Path, repo: str, tables: dict) -> tuple[GrimRunner, PublishedArtifact]:
+def _team(
+    grim_at, workspace: Path, tmp_path: Path, repo: str, tables: dict
+) -> tuple[GrimRunner, PublishedArtifact]:
     """One armed package, `team`, declaring `tables`, with nothing installed."""
     team = _package(repo, "team", tables)
-    return _armed_later(grim_at, workspace, tmp_path / "sandbox", _skill(repo), {"team": team}), team
+    return _armed_later(
+        grim_at, workspace, tmp_path / "sandbox", _skill(repo), {"team": team}
+    ), team
 
 
-def _install(runner: GrimRunner, *flags: str, check: bool = True) -> CompletedProcess[str]:
+def _install(
+    runner: GrimRunner, *flags: str, check: bool = True
+) -> CompletedProcess[str]:
     return runner.run("install", TRUST, *flags, format="json", check=check)
 
 
 def _changes(result: CompletedProcess[str]) -> list[tuple[str, str, str | None, str]]:
     """The change list, by key: a test names what moved, not the phase's walk."""
     rows = json.loads(result.stdout)["settings_changes"]
-    listed = [(row["package"], row["key"], row["element"], row["action"]) for row in rows]
+    listed = [
+        (row["package"], row["key"], row["element"], row["action"]) for row in rows
+    ]
     return sorted(listed, key=lambda row: (row[1], row[2] or ""))
 
 
@@ -114,7 +136,9 @@ def _stored(runner: GrimRunner) -> list[Path]:
 def _records(runner: GrimRunner) -> dict[tuple[str, str, str | None], bool]:
     """Each recorded piece, `(package, pointer, element)`, and its `adopted`."""
     return {
-        (record["name"], output["entry"], output.get("element")): output.get("adopted", False)
+        (record["name"], output["entry"], output.get("element")): output.get(
+            "adopted", False
+        )
         for path in _stored(runner)
         for record in json.loads(path.read_text(encoding="utf-8"))["records"]
         for output in record["outputs"]
@@ -126,25 +150,40 @@ def _repin(workspace: Path, old: PublishedArtifact, new: PublishedArtifact) -> N
     lock = workspace / "grimoire.lock"
     text = lock.read_text(encoding="utf-8")
     assert old.digest in text
-    lock.write_text(text.replace(old.digest, new.digest), encoding="utf-8", newline="\n")
+    lock.write_text(
+        text.replace(old.digest, new.digest), encoding="utf-8", newline="\n"
+    )
 
 
-def test_conflict_exits_78_on_install(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_conflict_exits_78_on_install(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     beta = _package(unique_repo, "beta", {"claude": {"model": "opus"}})
     runner = _armed_later(
         grim_at,
         project_dir,
         tmp_path / "sandbox",
         _skill(unique_repo),
-        {"alpha": _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}}), "beta": beta},
+        {
+            "alpha": _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}}),
+            "beta": beta,
+        },
     )
     skill = project_dir / ".claude/skills/good/SKILL.md"
 
     rows = _conflict_rows(runner.run("install", TRUST, format="json", check=False))
 
-    assert _pointers(rows) == [("alpha", "claude", "/model"), ("beta", "claude", "/model")]
+    assert _pointers(rows) == [
+        ("alpha", "claude", "/model"),
+        ("beta", "claude", "/model"),
+    ]
     assert [row["wanted"] for row in rows] == ["sonnet", "opus"]
-    assert _conflict_rows(runner.run("install", TRUST, "--force", format="json", check=False)) == rows
+    assert (
+        _conflict_rows(
+            runner.run("install", TRUST, "--force", format="json", check=False)
+        )
+        == rows
+    )
     assert not skill.exists()
     assert not (project_dir / LOCAL).exists()
 
@@ -154,27 +193,50 @@ def test_conflict_exits_78_on_install(grim_at, project_dir: Path, tmp_path: Path
     assert not (project_dir / LOCAL).exists()
 
     # Positive control: packages that agree write what they declare.
-    _repin(project_dir, beta, _package(unique_repo, "beta", {"claude": {"model": "sonnet"}}, tag="2"))
+    _repin(
+        project_dir,
+        beta,
+        _package(unique_repo, "beta", {"claude": {"model": "sonnet"}}, tag="2"),
+    )
     _install(runner)
     assert _file(project_dir) == {"model": "sonnet"}
 
 
-def test_prefix_conflict(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_prefix_conflict(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     skill = _skill(unique_repo)
-    whole = _package(unique_repo, "whole", {"claude": {"model": "sonnet"}, "opencode": {"permission": "ask"}})
+    whole = _package(
+        unique_repo,
+        "whole",
+        {"claude": {"model": "sonnet"}, "opencode": {"permission": "ask"}},
+    )
     tool = _package(unique_repo, "tool", {"opencode": {"permission": {"bash": "ask"}}})
-    runner = _armed_later(grim_at, project_dir, tmp_path / "sandbox", skill, {"whole": whole, "tool": tool})
+    runner = _armed_later(
+        grim_at,
+        project_dir,
+        tmp_path / "sandbox",
+        skill,
+        {"whole": whole, "tool": tool},
+    )
 
     rows = _conflict_rows(runner.run("install", TRUST, format="json", check=False))
 
     # This workspace has no OpenCode: documents are compared, not clients.
     assert not (project_dir / ".opencode").exists()
-    assert _pointers(rows) == [("whole", "opencode", "/permission"), ("tool", "opencode", "/permission/bash")]
+    assert _pointers(rows) == [
+        ("whole", "opencode", "/permission"),
+        ("tool", "opencode", "/permission/bash"),
+    ]
     assert not (project_dir / ".claude/skills/good").exists()
     assert not (project_dir / LOCAL).exists()
 
     # Positive control: without the prefix the Claude key lands.
-    _repin(project_dir, tool, _package(unique_repo, "tool", {"opencode": {"permission": "ask"}}, tag="2"))
+    _repin(
+        project_dir,
+        tool,
+        _package(unique_repo, "tool", {"opencode": {"permission": "ask"}}, tag="2"),
+    )
     _install(runner)
     assert _file(project_dir) == {"model": "sonnet"}
 
@@ -187,27 +249,46 @@ def test_prefix_conflict(grim_at, project_dir: Path, tmp_path: Path, unique_repo
         skill,
         {
             "short": _package(unique_repo, "short", {"codex": {"model": "gpt"}}),
-            "long": _package(unique_repo, "long", {"codex": {"model_reasoning_effort": "high"}}),
+            "long": _package(
+                unique_repo, "long", {"codex": {"model_reasoning_effort": "high"}}
+            ),
         },
     )
     control.run("install", TRUST)
     assert (other / ".claude/skills/good/SKILL.md").is_file()
 
 
-def test_codex_exclusion_across_packages(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_codex_exclusion_across_packages(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     skill = _skill(unique_repo)
     named = _package(unique_repo, "named", {"codex": {"default_permissions": "team"}})
-    mode = _package(unique_repo, "mode", {"claude": {"language": "en"}, "codex": {"sandbox_mode": "read-only"}})
-    write = _package(unique_repo, "write", {"codex": {"sandbox_workspace_write": {"network_access": True}}})
+    mode = _package(
+        unique_repo,
+        "mode",
+        {"claude": {"language": "en"}, "codex": {"sandbox_mode": "read-only"}},
+    )
+    write = _package(
+        unique_repo,
+        "write",
+        {"codex": {"sandbox_workspace_write": {"network_access": True}}},
+    )
 
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s1", skill, {"named": named, "mode": mode})
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s1", skill, {"named": named, "mode": mode}
+    )
     rows = _conflict_rows(runner.run("install", TRUST, format="json", check=False))
-    assert _pointers(rows) == [("named", "codex", "/default_permissions"), ("mode", "codex", "/sandbox_mode")]
+    assert _pointers(rows) == [
+        ("named", "codex", "/default_permissions"),
+        ("mode", "codex", "/sandbox_mode"),
+    ]
     assert not (project_dir / ".claude/skills/good").exists()
     assert not (project_dir / LOCAL).exists()
 
     second = tmp_path / "second"
-    runner = _armed_later(grim_at, second, tmp_path / "s2", skill, {"named": named, "write": write})
+    runner = _armed_later(
+        grim_at, second, tmp_path / "s2", skill, {"named": named, "write": write}
+    )
     rows = _conflict_rows(runner.run("install", TRUST, format="json", check=False))
     assert _pointers(rows) == [
         ("named", "codex", "/default_permissions"),
@@ -216,7 +297,9 @@ def test_codex_exclusion_across_packages(grim_at, project_dir: Path, tmp_path: P
 
     # Positive control: the two sandbox keys exclude only `default_permissions`.
     third = tmp_path / "third"
-    runner = _armed_later(grim_at, third, tmp_path / "s3", skill, {"mode": mode, "write": write})
+    runner = _armed_later(
+        grim_at, third, tmp_path / "s3", skill, {"mode": mode, "write": write}
+    )
     runner.run("install", TRUST)
     assert (third / ".claude/skills/good/SKILL.md").is_file()
     assert _file(third) == {"language": "en"}
@@ -228,7 +311,9 @@ def test_required_feature_and_stale_edge_still_refuse(
     skill = _skill(unique_repo)
     document = {"description": "Team defaults", "claude": {"model": "sonnet"}}
     stand_in = make_settings(f"{unique_repo}/team", "1", document)
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s1", skill, {"team": stand_in})
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s1", skill, {"team": stand_in}
+    )
     # `lock` refuses this manifest, so only a lock pinned earlier reaches it.
     future = push_manifest(
         f"{unique_repo}/team",
@@ -237,24 +322,37 @@ def test_required_feature_and_stale_edge_still_refuse(
         {"com.grimoire.kind": "settings", FEATURES_KEY: "future-thing"},
     )
     lock = project_dir / "grimoire.lock"
-    lock.write_text(lock.read_text(encoding="utf-8").replace(stand_in.digest, future), encoding="utf-8", newline="\n")
+    lock.write_text(
+        lock.read_text(encoding="utf-8").replace(stand_in.digest, future),
+        encoding="utf-8",
+        newline="\n",
+    )
 
     # Gated, the layer is never fetched, so nothing reads the feature.
     runner.run("install", "--no-trust-workspace")
 
-    error = _refusal(runner.run("install", TRUST, format="json", check=False), "unsupported-artifact-feature")
+    error = _refusal(
+        runner.run("install", TRUST, format="json", check=False),
+        "unsupported-artifact-feature",
+    )
     assert "future-thing" in error["message"], error
     assert not (project_dir / LOCAL).exists()
     # Positive control: the failure is the package's, and the skill still landed.
     assert (project_dir / ".claude/skills/good/SKILL.md").is_file()
     # Positive control: the pin this grim can read writes the same document.
-    lock.write_text(lock.read_text(encoding="utf-8").replace(future, stand_in.digest), encoding="utf-8", newline="\n")
+    lock.write_text(
+        lock.read_text(encoding="utf-8").replace(future, stand_in.digest),
+        encoding="utf-8",
+        newline="\n",
+    )
     _install(runner)
     assert _file(project_dir) == {"model": "sonnet"}
 
     # The edge check needs no layer: gated or armed, a stale lock refuses first.
     stale = tmp_path / "stale"
-    dependent = make_settings(f"{unique_repo}/dep", "1", document, requires=[("skill", "base", "./base:1")])
+    dependent = make_settings(
+        f"{unique_repo}/dep", "1", document, requires=[("skill", "base", "./base:1")]
+    )
     make_artifact(f"{unique_repo}/base", "skill", {"base/SKILL.md": BASE_DOC}, tag="1")
     runner = _armed_later(grim_at, stale, tmp_path / "s2", skill, {"dep": dependent})
     lock = stale / "grimoire.lock"
@@ -264,7 +362,9 @@ def test_required_feature_and_stale_edge_still_refuse(
     lock.write_text(edited, encoding="utf-8", newline="\n")
 
     for answer in (TRUST, "--no-trust-workspace"):
-        error = _refusal(runner.run("install", answer, format="json", check=False), "stale-lock")
+        error = _refusal(
+            runner.run("install", answer, format="json", check=False), "stale-lock"
+        )
         assert "settings 'dep'" in error["message"], error
     assert not (stale / ".claude/skills/good").exists()
     assert not (stale / LOCAL).exists()
@@ -279,18 +379,28 @@ def test_required_feature_and_stale_edge_still_refuse(
 # ── One test per row of the rule, Decision 5 ─────────────────────────────
 
 
-def test_rule_row_1(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_rule_row_1(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """The lock declares a value the file lacks: written, and grim's."""
     marketplace = {"source": {"source": "github", "repo": "acme/tools"}}
-    tables = {"claude": {"model": "sonnet", "extraKnownMarketplaces": {"acme": marketplace}}}
+    tables = {
+        "claude": {"model": "sonnet", "extraKnownMarketplaces": {"acme": marketplace}}
+    }
     runner, _ = _team(grim_at, project_dir, tmp_path, unique_repo, tables)
     entry = "/extraKnownMarketplaces/acme"
 
     result = _install(runner)
 
-    assert _changes(result) == [("team", entry, None, "added"), ("team", "/model", None, "added")]
+    assert _changes(result) == [
+        ("team", entry, None, "added"),
+        ("team", "/model", None, "added"),
+    ]
     assert json.loads(result.stdout)["settings_changes"][0]["file"] == LOCAL
-    assert _file(project_dir) == {"model": "sonnet", "extraKnownMarketplaces": {"acme": marketplace}}
+    assert _file(project_dir) == {
+        "model": "sonnet",
+        "extraKnownMarketplaces": {"acme": marketplace},
+    }
     recorded = {("team", "/model", None): False, ("team", entry, None): False}
     assert _records(runner) == recorded
 
@@ -299,11 +409,17 @@ def test_rule_row_1(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
     assert _records(runner) == recorded
 
 
-def test_rule_row_2(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_rule_row_2(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """The file holds the lock's value: never a write, never listed."""
     model, language = ("team", "/model", None), ("team", "/language", None)
-    first = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}})
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first})
+    first = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}}
+    )
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first}
+    )
     _put(project_dir, {"model": "sonnet"})
 
     # 2a: no record, so the value is the user's; `language` shows this run writes.
@@ -318,7 +434,9 @@ def test_rule_row_2(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 
     # 2c: the user made the file match where the lock then moved.
     _put(project_dir, {"model": "sonnet", "language": "de"})
-    second = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "de"}}, tag="2")
+    second = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet", "language": "de"}}, tag="2"
+    )
     _repin(project_dir, first, second)
     held = (project_dir / LOCAL).read_bytes()
     assert _changes(_install(runner)) == []
@@ -331,14 +449,25 @@ def test_rule_row_2(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
     assert _file(project_dir) == {"model": "sonnet", "language": "en"}
 
 
-def test_rule_row_3(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_rule_row_3(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """The file is as recorded, so the lock moves it or lets it go."""
     first = _package(
         unique_repo,
         "team",
-        {"claude": {"model": "sonnet", "language": "en", "effortLevel": "high", "outputStyle": "terse"}},
+        {
+            "claude": {
+                "model": "sonnet",
+                "language": "en",
+                "effortLevel": "high",
+                "outputStyle": "terse",
+            }
+        },
     )
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first})
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first}
+    )
     _put(project_dir, {"effortLevel": "high"})
     _install(runner)
     assert _records(runner)[("team", "/effortLevel", None)] is True
@@ -361,10 +490,16 @@ def test_rule_row_3(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
     assert _records(runner) == {("team", "/model", None): False}
 
 
-def test_rule_row_4(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_rule_row_4(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """An overwrite refuses until `--force`, which only then writes."""
-    first = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}})
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first})
+    first = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}}
+    )
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first}
+    )
 
     # 4a, no record: `language` is clean and still waits for the whole phase.
     _put(project_dir, {"model": "opus"})
@@ -388,9 +523,15 @@ def test_rule_row_4(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
     assert _records(runner) == {}
 
     forced = _install(runner, "--force")
-    assert _changes(forced) == [("team", "/language", None, "added"), ("team", "/model", None, "overwritten")]
+    assert _changes(forced) == [
+        ("team", "/language", None, "added"),
+        ("team", "/model", None, "overwritten"),
+    ]
     assert _file(project_dir) == {"model": "sonnet", "language": "en"}
-    assert _records(runner) == {("team", "/model", None): False, ("team", "/language", None): False}
+    assert _records(runner) == {
+        ("team", "/model", None): False,
+        ("team", "/language", None): False,
+    }
 
     # 4a and 4b, with a record: `model` still declared, `language` dropped.
     _put(project_dir, {"model": "haiku", "language": "de"})
@@ -398,28 +539,41 @@ def test_rule_row_4(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
     _repin(project_dir, first, second)
     held = (project_dir / LOCAL).read_bytes()
     error = _refusal(_install(runner, check=False), "modified")
-    assert [(p["pointer"], p["state"], p["wanted"], p["current"]) for p in error["pieces"]] == [
+    assert [
+        (p["pointer"], p["state"], p["wanted"], p["current"]) for p in error["pieces"]
+    ] == [
         ("/language", "modified", None, "de"),
         ("/model", "modified", "sonnet", "haiku"),
     ]
     assert (project_dir / LOCAL).read_bytes() == held
 
     forced = _install(runner, "--force")
-    assert _changes(forced) == [("team", "/language", None, "removed"), ("team", "/model", None, "overwritten")]
+    assert _changes(forced) == [
+        ("team", "/language", None, "removed"),
+        ("team", "/model", None, "overwritten"),
+    ]
     assert _file(project_dir) == {"model": "sonnet"}
     assert _records(runner) == {("team", "/model", None): False}
 
 
-def test_rule_row_5(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_rule_row_5(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A value of another type stands in the way, and the refusal names it."""
     first = _package(unique_repo, "team", {"claude": {"permissions": {"deny": [DENY]}}})
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first})
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first}
+    )
     _put(project_dir, {"permissions": "locked"})
 
     error = _refusal(_install(runner, check=False), "untracked-destination")
 
     [piece] = error["pieces"]
-    assert (piece["pointer"], piece["element"], piece["current"]) == ("/permissions", DENY, "locked")
+    assert (piece["pointer"], piece["element"], piece["current"]) == (
+        "/permissions",
+        DENY,
+        "locked",
+    )
     assert _file(project_dir) == {"permissions": "locked"}
 
     forced = _install(runner, "--force")
@@ -440,7 +594,9 @@ def test_rule_row_5(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
     assert _records(runner) == {("team", "/model", None): False}
 
 
-def test_rule_row_6(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_rule_row_6(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """Two declarers reach one decision, listed once, recorded on both."""
     shared = {"claude": {"language": "en", "permissions": {"deny": [DENY]}}}
     skill = _skill(unique_repo)
@@ -491,10 +647,16 @@ def test_rule_row_6(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
     }
 
 
-def test_rule_row_7(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_rule_row_7(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """A file that does not parse is never replaced, whatever `--force` says."""
-    first = _package(unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}})
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first})
+    first = _package(
+        unique_repo, "team", {"claude": {"model": "sonnet", "language": "en"}}
+    )
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first}
+    )
     target = project_dir / LOCAL
     target.write_text("{not json", encoding="utf-8", newline="\n")
 
@@ -504,7 +666,10 @@ def test_rule_row_7(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
         assert result.returncode == 65, result.stderr
         error = json.loads(result.stdout)["error"]
         assert "reason" not in error and "forceable" not in error, error
-        assert [piece["pointer"] for piece in error["pieces"]] == ["/language", "/model"]
+        assert [piece["pointer"] for piece in error["pieces"]] == [
+            "/language",
+            "/model",
+        ]
         assert target.read_text(encoding="utf-8") == "{not json"
         assert _records(runner) == {}
     assert (project_dir / ".claude/skills/good/SKILL.md").is_file()
@@ -527,20 +692,31 @@ def test_rule_row_7(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
     assert "/model" in result.stderr and "/language" in result.stderr
 
 
-def test_rule_row_8(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_rule_row_8(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """Neither the lock nor a record names it, so grim never compares it."""
     first = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first})
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"team": first}
+    )
     mine = {"theme": "dark", "language": "de"}
     _put(project_dir, mine)
 
     assert _changes(_install(runner)) == [("team", "/model", None, "added")]
     assert _file(project_dir) == {**mine, "model": "sonnet"}
 
-    _repin(project_dir, first, _package(unique_repo, "team", {"claude": {"effortLevel": "high"}}, tag="2"))
+    _repin(
+        project_dir,
+        first,
+        _package(unique_repo, "team", {"claude": {"effortLevel": "high"}}, tag="2"),
+    )
     result = _install(runner)
 
-    assert _changes(result) == [("team", "/effortLevel", None, "added"), ("team", "/model", None, "removed")]
+    assert _changes(result) == [
+        ("team", "/effortLevel", None, "added"),
+        ("team", "/model", None, "removed"),
+    ]
     assert _file(project_dir) == {**mine, "effortLevel": "high"}
     assert _records(runner) == {("team", "/effortLevel", None): False}
 
@@ -548,7 +724,9 @@ def test_rule_row_8(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 def test_deleted_record_adopts_identical_and_refuses_different(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
-    runner, _ = _team(grim_at, project_dir, tmp_path, unique_repo, {"claude": {"model": "sonnet"}})
+    runner, _ = _team(
+        grim_at, project_dir, tmp_path, unique_repo, {"claude": {"model": "sonnet"}}
+    )
     _install(runner)
     assert _records(runner) == {("team", "/model", None): False}
 
@@ -575,17 +753,28 @@ def test_two_declarers_dropped_together_remove_the_piece(
     skill = _skill(unique_repo)
     alpha = _package(unique_repo, "alpha", shared)
     beta = _package(unique_repo, "beta", shared)
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s", skill, {"alpha": alpha, "beta": beta})
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s", skill, {"alpha": alpha, "beta": beta}
+    )
     _install(runner)
     assert _file(project_dir) == {"language": "en", "permissions": {"deny": [DENY]}}
 
-    write_config(project_dir, skills={"good": skill.fq}, settings={"alpha": alpha.fq}, experimental_settings=True)
+    write_config(
+        project_dir,
+        skills={"good": skill.fq},
+        settings={"alpha": alpha.fq},
+        experimental_settings=True,
+    )
     if route == "update":
         _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}})
         result = runner.run("update", TRUST, format="json")
     else:
         runner.run("lock")
-        _repin(project_dir, alpha, _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}}, tag="2"))
+        _repin(
+            project_dir,
+            alpha,
+            _package(unique_repo, "alpha", {"claude": {"model": "sonnet"}}, tag="2"),
+        )
         result = _install(runner)
 
     assert [row[1:] for row in _changes(result)] == [
@@ -604,14 +793,29 @@ def test_refusal_lists_every_piece_across_packages(
     grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
 ) -> None:
     skill = _skill(unique_repo)
-    alpha = _package(unique_repo, "alpha", {"claude": {"model": "sonnet", "language": "en"}})
+    alpha = _package(
+        unique_repo, "alpha", {"claude": {"model": "sonnet", "language": "en"}}
+    )
     beta = _package(
         unique_repo,
         "beta",
-        {"claude": {"effortLevel": "high", "outputStyle": "terse", "spinnerTipsEnabled": True}},
+        {
+            "claude": {
+                "effortLevel": "high",
+                "outputStyle": "terse",
+                "spinnerTipsEnabled": True,
+            }
+        },
     )
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s", skill, {"alpha": alpha, "beta": beta})
-    theirs = {"model": "opus", "language": "de", "effortLevel": "low", "outputStyle": "plain"}
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s", skill, {"alpha": alpha, "beta": beta}
+    )
+    theirs = {
+        "model": "opus",
+        "language": "de",
+        "effortLevel": "low",
+        "outputStyle": "plain",
+    }
     _put(project_dir, theirs)
     held = (project_dir / LOCAL).read_bytes()
 
@@ -633,7 +837,11 @@ def test_refusal_lists_every_piece_across_packages(
 
     text = runner.run("install", TRUST, check=False)
     assert text.returncode == 65
-    for package, pointer in (("alpha", "/model"), ("alpha", "/language"), ("beta", "/effortLevel")):
+    for package, pointer in (
+        ("alpha", "/model"),
+        ("alpha", "/language"),
+        ("beta", "/effortLevel"),
+    ):
         line = f"overwrite claude {LOCAL} {pointer} ({package}): untracked-destination"
         assert line in text.stderr
 
@@ -657,7 +865,10 @@ def test_refusal_lists_every_piece_across_packages(
         experimental_settings=True,
     )
     runner.run("lock")
-    _put(project_dir, {**_file(project_dir), "model": "opus", "alwaysThinkingEnabled": False})
+    _put(
+        project_dir,
+        {**_file(project_dir), "model": "opus", "alwaysThinkingEnabled": False},
+    )
     error = _refusal(_install(runner, check=False), "modified")
     assert {(piece["pointer"], piece["state"]) for piece in error["pieces"]} == {
         ("/model", "modified"),
@@ -665,15 +876,32 @@ def test_refusal_lists_every_piece_across_packages(
     }
 
 
-def _add(runner: GrimRunner, package: PublishedArtifact, *flags: str) -> CompletedProcess[str]:
-    return runner.run("add", "--kind", "settings", TRUST, *flags, package.fq, format="json", check=False)
+def _add(
+    runner: GrimRunner, package: PublishedArtifact, *flags: str
+) -> CompletedProcess[str]:
+    return runner.run(
+        "add",
+        "--kind",
+        "settings",
+        TRUST,
+        *flags,
+        package.fq,
+        format="json",
+        check=False,
+    )
 
 
-def test_add_force_scope(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_add_force_scope(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     """`add --force` reaches the pieces of what it added, and no others."""
     skill = _skill(unique_repo)
-    alpha = _package(unique_repo, "alpha", {"claude": {"model": "sonnet", "language": "en"}})
-    runner = _armed_later(grim_at, project_dir, tmp_path / "s1", skill, {"alpha": alpha})
+    alpha = _package(
+        unique_repo, "alpha", {"claude": {"model": "sonnet", "language": "en"}}
+    )
+    runner = _armed_later(
+        grim_at, project_dir, tmp_path / "s1", skill, {"alpha": alpha}
+    )
     _install(runner)
 
     # In the set: the added package's own piece overwrites.
@@ -698,7 +926,9 @@ def test_add_force_scope(grim_at, project_dir: Path, tmp_path: Path, unique_repo
     delta = _package(unique_repo, "delta", {"claude": {"outputStyle": "terse"}})
     result = _add(runner, delta, "--force")
     error = _refusal(result, "modified")
-    assert ("alpha", "/model") in [(piece["package"], piece["pointer"]) for piece in error["pieces"]]
+    assert ("alpha", "/model") in [
+        (piece["package"], piece["pointer"]) for piece in error["pieces"]
+    ]
     assert "/model" in error["message"]
     assert "outputStyle" not in _file(project_dir)
     # Positive control: `install --force` reaches it, and the added package lands.
@@ -707,7 +937,9 @@ def test_add_force_scope(grim_at, project_dir: Path, tmp_path: Path, unique_repo
     assert _file(project_dir)["outputStyle"] == "terse"
 
 
-def test_add_force_cannot_reach_an_orphan(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_add_force_cannot_reach_an_orphan(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     skill = _skill(unique_repo)
     alpha = _package(unique_repo, "alpha", {"claude": {"language": "en"}})
     runner = _armed_later(grim_at, project_dir, tmp_path / "s", skill, {"alpha": alpha})
@@ -722,18 +954,26 @@ def test_add_force_cannot_reach_an_orphan(grim_at, project_dir: Path, tmp_path: 
     result = _add(runner, beta, "--force")
 
     error = _refusal(result, "modified")
-    assert [(piece["package"], piece["pointer"]) for piece in error["pieces"]] == [("alpha", "/language")]
+    assert [(piece["package"], piece["pointer"]) for piece in error["pieces"]] == [
+        ("alpha", "/language")
+    ]
     assert _file(project_dir) == {"language": "de"}
     # Positive control: the orphan's key comes from a run that forces all.
     _install(runner, "--force")
     assert _file(project_dir) == {"model": "sonnet"}
 
 
-def test_unloadable_layer_fails_its_row_only(grim_at, project_dir: Path, tmp_path: Path, unique_repo: str) -> None:
+def test_unloadable_layer_fails_its_row_only(
+    grim_at, project_dir: Path, tmp_path: Path, unique_repo: str
+) -> None:
     healthy = _package(unique_repo, "healthy", {"claude": {"model": "sonnet"}})
     broken = _package(unique_repo, "broken", {"claude": {"language": "en"}})
     runner = _armed_later(
-        grim_at, project_dir, tmp_path / "s", _skill(unique_repo), {"healthy": healthy, "broken": broken}
+        grim_at,
+        project_dir,
+        tmp_path / "s",
+        _skill(unique_repo),
+        {"healthy": healthy, "broken": broken},
     )
     unreadable = push_manifest(
         f"{unique_repo}/broken",
@@ -743,7 +983,9 @@ def test_unloadable_layer_fails_its_row_only(grim_at, project_dir: Path, tmp_pat
     )
     lock = project_dir / "grimoire.lock"
     intact = lock.read_text(encoding="utf-8")
-    lock.write_text(intact.replace(broken.digest, unreadable), encoding="utf-8", newline="\n")
+    lock.write_text(
+        intact.replace(broken.digest, unreadable), encoding="utf-8", newline="\n"
+    )
 
     result = _install(runner, check=False)
 

@@ -8,6 +8,7 @@ adding one, or a vendor config that no longer parses) must not poison status,
 silently skip an install, or hard-fail a command whose primary action already
 succeeded. These tests pin the end-to-end behavior the user reported broken.
 """
+
 from __future__ import annotations
 
 import shutil
@@ -42,7 +43,9 @@ def _write_config_with_clients(
     lines.append("[rules]")
     for name, ref in (rules or {}).items():
         lines.append(f'{name} = "{ref}"')
-    (project_dir / "grimoire.toml").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    (project_dir / "grimoire.toml").write_text(
+        "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 def test_bundle_status_ignores_removed_client(

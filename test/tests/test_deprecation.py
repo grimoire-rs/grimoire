@@ -14,6 +14,7 @@ Three surfaces, end-to-end against the real registry:
 3. **Add** — acquiring a deprecated reference warns on stderr (the install
    still succeeds).
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -169,7 +170,11 @@ def test_search_hides_deprecated_entry_by_default(
         annotations={DEPRECATED: "use new-skill instead"},
     )
     rows = grim_at(project_dir).json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     assert not any(r["repo"].endswith(f"{unique_repo}/old-skill") for r in rows), (
         f"deprecated + uninstalled entry must be hidden by default; got {rows}"
@@ -183,7 +188,9 @@ def test_search_shows_installed_deprecated_without_flag(
     dep = make_artifact(
         f"{unique_repo}/old-rule",
         "rule",
-        {"old-rule.md": "---\npaths: ['**/*.rs']\ndeprecated: use new-rule instead\n---\n# old\n"},
+        {
+            "old-rule.md": "---\npaths: ['**/*.rs']\ndeprecated: use new-rule instead\n---\n# old\n"
+        },
         tag="v1",
         annotations={DEPRECATED: "use new-rule instead"},
     )
@@ -197,12 +204,18 @@ def test_search_shows_installed_deprecated_without_flag(
 
     # Installed ⇒ shown even though it is deprecated and no flag was passed.
     rows = runner.json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     entry = next(
         (r for r in rows if r["repo"].endswith(f"{unique_repo}/old-rule")), None
     )
-    assert entry is not None, f"installed deprecated entry must stay visible; got {rows}"
+    assert entry is not None, (
+        f"installed deprecated entry must stay visible; got {rows}"
+    )
     assert entry["deprecated"] == "use new-rule instead"
 
 
@@ -217,7 +230,11 @@ def test_search_non_deprecated_entry_has_null_field(
         annotations={"org.opencontainers.image.description": "A current reviewer"},
     )
     rows = grim_at(project_dir).json(
-        "search", unique_repo, "--registry", f"{REGISTRY_HOST}/{unique_repo}", "--refresh"
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
     )["items"]
     entry = next(r for r in rows if r["repo"].endswith(f"{unique_repo}/fresh-skill"))
     assert entry["deprecated"] is None
@@ -240,7 +257,9 @@ def test_add_warns_on_deprecated_reference(
     runner = grim_at(project_dir)
 
     result = runner.run("add", dep.fq)
-    assert result.returncode == 0, f"add of a deprecated artifact still succeeds; {result.stderr}"
+    assert result.returncode == 0, (
+        f"add of a deprecated artifact still succeeds; {result.stderr}"
+    )
     assert "deprecated" in result.stderr.lower(), (
         f"add must warn that the artifact is deprecated; stderr was:\n{result.stderr}"
     )
