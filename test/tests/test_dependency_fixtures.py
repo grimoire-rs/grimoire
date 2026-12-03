@@ -15,7 +15,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-
 from src.helpers import (
     VERSION_ANNOTATION,
     backport,

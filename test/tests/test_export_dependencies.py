@@ -15,7 +15,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, make_bundle, make_dependent
 from src.runner import GrimRunner
 
@@ -63,11 +62,9 @@ def _error(result) -> dict:
 def test_plugin_flattens_dependencies(
     grim_at, work: Path, registry: str, unique_repo: str
 ) -> None:
-    rule = make_artifact(
-        f"{unique_repo}/style", "rule", {"style.md": "# Style\n"}, tag="1"
-    )
+    make_artifact(f"{unique_repo}/style", "rule", {"style.md": "# Style\n"}, tag="1")
     c = _leaf(unique_repo, "c")
-    b = _dependent(
+    _dependent(
         unique_repo, "b", [("skill", "c", "./c:1"), ("rule", "style", "./style:1")]
     )
     a = _dependent(unique_repo, "a", [("skill", "b", "./b:1")])

@@ -17,7 +17,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from src.index_fixture import index_config, package, search_envelope
 
 posix_only = pytest.mark.skipif(

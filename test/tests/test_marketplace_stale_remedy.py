@@ -11,11 +11,10 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import make_artifact, make_bundle, make_dependent, printed_argv
 from src.old_grim import OLD_BIN, checked_old_grim
 from src.registry import PublishedArtifact, retag

@@ -26,7 +26,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-
 from src.index_fixture import IndexHandler, Request, index_config, serve
 from src.runner import GrimRunner
 

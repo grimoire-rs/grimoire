@@ -12,7 +12,6 @@ from pathlib import Path
 
 from src.helpers import make_artifact, make_bundle, make_description
 
-
 SKILL_DOC = (
     "---\n"
     "name: fetch-demo\n"

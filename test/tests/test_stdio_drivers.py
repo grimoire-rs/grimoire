@@ -18,11 +18,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-
-from src import stdio_drivers
 from src.index_fixture import Fault, IndexHandler, serve
 from src.runner import GrimRunner
 from src.stdio_drivers import drive_until_answered, initialize
+
+from src import stdio_drivers
 
 # Longer than rmcp's 5 s post-EOF drain window, so a driver that closes stdin
 # before the answer loses it on every run, whatever the machine load.

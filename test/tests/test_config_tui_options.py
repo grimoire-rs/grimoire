@@ -23,7 +23,6 @@ from pathlib import Path
 from src.helpers import make_artifact, write_config
 from src.runner import GrimRunner
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

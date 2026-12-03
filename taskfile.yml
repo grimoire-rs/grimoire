@@ -92,6 +92,7 @@ tasks:
       - task: shell:verify
       - task: claude:verify
       - task: test:scripts
+      - task: test:lint
 
   .verify:build-test:
     internal: true

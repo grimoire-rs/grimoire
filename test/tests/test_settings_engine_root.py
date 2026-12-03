@@ -19,7 +19,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_settings, write_config
 from src.registry import PublishedArtifact
 from src.runner import GrimRunner

@@ -12,7 +12,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from src.helpers import write_config
 
 HOST = "ghcr.io/acme"

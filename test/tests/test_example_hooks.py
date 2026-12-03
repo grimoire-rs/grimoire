@@ -32,11 +32,10 @@ from __future__ import annotations
 
 import json
 import os
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import write_config
 from src.hook_launcher import run_launcher
 from src.runner import GrimRunner

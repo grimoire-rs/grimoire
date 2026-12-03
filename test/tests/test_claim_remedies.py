@@ -6,9 +6,8 @@ from __future__ import annotations
 
 import re
 import shlex
-from pathlib import Path
-
 import tomllib
+from pathlib import Path
 
 from src.helpers import backport, publish_release, write_config
 from src.registry import REGISTRY_HOST, PublishedArtifact, retag

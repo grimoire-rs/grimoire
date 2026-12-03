@@ -37,10 +37,8 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 from src.runner import GrimRunner
-
 
 # ---------------------------------------------------------------------------
 # Helpers

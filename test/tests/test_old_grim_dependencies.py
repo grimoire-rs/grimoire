@@ -12,7 +12,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, make_bundle, make_dependent, write_config
 from src.old_grim import OLD_BIN, checked_old_grim
 from src.registry import LAYER_MEDIA_TYPE, REGISTRY_HOST, push_manifest

@@ -45,7 +45,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 
 pytestmark = pytest.mark.skipif(

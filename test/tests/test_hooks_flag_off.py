@@ -31,7 +31,6 @@ import os
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact
 
 # Only the tests that actually arm and inspect the launcher/registration are

@@ -23,7 +23,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-
 from src.registry import REGISTRY_HOST
 from src.runner import GrimRunner
 

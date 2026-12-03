@@ -19,7 +19,6 @@ import tarfile
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, make_mod, make_raw_mod, mod_sandbox, write_config
 from src.registry import LAYER_MEDIA_TYPE
 from src.runner import GrimRunner
@@ -741,7 +740,11 @@ def test_opencode_with_plugin_api_v1_declines_with_one_warning(
 
     result = runner.run("install", "--trust-workspace", *BOTH)
 
-    lines = [l for l in result.stderr.splitlines() if "not installed for opencode" in l]
+    lines = [
+        line
+        for line in result.stderr.splitlines()
+        if "not installed for opencode" in line
+    ]
     assert len(lines) == 1, result.stderr
     assert (
         lines[0].split("not installed for opencode: ", 1)[1]
@@ -853,7 +856,7 @@ def test_unknown_harness_directory_installs_known_clients(
         project_dir / ".opencode" / "plugins" / "status-band" / "index.ts"
     ).is_file()
     assert not list(project_dir.rglob("anything.bin")), "nothing is written for amp"
-    warnings = [l for l in result.stderr.splitlines() if "amp" in l]
+    warnings = [line for line in result.stderr.splitlines() if "amp" in line]
     assert len(warnings) == 1, result.stderr
 
 
@@ -1189,14 +1192,14 @@ def test_plugin_api_is_read_from_the_scope_being_installed(
     global_oc = roots["opencode"] / "plugins" / "status-band" / "index.ts"
     declines = {
         "project": [
-            l
-            for l in in_project.stderr.splitlines()
-            if "not installed for opencode" in l
+            line
+            for line in in_project.stderr.splitlines()
+            if "not installed for opencode" in line
         ],
         "global": [
-            l
-            for l in in_global.stderr.splitlines()
-            if "not installed for opencode" in l
+            line
+            for line in in_global.stderr.splitlines()
+            if "not installed for opencode" in line
         ],
     }
     hosted, declined = ("project", "global") if project_api else ("global", "project")

@@ -29,7 +29,6 @@ import os
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_bundle, make_hook, write_config
 from src.registry import REGISTRY_HOST
 

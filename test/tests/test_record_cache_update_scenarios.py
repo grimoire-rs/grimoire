@@ -17,12 +17,11 @@ import json
 import shutil
 import socket
 import sys
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.assertions import assert_not_exists, assert_symlink_exists
 from src.helpers import make_artifact, make_bundle, write_config
 from src.oci_proxy import OciProxy, serve_proxy

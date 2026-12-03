@@ -24,7 +24,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, strip_unknown_hook_members, write_config
 from src.runner import GrimRunner
 
@@ -379,7 +378,11 @@ def test_project_scope_still_skips_codex_and_copilot(
     assert result.returncode == 0, result.stderr
     for client in ("codex", "copilot"):
         warning = next(
-            (l for l in result.stderr.splitlines() if client in l and "--global" in l),
+            (
+                line
+                for line in result.stderr.splitlines()
+                if client in line and "--global" in line
+            ),
             "",
         )
         assert "global-only" in warning, result.stderr

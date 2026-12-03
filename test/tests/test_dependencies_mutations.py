@@ -277,9 +277,7 @@ def test_uninstall_direct_rule_also_required_names_no_bundle(
 
 
 def _gamma_requires_beta(project_dir: Path, unique_repo: str):
-    beta = make_artifact(
-        f"{unique_repo}/beta", "rule", {"beta.md": "# beta\n"}, tag="1"
-    )
+    make_artifact(f"{unique_repo}/beta", "rule", {"beta.md": "# beta\n"}, tag="1")
     gamma = make_dependent(
         f"{unique_repo}/gamma",
         "1",
@@ -352,7 +350,7 @@ def test_uninstall_member_of_a_required_bundle_is_kept_by_dependency(
 ) -> None:
     """No declared bundle provides it: the holder is the requires chain, so no bundle note."""
     m1 = _leaf(unique_repo, "m1")
-    inner = make_bundle(f"{unique_repo}/inner", [("skill", "m1", m1.fq)], tag="1")
+    make_bundle(f"{unique_repo}/inner", [("skill", "m1", m1.fq)], tag="1")
     sb = make_dependent(
         f"{unique_repo}/sb",
         "1",

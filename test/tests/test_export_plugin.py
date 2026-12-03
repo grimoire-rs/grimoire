@@ -22,21 +22,26 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import (
     held_flock as _held_flock,
+)
+from src.helpers import (
     inventory_suffix as _inventory_suffix,
+)
+from src.helpers import (
     make_artifact,
     make_bundle,
     make_description,
-    tree_suffix as _suffix,
     write_config,
+)
+from src.helpers import (
+    tree_suffix as _suffix,
 )
 from src.registry import push_artifact, retag
 from src.runner import GrimRunner

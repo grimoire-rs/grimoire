@@ -26,7 +26,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact
 from src.runner import GrimRunner
 

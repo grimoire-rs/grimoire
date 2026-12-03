@@ -27,7 +27,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.hook_launcher import publish_hook, run_launcher
 from src.stdio_drivers import HOSTILE_PAYLOAD
 from src.stdio_drivers import entry as _entry

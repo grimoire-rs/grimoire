@@ -12,7 +12,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from src.runner import GrimRunner
 
 # Command paths verified to load the project config via --config.

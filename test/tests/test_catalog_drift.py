@@ -12,11 +12,10 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import PROJECT_ROOT
 
 _SKILL = PROJECT_ROOT / "catalog" / "skills" / "grim-usage" / "SKILL.md"

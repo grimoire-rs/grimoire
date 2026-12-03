@@ -11,8 +11,12 @@ import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from src.runner import GrimRunner
 
 # ---------------------------------------------------------------------------
 # Project root — computed without importing src.registry so that the registry
@@ -231,7 +235,7 @@ def grim_home(tmp_path: Path) -> Path:
 
 
 @pytest.fixture()
-def grim(grim_binary: Path, grim_home: Path) -> "GrimRunner":
+def grim(grim_binary: Path, grim_home: Path) -> GrimRunner:
     from src.runner import GrimRunner
 
     return GrimRunner(grim_binary, grim_home)

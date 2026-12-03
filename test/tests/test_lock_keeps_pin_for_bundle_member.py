@@ -11,11 +11,10 @@ the tags cut out of `pinned`, which is what grim 0.15.1 wrote.
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import make_artifact, make_bundle, write_config
 from src.registry import REGISTRY_HOST, PublishedArtifact, retag
 from src.runner import GrimRunner

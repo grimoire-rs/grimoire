@@ -27,7 +27,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-
 from src.runner import GrimRunner
 
 if TYPE_CHECKING:

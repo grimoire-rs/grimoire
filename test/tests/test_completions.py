@@ -9,7 +9,6 @@ generated straight from the clap command tree.
 from __future__ import annotations
 
 import pytest
-
 from src.runner import GrimRunner
 
 

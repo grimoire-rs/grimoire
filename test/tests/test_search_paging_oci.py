@@ -17,7 +17,6 @@ from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, paged_namespace
 from src.index_fixture import (
     index_config,

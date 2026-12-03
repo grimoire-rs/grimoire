@@ -14,13 +14,12 @@ import json
 import os
 import re
 import sys
+import tomllib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import make_artifact, printed_argv, write_config
 from src.registry import PublishedArtifact
 

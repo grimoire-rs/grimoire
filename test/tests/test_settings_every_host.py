@@ -14,11 +14,10 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import make_settings, settings_layer, settings_sandbox, write_config
 from src.runner import GrimRunner
 

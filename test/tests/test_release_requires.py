@@ -15,7 +15,6 @@ import urllib.request
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, members_layer
 from src.registry import (
     LAYER_MEDIA_TYPE,

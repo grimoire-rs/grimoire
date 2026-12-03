@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from src.assertions import assert_dir_exists, assert_path_exists
 from src.helpers import make_artifact, write_config
 

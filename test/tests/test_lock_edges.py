@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from src.helpers import held_flock, write_config
 
 _LOCK = (

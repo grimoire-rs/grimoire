@@ -25,7 +25,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 from src.hook_launcher import run_launcher
 from src.old_grim import OLD_BIN_0_17_0, checked_old_grim_0_17_0

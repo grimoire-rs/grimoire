@@ -23,7 +23,7 @@ def test_add_env_default_registry_persists_fq_name(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
     """Env-sourced default registry: config+lock carry the fully-qualified name."""
-    sk = make_artifact(
+    make_artifact(
         f"{unique_repo}/code-review",
         "skill",
         {"code-review/SKILL.md": "---\nname: code-review\ndescription: d\n---\n# CR\n"},
@@ -65,7 +65,7 @@ def test_add_env_default_registry_beats_config_default(
     and the persisted FQ name carries the real host), proving env beats config
     in the reordered precedence chain.
     """
-    sk = make_artifact(
+    make_artifact(
         f"{unique_repo}/code-review",
         "skill",
         {"code-review/SKILL.md": "---\nname: code-review\ndescription: d\n---\n# CR\n"},
@@ -125,7 +125,7 @@ def test_add_config_default_registry_persists_fq_name(
     ``GRIM_DEFAULT_REGISTRY`` is NOT set; only the ``[options].default_registry``
     entry in ``grimoire.toml`` provides the default.
     """
-    sk = make_artifact(
+    make_artifact(
         f"{unique_repo}/code-review",
         "skill",
         {"code-review/SKILL.md": "---\nname: code-review\ndescription: d\n---\n# CR\n"},
@@ -211,7 +211,7 @@ def test_add_short_id_in_index_only_project_uses_default_chain(
     so a short reference must expand against the documented short-id chain
     (here ``GRIM_DEFAULT_REGISTRY``) — never persist a registry-less
     ``/name`` reference into ``grimoire.toml``."""
-    sk = make_artifact(
+    make_artifact(
         f"{unique_repo}/code-review",
         "skill",
         {"code-review/SKILL.md": "---\nname: code-review\ndescription: d\n---\n# CR\n"},

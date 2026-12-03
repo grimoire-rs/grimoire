@@ -20,7 +20,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-
 from src.index_fixture import (
     INDEX_KINDS,
     ConformanceKind,

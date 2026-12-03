@@ -21,13 +21,12 @@ import os
 import shutil
 import stat
 import sys
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.assertions import assert_not_exists, assert_symlink_exists
 from src.helpers import make_artifact, write_config
 from src.registry import REGISTRY_HOST, retag

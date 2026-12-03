@@ -19,11 +19,10 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import (
     make_artifact,
     make_bundle,

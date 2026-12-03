@@ -15,11 +15,10 @@ answers every claim, a new claim it does not answer moves it, and only
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import (
     make_artifact,
     make_dependent,

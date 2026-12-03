@@ -14,7 +14,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-
 from src.assertions import assert_not_exists, assert_path_exists
 from src.helpers import make_artifact, make_settings, write_config
 

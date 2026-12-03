@@ -11,7 +11,6 @@ from pathlib import Path
 from src.helpers import make_artifact, make_dependent, make_description, tar_of
 from src.registry import LAYER_MEDIA_TYPE, push_manifest
 
-
 SKILL_DOC = (
     "---\n"
     "name: describe-demo\n"

@@ -18,7 +18,6 @@ import shlex
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 from src.runner import GrimRunner
 
@@ -183,7 +182,11 @@ def test_project_scope_writes_nothing_for_droid_and_gemini(
     assert result.returncode == 0, result.stderr
     for client in ("droid", "gemini"):
         warning = next(
-            (l for l in result.stderr.splitlines() if client in l and "--global" in l),
+            (
+                line
+                for line in result.stderr.splitlines()
+                if client in line and "--global" in line
+            ),
             "",
         )
         assert "global-only" in warning, result.stderr
@@ -278,7 +281,11 @@ def test_project_scope_writes_nothing_for_cursor_and_junie(
     assert result.returncode == 0, result.stderr
     for client in ("cursor", "junie"):
         warning = next(
-            (l for l in result.stderr.splitlines() if client in l and "--global" in l),
+            (
+                line
+                for line in result.stderr.splitlines()
+                if client in line and "--global" in line
+            ),
             "",
         )
         assert "global-only" in warning, result.stderr
@@ -403,7 +410,11 @@ def test_project_scope_writes_nothing_for_antigravity_and_kiro(
     assert result.returncode == 0, result.stderr
     for client in ("antigravity", "kiro"):
         warning = next(
-            (l for l in result.stderr.splitlines() if client in l and "--global" in l),
+            (
+                line
+                for line in result.stderr.splitlines()
+                if client in line and "--global" in line
+            ),
             "",
         )
         assert "global-only" in warning, result.stderr

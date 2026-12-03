@@ -16,7 +16,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, make_bundle, write_config
 from src.registry import retag
 

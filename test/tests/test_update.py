@@ -512,9 +512,12 @@ def test_a_config_run_names_cleanup_that_stays_in_the_named_config(
         }
         return make_artifact(f"{unique_repo}/{name}", "skill", files, tag="1")
 
-    m, k = skill("m"), skill("k")
+    m, _ = skill("m"), skill("k")
     bundle = f"{unique_repo}/b"
-    member = lambda name: f"{registry}/{unique_repo}/{name}:1"
+
+    def member(name):
+        return f"{registry}/{unique_repo}/{name}:1"
+
     pack = make_bundle(
         bundle, [("skill", "m", member("m")), ("skill", "k", member("k"))], tag="1"
     )
@@ -579,7 +582,10 @@ def test_a_relative_config_remedy_still_names_that_file_from_another_directory(
 
     skill("m"), skill("k")
     bundle = f"{unique_repo}/b"
-    member = lambda name: f"{registry}/{unique_repo}/{name}:1"
+
+    def member(name):
+        return f"{registry}/{unique_repo}/{name}:1"
+
     pack = make_bundle(
         bundle, [("skill", "m", member("m")), ("skill", "k", member("k"))], tag="1"
     )

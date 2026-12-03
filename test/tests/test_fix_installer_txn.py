@@ -23,7 +23,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 
 SKILL_V1 = "---\nname: code-review\n---\n# CR v1\n"

@@ -9,7 +9,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from src.helpers import (
     make_artifact,
     make_bundle,

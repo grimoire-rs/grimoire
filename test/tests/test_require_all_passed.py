@@ -13,7 +13,6 @@ import re
 from pathlib import Path
 
 import pytest
-
 from tools import require_all_passed as gate
 
 TEST_DIR = Path(__file__).resolve().parent.parent

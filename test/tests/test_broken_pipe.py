@@ -27,7 +27,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from src.runner import GrimRunner
 
 pytestmark = pytest.mark.skipif(

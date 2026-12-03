@@ -20,7 +20,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.registry import fetch_manifest
 
 # git is required to exercise the provenance path; skip cleanly if absent.

@@ -17,12 +17,11 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-import tomllib
-
 from src.helpers import make_artifact, make_bundle, write_config
 from src.oci_proxy import OciProxy
 from src.registry import REGISTRY_HOST, fetch_manifest, retag, tag_digest

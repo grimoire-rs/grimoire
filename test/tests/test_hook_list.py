@@ -26,7 +26,6 @@ import os
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact, write_config
 
 # POSIX-only for the same reason `test_hook_arming.py` is: arming a hook writes

@@ -39,12 +39,10 @@ import uuid
 from pathlib import Path
 
 import pytest
-
 from src.assertions import assert_dir_exists
 from src.helpers import make_artifact
 from src.registry import REGISTRY_HOST
 from src.runner import GrimRunner
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -292,7 +290,7 @@ def test_add_qualified_alias_reference_resolves(
     """
     ns1 = f"grim-test/{uuid.uuid4().hex[:12]}"
 
-    art = make_artifact(
+    make_artifact(
         f"{ns1}/my-tool",
         "skill",
         {"my-tool/SKILL.md": "---\nname: my-tool\ndescription: d\n---\n# T\n"},
@@ -315,7 +313,7 @@ def test_add_qualified_alias_reference_resolves(
 
     # Use the qualified alias/repo:tag form — the leading segment "reg1" is
     # the alias; grim must substitute the configured URL.
-    qualified_ref = f"reg1/my-tool:v1"
+    qualified_ref = "reg1/my-tool:v1"
     out = runner.json("add", qualified_ref)
 
     assert out["status"] == "added", f"add must report 'added', got {out!r}"

@@ -29,7 +29,6 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-
 from src.runner import GrimRunner
 from src.zot import start_zot
 

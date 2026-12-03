@@ -14,7 +14,6 @@ from opentelemetry.proto.collector.logs.v1 import logs_service_pb2
 from opentelemetry.proto.common.v1 import common_pb2
 from opentelemetry.proto.logs.v1 import logs_pb2
 from opentelemetry.proto.resource.v1 import resource_pb2
-
 from src.otlp_fixture import (
     LOGS_PATH,
     REDIRECT_TARGET,

@@ -23,10 +23,8 @@ import json
 from pathlib import Path
 
 import pytest
-
 from src.helpers import make_artifact
 from src.runner import GrimRunner
-
 
 # ---------------------------------------------------------------------------
 # Shared-pool refcount: a dropped client's reap keeps the shared dir alive

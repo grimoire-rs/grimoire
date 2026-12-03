@@ -19,7 +19,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from src.helpers import PROJECT_ROOT
 
 pytestmark = pytest.mark.skipif(
