@@ -538,7 +538,7 @@ documented limitation"):
 
 **The cell is about the client's surface, not about grim's uniform policy.** The
 review found the original wording made `✓` unsatisfiable — it required "every
-tier including `mutator`", but Decision K declines `mutator` for
+tier including `mutator`", but Decision K (superseded by A11) declined `mutator` for
 shell-command-string tools on *every* client, so no client could ever earn `✓`
 and `hook_matrix_cell` would return `◐` forever. A cross-client policy is not a
 per-client limitation and must not be encoded per row: it belongs in the page's
@@ -754,9 +754,9 @@ Field rules, all enforced at `grim build` (exit 65), never at runtime:
 - `tier = "mutator"` is valid on `PreToolUse` (input rewrite) and, since A10, on
   `PostToolUse` (result rewrite), and on native events that fire at the same
   moment as `PreToolUse`. `SessionStart` and `Stop` have nothing to rewrite, and
-  this rule removes most of the mutator surface by construction. Decision K adds
-  the second, sharper restriction: `mutator` is `Declined` for tools whose input
-  is a shell-command string.
+  this rule removes most of the mutator surface by construction. Decision K added
+  a second restriction, `Declined` for tools whose input is a shell-command
+  string; A11 supersedes it.
 - **`tier = "gatekeeper"` is valid only on an event that admits a verdict.** No v1
   client can block at `SessionStart` (C-004 records `⊘` for claude and codex), so a
   `gatekeeper` declared there is a manifest error at `grim build`, not a per-client
@@ -972,6 +972,8 @@ the same parser the executor uses" — is **not implementable by grim**: the
 executor is the client's own shell, on the client's platform, invoked by the
 client. Leaving that branch in the ADR invites an implementer to hand-roll a
 shell tokenizer, which *is* the CVE. It is deleted.
+
+*Superseded by A11 (2026-12-03): `mutator` also registers on shell-command tools.*
 
 Decision: `mutator` resolves **`Native` for tools with structured input** (argv
 arrays, typed fields) and **`Declined` for tools whose input is a shell-command
@@ -1440,6 +1442,29 @@ and a redaction silently does not apply. `grim hook list` and `grim status`
 report `launcher.state`; the upgrading notes say to run one grim version per
 `GRIM_HOME`.
 
+**A11 — mutator on shell-command tools (2026-12-03, #427; owner decision 2026-12-02).**
+Decision K is superseded. `mutator` registers on every tool a client hosts the
+tier for, `Bash` and match-all included, and the render-time refusal is gone
+(`SHELL_COMMAND_TOOLS`, `shell_command_tools` and
+`matcher_may_select_shell_command_tool` are deleted). `HookDecline::MutatorOnShellCommandTool`
+stays in the enum, unreachable, because no enum literal is removed (Principle 9).
+Rewrite field per client: Claude `hookSpecificOutput.updatedInput` (`{command}`
+for `Bash`); Codex `hookSpecificOutput.updatedInput` beside `allow` (a string
+`command` for `Bash` and `apply_patch`); Copilot `hookSpecificOutput.updatedInput`;
+Qoder declines, because its row has no input rewrite field. The tier's own rules
+are unchanged: mutators run serially in declaration order and a composed `deny`
+discards the rewrite. The probe set behind the `clients.md` Hook cell is
+unchanged and now arms a match-all mutator, so no cell moves. Copilot's
+transcript displays the original command while the rewritten one runs (observed
+2026-08-17, Copilot 1.0.88): a vendor display behaviour, documented, and no
+longer a reason to decline. The `context` line a rewrite emits (S-016) stays where
+the row has a context column. A hook that shares an element with another hook
+on the same matcher writes the larger timeout, so arming a mutator with a longer
+timeout lengthens a shared element's `timeout`; on Codex that element is a new
+command hash and asks for approval again. Live: Claude 2.1.335 and Codex 0.173.0
+rewrote `echo one > out.txt` to `echo two > out.txt` on 2026-12-03 and the file
+held `two`. Copilot not run (owner step).
+
 **C-004 — per-`(vendor, event)` response projection.** The v1 table. `⊘` = the
 canonical field has no equivalent ⇒ dropped with a one-time warning
 (`Degraded`); a tier requiring it is `Declined`, never degraded. The claude
@@ -1659,7 +1684,7 @@ mutator's output into the next as input, emitting exactly one final
 last-process-to-exit-wins and most other clients leave ordering
 `NOT DOCUMENTED`, so grim converts a race into a reproducible pipeline;
 (7) digest re-verified at execution time (C-009); (8) **amended in place by
-decision K — `mutator` resolves `Native` only for tools whose input is
+decision K (superseded by A11) — `mutator` resolves `Native` only for tools whose input is
 structured** (argv arrays, typed fields) and **`Declined` for tools whose input is
 a shell-command string** (Bash and each vendor's equivalent), enforced in the same
 render-time table as the permitted fields and pinned by a test. The earlier
@@ -1813,7 +1838,7 @@ likelihood, each row naming the grim control that closes it. Severity per
 |---|---|---|---|---|
 | 1 | A hook is silently updated to a new digest between approval and the next run and keeps executing (the single most-repeated pattern in the prior art: tj-actions, trivy-action, Bun, Cursor create-vs-edit) | **High** | C-009: digest computed and compared **at the moment of invocation, every matched invocation**; mismatch refuses the hook, never warn-and-continue | Critical |
 | 2 | A hook rewrites the approval/permission store to grant its own future runs blanket trust (the PromptArmor Claude Code marketplace pattern) | **High** for mutators | Decision E: the runtime path reads only a derived table that any grim command regenerates from version-controlled truth; approvals are global-only, hash-chained, fail closed; digest agreement verified at convergence and re-checked on-disk at exec | Critical |
-| 3 | A mutator rewrites a shell command as a string and the executor re-parses it differently (`sudo` CVE-2023-22809) | **Medium-High** — depends entirely on the mutator API shape | **Decision K**: `mutator` is `Declined` for tools whose input is a shell-command string, enforced in the render-time permitted-field table and pinned by a test. The earlier "round-trip through the executor's parser" alternative is **deleted** — grim does not have the client's shell, and offering that branch invited an implementer to hand-roll a tokenizer, which is the CVE itself | High |
+| 3 | A mutator rewrites a shell command as a string and the executor re-parses it differently (`sudo` CVE-2023-22809) | **Medium-High** — depends entirely on the mutator API shape | **A11 (owner decision 2026-12-02) supersedes Decision K**: `mutator` registers on shell-command tools and grim writes the string the author returned, as `updatedInput`, without parsing or re-quoting it. Rewriting a shell command is the author's act, under the consent the workspace gave that author. The earlier "round-trip through the executor's parser" alternative is **deleted** — grim does not have the client's shell, and offering that branch invited an implementer to hand-roll a tokenizer, which is the CVE itself | High |
 | 4 | Prompt injection drives the agent to author or modify a hook-governing file the approval flow has not seen (Cursor CVE-2025-54135 / CVE-2025-54130 / CVE-2025-59944 / CVE-2026-31854) | **Medium-High** — Cursor alone has 4+ CVEs of this shape in 18 months | C-009 approval keyed on content digest with **no create-vs-edit asymmetry**; every hook execution re-derives its identity from the on-disk bytes, so a newly created or case-varied file is unapproved by construction | Critical |
 | 5 | Hooks default on, or the flag is easy to leave enabled without understanding the blast radius | **Medium** — the most consistently punished choice across 8 ecosystems | D10: off by default; enabling is an explicit scoped decision, not a global trust-everything toggle; the CI escape is itself audited | High |
 | 6 | The audit log is poisoned via CRLF/ANSI injection in the attacker-shaped payload it records (CWE-117) | **Medium** | C-012: output-neutralize before writing; never render raw untrusted bytes into a log a human reads in a terminal | Medium |
@@ -1865,8 +1890,8 @@ restatements):
 - [ ] **A `gatekeeper` never observes pre-mutation input** — the decision O
       pipeline invariant: mutators serial and first, one final input to every
       gatekeeper, `deny` absorbing, `ask` outranking `allow`.
-- [ ] **`mutator` on a shell-command-string tool is refused at render time**, not
-      at runtime (decision K), and the permitted-field table rejects an
+- [ ] **Superseded by A11: `mutator` on a shell-command-string tool registers.** The
+      render-time permitted-field table still rejects an
       unpermitted field as an error rather than dropping it silently.
 - [ ] **An approval granted in one workspace does not arm the same digest in
       another** — the `(digest, scope root)` key (decision E.4).
@@ -1996,6 +2021,7 @@ The original wording of each, with its evidence:
 
 | Date | Author | Change |
 |------|--------|--------|
+| 2026-12-03 | Hook parity loop (#427) | **A11: mutator on shell-command tools; Decision K superseded.** `mutator` registers on `Bash` and match-all; rewrite field per client (Claude, Codex, Copilot; Qoder declines); Copilot's transcript shows the original command, documented; a longer mutator timeout lengthens a shared element. Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; Copilot not run. |
 | 2026-12-03 | Hook parity loop (#423) | **C-018 / C-025 amendment: glob matchers.** A `*`/`?` glob registers as the anchored regex `^(?:…)$` on every client that writes a matcher; exact, alternation and match-all are unchanged; an empty `|` branch is refused at build (65). Claude 2.1.335 and Codex 0.173.0 live 2026-12-03; other clients documented, not verified. |
 | 2026-12-03 | Hook parity loop (#428) | **A10: mutator at `PostToolUse`, `updated_result`.** Serial composition with the envelope `tool_result` threaded, a `deny` keeps the rewrite, per-client targets (Claude, Qoder, Copilot, Junie), Codex declines and its matrix Hook cell reads `◐`, and the Claude shape rule for a string over an object with a string `stdout`. Claude 2.1.335 live 2026-12-03; Copilot and Qoder not run. C-004 `PostToolUse` rows updated. |
 | 2026-12-03 | Hook parity loop (#430) | **A9: vendor response passthrough.** Optional `vendor` member, per-client objects merged in run order, paths the row writes or forbids removed with a warning and written over by the composed answer, an audit line of key paths. Claude 2.1.335 `SessionStart` `sessionTitle` applied live 2026-12-03. |

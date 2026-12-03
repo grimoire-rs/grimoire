@@ -181,22 +181,15 @@ pub enum HookDecline {
     /// silently degraded into a weaker tier: degrading a guardrail into a
     /// logger reports a security control as installed when it is not.
     TierUnsupported,
-    /// **ADR decision K** — a `mutator` whose matcher could select a tool whose
-    /// input *is a shell command string* ([`SHELL_COMMAND_TOOLS`]).
-    ///
-    /// Refused per `(tool, matcher)`, not per event, which is why it cannot live
-    /// in [`Vendor::hook_tier_support`] — that signature is tool-blind. The ADR is
-    /// explicit that the permitted-field table *"gates field names, not
-    /// contents"*: a rewritten `{"command": "..."}` is a well-formed
-    /// `updatedInput`, so nothing upstream of here catches it. This is
-    /// CVE-2023-22809's shape and one of three controls the research would not
-    /// ship the `mutator` tier without.
+    /// No longer produced: a `mutator` on a shell-command tool registers. The
+    /// variant stays because an enum literal is never removed.
+    #[cfg_attr(not(test), expect(dead_code, reason = "a retained enum literal, never produced"))]
     MutatorOnShellCommandTool,
     /// The declared `matcher` has no lossless form in this client's matcher
-    /// dialect (C-025) — today an interior `*`/`?`, or a regex metacharacter in
-    /// an otherwise-exact name. Never approximated: WP-B executed both failure
-    /// directions, and an approximated matcher is either inert or over-broad
-    /// while still reporting as installed.
+    /// dialect (C-025): a glob on a client that takes no regex, or a regex
+    /// metacharacter in an otherwise-exact name. Never approximated: an
+    /// approximated matcher is either inert or over-broad while still reporting
+    /// as installed.
     MatcherNotLossless,
     /// The declared `matcher` is the empty string, which Copilot rejects
     /// outright (`matcher cannot be empty — hook will be skipped`) while Claude
@@ -221,9 +214,7 @@ impl HookDecline {
             Self::SurfaceUnimplemented => "this client's hook surface shape is not implemented yet",
             Self::EventUnsupported => "the client hosts no hook at this event",
             Self::TierUnsupported => "the client cannot honour this hook's tier at this event",
-            Self::MutatorOnShellCommandTool => {
-                "a 'mutator' may not rewrite the input of a tool whose input is a shell command string"
-            }
+            Self::MutatorOnShellCommandTool => "a 'mutator' may not rewrite the input of a shell command tool",
             Self::MatcherNotLossless => "the matcher has no lossless form in this client's matcher dialect",
             Self::MatcherEmpty => "an empty matcher is rejected by at least one client and match-all on another",
             Self::LauncherPathUnquotable => "the launcher path cannot be quoted for this client's shell",
@@ -245,8 +236,9 @@ impl std::fmt::Display for HookDecline {
 /// **start-anchored case-sensitive regex** (`Ba*` means `B` + zero-or-more `a`,
 /// so `Bash` matches by accident and `Bazz` matches too), codex is the same
 /// regex over a Claude-style tool name, and copilot's PascalCase dialect is
-/// literal-name matching that treats `Ba*` as neither glob nor match-all. So
-/// only three authored forms survive translation, and the rest **decline**.
+/// literal-name matching that treats `Ba*` as neither glob nor match-all. So an
+/// exact name or alternation passes through, a glob becomes an anchored regex on
+/// a regex client, and the rest **decline**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MatcherForm {
     /// No matcher, or the whole-string `*` — every tool.
@@ -283,9 +275,7 @@ pub enum MatcherForm {
 ///    literal match. `Bash` is a real prefix of Claude Code's real `BashOutput`,
 ///    so one manifest selects different tool sets per client. Fail-**safe** for
 ///    `observer`/`gatekeeper` (they fire on more than named); **not** for
-///    `mutator`, which would rewrite the input of a tool the author never named —
-///    which is why
-///    [`matcher_may_select_shell_command_tool`] is prefix-aware rather than exact.
+///    `mutator`, which would rewrite the input of a tool the author never named.
 /// 2. **copilot PascalCase matches literal names case-INsensitively; claude is
 ///    case-sensitive.** So `matcher = "bash"` installs, reports installed, fires
 ///    on copilot, and is **silently inert on claude and codex** — the
@@ -311,10 +301,9 @@ pub fn classify_matcher(matcher: Option<&str>) -> MatcherForm {
     if matcher.is_empty() {
         return MatcherForm::Empty;
     }
-    // Only the WHOLE-string `*` is match-all. `Ba*` is not a prefix glob on any
-    // v1 client — on claude/codex it is the regex `B` + zero-or-more `a`, which
-    // matches `Bazz` as readily as `Bash` — so it falls through to
-    // `NotTranslatable` with everything else.
+    // Only the WHOLE-string `*` is match-all. `Ba*` is a glob, not a prefix:
+    // passed through it would be the regex `B` + zero-or-more `a`, so it is
+    // translated by `glob_to_regex` or declined.
     if matcher == "*" {
         return MatcherForm::All;
     }
@@ -377,123 +366,6 @@ fn is_exact_tool_name(alternative: &str) -> bool {
         && alternative
             .chars()
             .all(|c| matcher_char_allowed(c) && !matches!(c, '*' | '?' | '.'))
-}
-
-/// Per-client tool names whose input **is a shell command string**, by
-/// [`Vendor::name`] — the roster ADR decision K's `mutator` refusal is resolved
-/// against.
-///
-/// # Why this exists at all
-///
-/// Decision K refuses `mutator` for these tools, and the ADR is explicit that
-/// the permitted-field table *"gates field names, not contents"* and is therefore
-/// **insufficient** on its own: a rewrite of `{"command": "..."}` is a
-/// well-formed `hookSpecificOutput.updatedInput` no field-name check can catch.
-/// The shape is CVE-2023-22809 (`sudo` `EDITOR`) — a value that passes
-/// validation and then reaches an interpreter. It is one of three controls the
-/// research would not ship the tier without.
-///
-/// # Why per client, when all three entries are `Bash` today
-///
-/// Because the name the *matcher* is compared against is per client and is not
-/// the wire tool name. Codex's shell tool is `exec_command` on the wire and is
-/// **renamed to `Bash` in the hook payload** (WP-B § 3.2: `Bash` matches,
-/// `^exec_command$` does not), so a shared constant would be right by
-/// coincidence and wrong the moment a phase-3 client lands — cursor, kiro and
-/// gemini each spell their shell tool differently. An evidence roster keyed on
-/// `Vendor::name()`, following [`POOL_CAPABLE_VENDORS`]' shape rather than adding
-/// a fifth trait method.
-///
-/// A client absent here contributes nothing, which is correct for the 15 that
-/// decline hooks outright: they never reach the check.
-// No `dead_code` attribute here, deliberately — and the reason changed with
-// this WP's Implement phase. It used to be that the `expect` on
-// `shell_command_tools` made that function a live ROOT for rustc's reachability
-// walk, so the const it reads already counted as used. Now the roster is read
-// through a live call chain instead — `Vendor::hook_registration` (whose own
-// `allow` is the root) → `matcher_may_select_shell_command_tool` →
-// `shell_command_tools` — so an attribute here would still be unfulfillable, for
-// the ordinary reason rather than the subtle one.
-const SHELL_COMMAND_TOOLS: &[(&str, &[&str])] = &[
-    // Claude Code's `Bash` tool takes `{"command": "<string>"}`.
-    ("claude", &["Bash"]),
-    // Wire name `exec_command`; the hook payload — and therefore the matcher —
-    // sees `Bash`.
-    ("codex", &["Bash"]),
-    // PascalCase dialect only, which is the one grim registers; its camelCase
-    // dialect spells the same tool `bash` and grim never emits that key.
-    ("copilot", &["Bash"]),
-];
-
-/// The shell-command-string tool names for `client` ([`SHELL_COMMAND_TOOLS`]),
-/// empty when the client declares none.
-fn shell_command_tools(client: &str) -> &'static [&'static str] {
-    match SHELL_COMMAND_TOOLS.iter().find(|(name, _)| *name == client) {
-        Some((_, tools)) => tools,
-        None => &[],
-    }
-}
-
-/// Whether `matcher` could select **any** of `client`'s shell-command-string
-/// tools — the Decision K predicate.
-///
-/// Conservative by construction: it answers "could", not "will", and every
-/// uncertainty resolves to `true`, because the failure directions are not
-/// symmetric. A false `true` costs one declined mutator with a legible reason; a
-/// false `false` ships the command-string rewrite the ADR refused.
-///
-/// The rule, which Specify generates its cases from:
-///
-/// | [`MatcherForm`] | Answer | Why |
-/// |---|---|---|
-/// | `All` (absent or `*`) | **true** | matches every tool, shell tool included |
-/// | `Empty` | **true** | claude treats `""` as match-all |
-/// | `NotTranslatable` | **true** | a glob/regex could match; the pair declines anyway, but the Decision K reason is the informative one |
-/// | `ExactOrAlternation` | true iff some alternative could name a roster tool | see below |
-///
-/// An alternative `a` could name roster tool `t` when `t` **starts with** `a`,
-/// compared **case-insensitively**. Both relaxations are forced by executed
-/// evidence, not caution: claude and codex are start-anchored but **tail-open**
-/// regexes, so the matcher `Ba` fires on tool `Bash`; and copilot's PascalCase
-/// dialect matches literal names case-insensitively, so `bash` fires on `Bash`
-/// there. See [`classify_matcher`] for both residuals.
-/// The rule table is implemented **verbatim**, including its one asymmetry: a
-/// client with no [`SHELL_COMMAND_TOOLS`] row still answers `true` for `All` /
-/// `Empty` / `NotTranslatable` and `false` for `ExactOrAlternation`. That is not
-/// an oversight to smooth over — the three unconditional arms are what keep an
-/// un-updated roster from silently *admitting* a mutator on a client whose shell
-/// tool nobody has written down yet. A hook-capable client added without its row
-/// therefore declines every match-all mutator and admits every named one; adding
-/// the row is part of adding the client.
-fn matcher_may_select_shell_command_tool(client: &str, matcher: Option<&str>) -> bool {
-    let tools = shell_command_tools(client);
-    match classify_matcher(matcher) {
-        MatcherForm::All | MatcherForm::Empty | MatcherForm::Glob | MatcherForm::NotTranslatable => true,
-        // `matcher` is `Some` and non-empty for this form by construction; the
-        // `unwrap_or_default` is the panic-free spelling of that, not a case.
-        MatcherForm::ExactOrAlternation => matcher.unwrap_or_default().split('|').any(|alternative| {
-            tools
-                .iter()
-                .any(|tool| starts_with_ignore_ascii_case(tool, alternative))
-        }),
-    }
-}
-
-/// Whether `tool` begins with `alternative`, compared case-insensitively — the
-/// "could name" relation of [`matcher_may_select_shell_command_tool`].
-///
-/// Both relaxations are forced by executed evidence, not by caution: claude and
-/// codex match a start-anchored but **tail-open** regex (matcher `Ba` fires on
-/// tool `Bash`), and copilot's PascalCase dialect matches literal names
-/// **case-insensitively** (matcher `bash` fires on tool `Bash`).
-///
-/// Byte-wise rather than `to_lowercase()`: every roster entry and every
-/// C-018-admissible matcher character is ASCII, and slicing `tool` by
-/// `alternative.len()` on bytes cannot panic on a char boundary the way `&tool[..n]`
-/// could.
-fn starts_with_ignore_ascii_case(tool: &str, alternative: &str) -> bool {
-    let (tool, alternative) = (tool.as_bytes(), alternative.as_bytes());
-    tool.len() >= alternative.len() && tool[..alternative.len()].eq_ignore_ascii_case(alternative)
 }
 
 /// The recorded rules whose managed vendor config entry a sync may add.
@@ -908,22 +780,11 @@ pub trait Vendor {
     /// `Degraded` never weakens the tier itself — a tier the client cannot
     /// honour is `Declined`, never silently downgraded into a weaker one.
     ///
-    /// # Not the arming authority for `mutator` — do not report from this alone
+    /// # The registration is the arming authority
     ///
-    /// This signature is **tool-blind and matcher-blind**, so ADR decision K
-    /// (`mutator` refused for tools whose input is a shell command string) is
-    /// unexpressible here and lives in [`Self::hook_registration`], which has the
-    /// entry. Consequence: `hook_tier_support(Mutator, PreToolUse)` answers
-    /// `Native` on claude and copilot while the registration for
-    /// `matcher = "Bash"` **declines**
-    /// ([`HookDecline::MutatorOnShellCommandTool`]). Both answers are correct at
-    /// their own granularity — "the client can express an input rewrite at this
-    /// event" is not "this hook is armed".
-    ///
-    /// A consumer that reports arming, or fills a compat-matrix cell, from this
-    /// method alone would show a `mutator` as available where nothing is
-    /// registered — an S-013 silent-guardrail report. The registration is the
-    /// authority; this is the capability question it asks first.
+    /// This signature is tool-blind and matcher-blind: it answers whether the
+    /// client can express the tier at the event. [`Self::hook_registration`]
+    /// holds the entry, so a consumer that reports arming asks it.
     fn hook_tier_support(&self, tier: HookTier, event: CanonicalEvent) -> KindSupport {
         // Rule 1's first half, and it is deliberately ahead of the lookup: it is
         // the fail-safe half, it is what makes the 15 declining clients answer
@@ -982,12 +843,9 @@ pub trait Vendor {
     /// [`HookDecline::NoSurface`], [`SurfaceUnimplemented`](HookDecline::SurfaceUnimplemented),
     /// [`EventUnsupported`](HookDecline::EventUnsupported),
     /// [`TierUnsupported`](HookDecline::TierUnsupported),
-    /// [`MutatorOnShellCommandTool`](HookDecline::MutatorOnShellCommandTool),
     /// [`MatcherEmpty`](HookDecline::MatcherEmpty) or
     /// [`MatcherNotLossless`](HookDecline::MatcherNotLossless), then
-    /// [`LauncherPathUnquotable`](HookDecline::LauncherPathUnquotable). Decision K
-    /// stays ahead of the matcher refusals because it is the one reason that
-    /// explains the design.
+    /// [`LauncherPathUnquotable`](HookDecline::LauncherPathUnquotable).
     ///
     /// # Errors
     ///
@@ -1028,15 +886,6 @@ pub trait Vendor {
         }
         if self.hook_tier_support(entry.tier, event) == KindSupport::Declined {
             return Err(HookDecline::TierUnsupported);
-        }
-        // ADR decision K, deliberately AHEAD of the two matcher refusals: an
-        // empty or untranslatable matcher on a `mutator` declines either way, so
-        // the order changes no verdict — only which reason the author is told, and
-        // this is the one that explains the design.
-        if entry.tier == HookTier::Mutator
-            && matcher_may_select_shell_command_tool(self.name(), entry.matcher.as_deref())
-        {
-            return Err(HookDecline::MutatorOnShellCommandTool);
         }
         // C-025. Identity is the only translation any v1 client shares, so a
         // translatable matcher passes through verbatim into the client's own
@@ -1486,24 +1335,25 @@ mod tests {
     use super::*;
     use crate::oci::hook::{HookCommand, HookShell};
 
-    /// Decision K's roster is keyed by client name, outside the trait, so
-    /// nothing else forces a row for a new mutator-capable client — and without
-    /// one, a named `matcher = "Bash"` mutator would be admitted on it.
+    /// No two declines share a reason phrase, and each is a lowercase one-liner.
     #[test]
-    fn every_mutator_capable_client_names_its_shell_command_tools() {
-        let mut checked = Vec::new();
-        for client in crate::install::client_target::ClientTarget::ALL {
-            let vendor = client.vendor();
-            if vendor.hook_tier_support(HookTier::Mutator, CanonicalEvent::PreToolUse) == KindSupport::Declined {
-                continue;
-            }
-            assert!(
-                !shell_command_tools(vendor.name()).is_empty(),
-                "{client} hosts PreToolUse mutators but has no SHELL_COMMAND_TOOLS row"
-            );
-            checked.push(vendor.name());
-        }
-        assert!(checked.contains(&"claude"), "POSITIVE CONTROL: {checked:?}");
+    fn every_decline_has_a_distinct_display() {
+        let all = [
+            HookDecline::NoSurface,
+            HookDecline::SurfaceUnimplemented,
+            HookDecline::EventUnsupported,
+            HookDecline::TierUnsupported,
+            HookDecline::MutatorOnShellCommandTool,
+            HookDecline::MatcherNotLossless,
+            HookDecline::MatcherEmpty,
+            HookDecline::LauncherPathUnquotable,
+        ];
+        let texts: std::collections::BTreeSet<String> = all.iter().map(ToString::to_string).collect();
+        assert_eq!(texts.len(), all.len(), "{texts:?}");
+        assert!(
+            texts.iter().all(|t| !t.contains('\n') && !t.ends_with('.')),
+            "{texts:?}"
+        );
     }
 
     /// The trait default answers `None`, so no client but the one that overrides
@@ -2766,46 +2616,6 @@ mod tests {
             register_glob(&NoRegexVendor, "mcp__github__*"),
             Err(HookDecline::MatcherNotLossless)
         );
-    }
-
-    #[test]
-    fn decision_k_predicate_follows_the_documented_rule_table() {
-        // Every uncertainty resolves to `true`: a false `true` costs one declined
-        // mutator with a legible reason, a false `false` ships the command-string
-        // rewrite the ADR refused.
-        assert!(matcher_may_select_shell_command_tool("claude", None), "All");
-        assert!(matcher_may_select_shell_command_tool("claude", Some("*")), "All");
-        assert!(matcher_may_select_shell_command_tool("claude", Some("")), "Empty");
-        assert!(
-            matcher_may_select_shell_command_tool("claude", Some("Ba*")),
-            "NotTranslatable"
-        );
-
-        // ExactOrAlternation: true iff an alternative could NAME a roster tool.
-        assert!(matcher_may_select_shell_command_tool("claude", Some("Bash")));
-        assert!(matcher_may_select_shell_command_tool("claude", Some("Edit|Bash")));
-        assert!(!matcher_may_select_shell_command_tool("claude", Some("Edit|Write")));
-
-        // Prefix-aware, because claude/codex are start-anchored but TAIL-OPEN:
-        // the matcher `Ba` fires on the tool `Bash`.
-        assert!(matcher_may_select_shell_command_tool("claude", Some("Ba")));
-        assert!(matcher_may_select_shell_command_tool("codex", Some("B")));
-        // …and NOT the other direction: a longer name is not selected by naming
-        // more than the tool is called. `BashOutput` names claude's real
-        // `BashOutput` tool, which is not a shell-command-string tool.
-        assert!(!matcher_may_select_shell_command_tool("claude", Some("BashOutput")));
-
-        // Case-insensitive, because copilot's PascalCase dialect matches literal
-        // names that way — `bash` fires on `Bash` there.
-        assert!(matcher_may_select_shell_command_tool("copilot", Some("bash")));
-        assert!(matcher_may_select_shell_command_tool("copilot", Some("BASH")));
-
-        // A client with no roster row contributes nothing for a NAMED matcher —
-        // and still answers `true` for the three unconditional forms, which is
-        // what keeps an un-updated roster from silently admitting a match-all
-        // mutator.
-        assert!(!matcher_may_select_shell_command_tool("cursor", Some("Bash")));
-        assert!(matcher_may_select_shell_command_tool("cursor", None));
     }
 
     fn observer_entry(matcher: Option<&str>) -> HookEntry {

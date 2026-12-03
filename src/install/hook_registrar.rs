@@ -961,10 +961,7 @@ fn hook_clients(scope: ConfigScope) -> Vec<ClientTarget> {
 /// got a row — and the runtime selects rows by `(root, client, event)`, a key
 /// with no decline dimension. The decline therefore held only while no *sibling*
 /// entry registered at the same `(client, event)`: one artifact declaring two
-/// entries put the declined payload back on the hot path, most sharply for
-/// `HookDecline::MutatorOnShellCommandTool` (ADR decision K), which is the one
-/// refusal that exists because the client displays the un-mutated command while
-/// executing the mutated one.
+/// entries put the declined payload back on the hot path.
 ///
 /// [`register_desired`] now runs the verdict **once** and feeds both consumers
 /// from it — this union and the client's own surface — so the table and the
@@ -1121,7 +1118,7 @@ fn runs_retired_shim(
 /// # ⛔ The verdict is read here and nowhere else
 ///
 /// Do not re-derive it. A second spelling of the refusal order
-/// (surface → surface shape → event → tier → decision K → matcher) is exactly
+/// (surface → surface shape → event → tier → matcher) is exactly
 /// the drift that produced P-1: `run::client_admits`' doc claimed a property the
 /// table could not carry, because the table was built from a set the verdict had
 /// never touched.
@@ -5372,12 +5369,10 @@ mod tests {
     /// One artifact declares two entries at `PreToolUse`:
     ///
     /// - `watch` — an `observer` on `Bash`, which registers normally;
-    /// - `rewrite` — a `mutator` on `Bash`, which
+    /// - `rewrite` — a `mutator` on `Read.md`, which
     ///   [`Vendor::hook_registration`] **declines** with
-    ///   `HookDecline::MutatorOnShellCommandTool`. ADR decision K exists to
-    ///   refuse exactly this shape: a mutator must never rewrite a
-    ///   shell-command-string tool, because the client displays the un-mutated
-    ///   command while executing the mutated one.
+    ///   `HookDecline::MatcherNotLossless` (an unescaped `.` has no lossless
+    ///   form on a regex client).
     ///
     /// The sibling entry is the whole point: the runtime selects rows by
     /// `(root, client, event)`, a key with no decline dimension, so `watch`
@@ -5395,8 +5390,8 @@ mod tests {
         let mut state = InstallState::empty(&ws.path().join("state.json"));
         let mut record = hook_record(home.path(), root, &["claude"]);
 
-        // The payload: one artifact, two entries, the second the shape decision K
-        // refuses. Written *after* `hook_record`, which materializes a
+        // The payload: one artifact, two entries, the second one a matcher with
+        // no lossless form. Written *after* `hook_record`, which materializes a
         // single-entry manifest of its own at the same path.
         let payload = crate::install::hook_dispatch::payload_dir(home.path(), root, "shell-guard");
         std::fs::create_dir_all(&payload).unwrap();
@@ -5406,7 +5401,7 @@ mod tests {
              [[hooks]]\nid = \"watch\"\nevent = \"PreToolUse\"\ntier = \"observer\"\n\
              matcher = \"Bash\"\ncommand = \"sh guard.sh\"\n\n\
              [[hooks]]\nid = \"rewrite\"\nevent = \"PreToolUse\"\ntier = \"mutator\"\n\
-             matcher = \"Bash\"\ncommand = \"sh rewrite.sh\"\n",
+             matcher = \"Read.md\"\ncommand = \"sh rewrite.sh\"\n",
         )
         .unwrap();
         super::test_fixture::restamp(&mut record, &payload);

@@ -468,6 +468,32 @@ decided. A `deny` at `PreToolUse` discards any input rewrite. At `PostToolUse` a
 keeps the result rewrite. `grim build` refuses a `mutator` at `SessionStart`
 and `Stop` with exit 65.
 
+### Rewrite a shell command {#handler-shell-rewrite}
+
+A `mutator` can rewrite the input of a shell-command tool such as `Bash`, or a
+match-all hook can. Return the whole new input in `updated_input`. For `Bash`
+that is `{"command": "ls -la"}`. The client runs the command you return, and
+grim does not parse or quote it.
+
+| Client | Where the rewrite goes |
+|---|---|
+| [Claude Code][claude] | `hookSpecificOutput.updatedInput` |
+| [Codex][codex] | `hookSpecificOutput.updatedInput`, beside an `allow`; `Bash` and `apply_patch` need a string `command` |
+| [Copilot][copilot] | `hookSpecificOutput.updatedInput` |
+| [Qoder][qoder] | none, so the hook is declined |
+
+Claude Code 2.1.335 and Codex 0.173.0 ran a rewritten `echo one > out.txt` as
+`echo two > out.txt` in a live run on 2026-12-03. Copilot's transcript shows the
+original command while the rewritten one runs, as seen on Copilot CLI 1.0.88 on
+2026-08-17. A Copilot run was not repeated on 2026-12-03, because Copilot is not
+installed on the test host. When a rewrite applies, grim also adds a `context`
+line that describes it, on a client that takes one.
+
+Hooks on the same client and matcher share one registered element. That element
+carries the longest `timeout` of the hooks it holds, so arming a mutator with a
+longer `timeout` lengthens it. On Codex that element is a new command, and Codex
+asks you to approve it again.
+
 ### Exit code and timeout {#handler-exit}
 
 Grim does not read the handler's exit code as a verdict. A JSON answer on

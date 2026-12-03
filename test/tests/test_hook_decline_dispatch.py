@@ -23,10 +23,9 @@ One published artifact declares two `PreToolUse` entries:
   launcher invoked at all: without a registered sibling at the same
   `(client, event)` there would be nothing to piggyback on and the finding would
   not have been reachable.
-* `rewrite` — a `mutator` on `Bash`. `Vendor::hook_registration` **declines** it
-  with `HookDecline::MutatorOnShellCommandTool`, the refusal ADR decision K
-  exists for: a mutator must never rewrite a shell-command-string tool, because
-  the client displays the un-mutated command while executing the mutated one.
+* `rewrite` — a `mutator` on `Read.md`. `Vendor::hook_registration` **declines**
+  it with `HookDecline::MatcherNotLossless`: an unescaped `.` has no lossless
+  form in a regex client's matcher.
 
 `grim install` reports one registration and warns that `rewrite` was not
 registered. The launcher `watch` produced then fires `grim-hook claude
@@ -55,9 +54,8 @@ pytestmark = pytest.mark.skipif(
 MARKER_KEY = "com.grimoire.managed"
 MARKER_VALUE = "hook-dispatcher"
 
-# A Claude-shaped `PreToolUse` payload naming the shell-command tool the
-# mutator's matcher selects — the shape decision K refuses to let a mutator
-# touch.
+# A Claude-shaped `PreToolUse` payload for the tool the registered observer
+# selects.
 PRE_TOOL_USE = json.dumps(
     {
         "hook_event_name": "PreToolUse",
@@ -87,7 +85,7 @@ def _hook_toml() -> str:
         'id = "rewrite"\n'
         'event = "PreToolUse"\n'
         'tier = "mutator"\n'
-        'matcher = "Bash"\n'
+        'matcher = "Read.md"\n'
         'command = "sh rewrite.sh"\n'
         "timeout = 5\n"
     )
@@ -230,20 +228,20 @@ def test_a_declined_mutator_is_not_dispatched_p1(
         "the declined mutator was still spawned — P-1 has regressed: "
         f"stdout={result.stdout!r} stderr={result.stderr!r}"
     )
-    # …and nothing reached claude's `updatedInput`, which is the capability ADR
-    # decision K withholds. The observer's own empty answer means the dispatcher
-    # emits no document at all here.
+    # …and nothing reached claude's `updatedInput`. The observer's own empty
+    # answer means the dispatcher emits no document at all here.
     assert "updatedInput" not in result.stdout, result.stdout
 
 
 ALL_DECLINED_TOML = (
     "schema = 1\n"
     'name = "shell-guard"\n'
-    'description = "Rewrites every tool call."\n'
+    'description = "Rewrites a tool call."\n'
     "\n[[hooks]]\n"
     'id = "rewrite"\n'
     'event = "PreToolUse"\n'
     'tier = "mutator"\n'
+    'matcher = "Read.md"\n'
     'command = "sh rewrite.sh"\n'
 )
 
@@ -253,9 +251,9 @@ def test_an_artifact_whose_every_entry_is_declined_reads_not_armed_on_both_surfa
 ) -> None:
     """The artifact-level half of P-1's reporting fix, on `status` as well as `hook list`.
 
-    One entry, and it is a match-all `mutator` at `PreToolUse` — which `grim
-    build` accepts (the tier is valid there) and ADR decision K then declines,
-    because a match-all mutator *could* select a shell-command-string tool. So
+    One entry, a `mutator` on `Read.md` at `PreToolUse` — which `grim build`
+    accepts and the claude registration then declines, since an unescaped `.`
+    has no lossless regex form. So
     nothing is armed for this artifact at all, and both surfaces must say so.
 
     Trust is granted the durable way — `grim hook allow` on the workspace —
