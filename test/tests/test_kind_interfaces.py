@@ -649,6 +649,7 @@ def test_mcp_tools(kind: str, world: World, project) -> None:
     )
     payloads = {}
     for idx in (2, 3, 4, 5):
+        assert "result" in responses[idx], responses[idx]
         result = responses[idx]["result"]
         assert result["isError"] is False, result
         payloads[idx] = json.loads(result["content"][0]["text"])
