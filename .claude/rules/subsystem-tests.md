@@ -74,6 +74,10 @@ Returned by `make_artifact()`, `make_bundle()`, and the `registry.py` primitives
 | `.fq` | `"localhost:5000/grim-test/…/code-review:stable"` |
 | `.pinned` | `"localhost:5000/grim-test/…/code-review@sha256:…"` |
 
+## Browse-Filter Case File
+
+`test/data/browse-filter-cases.json` is grim-owned: it is the browse-filter matching contract the index site is held to. Runners live in the tests of `src/config/registry_filter.rs` and `src/catalog/index_package.rs`. Cases are append-only with stable ids, never reused. The indexer pins the file at its `GRIM_REF`. Changing an expected answer changes frozen semantics and needs an ADR.
+
 ## Assertion Helpers
 
 - `assert_path_exists(path)` — exists (file, dir, or symlink)

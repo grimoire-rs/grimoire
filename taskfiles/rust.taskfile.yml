@@ -14,6 +14,7 @@ x-shared:
     - '{{.ROOT_DIR}}/rustfmt.toml'
     # Rust unit tests read these pages (docs-vs-code parity): a docs-only edit must rerun them.
     - '{{.ROOT_DIR}}/docs/src/content/docs/**/*.md'
+    - '{{.ROOT_DIR}}/test/data/browse-filter-cases.json'
     - exclude: '{{.ROOT_DIR}}/target/**'
 
 tasks:

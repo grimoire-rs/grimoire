@@ -1,0 +1,759 @@
+{
+  "schema": 1,
+  "filters": [
+    {
+      "id": "star-direct-children",
+      "view_grammar": true,
+      "include": [
+        "acme/payments/*"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/pkg",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/fraud/pkg",
+          "visible": false
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "globstar-all-depths",
+      "view_grammar": true,
+      "include": [
+        "acme/payments/**"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/pkg",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/fraud/pkg",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "globstar-bare-self",
+      "view_grammar": true,
+      "include": [
+        "acme/payments/**"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "bare-auto-expands",
+      "view_grammar": true,
+      "include": [
+        "acme/payments"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/a",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/a/b/c",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments-x",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "anchor-first-segment",
+      "view_grammar": true,
+      "include": [
+        "*/legacy-*"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/legacy-x",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/team/legacy-x",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "leading-globstar",
+      "view_grammar": true,
+      "include": [
+        "**/legacy-*"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "legacy-x",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "a/b/legacy-x",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "qualified-include",
+      "view_grammar": true,
+      "include": [
+        "quay.io/acme/**"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "quay.io",
+          "repository": "acme/x",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/x",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "exclude-wins-across-candidates",
+      "view_grammar": true,
+      "include": [
+        "acme/tools"
+      ],
+      "exclude": [
+        "quay.io/acme/tools"
+      ],
+      "rows": [
+        {
+          "registry": "quay.io",
+          "repository": "acme/tools",
+          "visible": false
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/tools",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "exclude-only",
+      "view_grammar": true,
+      "include": [],
+      "exclude": [
+        "**/legacy-*"
+      ],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/lint",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/ledger",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/legacy-tool",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "empty-registry",
+      "view_grammar": true,
+      "include": [
+        "acme/*"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "",
+          "repository": "acme/x",
+          "visible": true
+        },
+        {
+          "registry": "",
+          "repository": "acme/x/y",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "brace-alternation",
+      "view_grammar": true,
+      "include": [
+        "{acme/a,acme/b}/**"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/a/x",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/b/x",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/c/x",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "question-mark",
+      "view_grammar": true,
+      "include": [
+        "acme/?"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/a",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/ab",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "char-class",
+      "view_grammar": true,
+      "include": [
+        "acme/[ab]x"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/ax",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/cx",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "empty-alternate",
+      "view_grammar": true,
+      "include": [
+        "acme/{a,}x"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/ax",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/x",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "nested-braces",
+      "view_grammar": true,
+      "include": [
+        "acme/{a,{b,c}}"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/a",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/b",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/c",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/d",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "class-range-trailing-dash",
+      "view_grammar": true,
+      "include": [
+        "acme/[a-c-]x"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/bx",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/-x",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/dx",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "alternate-with-slash",
+      "view_grammar": true,
+      "include": [
+        "{acme/a/b,acme/c}/**"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/a/b/x",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/c/x",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/a/x",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "near-miss-backtrack",
+      "view_grammar": true,
+      "include": [
+        "acme/*a*a*a*a*a*a*a*a*a*a*a*a*b"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "case-sensitive",
+      "view_grammar": true,
+      "include": [
+        "acme/*"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "ACME/x",
+          "visible": false
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/x",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "layered-team",
+      "view_grammar": true,
+      "include": [
+        "acme/*",
+        "acme/payments/*",
+        "acme/payments/cards/*",
+        "acme/payments/cards/fraud/**"
+      ],
+      "exclude": [
+        "**/legacy-*"
+      ],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/lint",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/ledger",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/cards/fraud/scorer",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/cards/fraud/ml/model",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments/loans/x",
+          "visible": false
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/legacy-tool",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "backslash-not-view",
+      "view_grammar": false,
+      "include": [
+        "acme/\\*"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/*",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/x",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "recursive-inside-segment",
+      "view_grammar": false,
+      "include": [
+        "acme/pay**"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/payments",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/pay/x",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "leading-hyphen-not-view",
+      "view_grammar": false,
+      "include": [
+        "-acme/*"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "-acme/x",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/x",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "class-with-slash-not-view",
+      "view_grammar": false,
+      "include": [
+        "acme[/]x"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/x",
+          "visible": false
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acmeax",
+          "visible": false
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme[/]x",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "recursive-in-braces-not-view",
+      "view_grammar": false,
+      "include": [
+        "{acme/**,b}"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/x",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/x/y",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "b",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "deep-braces-not-view",
+      "view_grammar": false,
+      "include": [
+        "acme/{a,{b,{c,{d,{e,f}}}}}"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/a",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/f",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/g",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "long-pattern-not-view",
+      "view_grammar": false,
+      "include": [
+        "acme/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/b",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "no-filters-admit-all",
+      "view_grammar": true,
+      "include": [],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "anything",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/platform/foo",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "exclude-globstar-keeps-bare-self",
+      "view_grammar": true,
+      "include": [],
+      "exclude": [
+        "acme/internal/**"
+      ],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/internal",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/internal/foo",
+          "visible": false
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/other",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "exactly-one-package",
+      "view_grammar": true,
+      "include": [
+        "acme/platform/foo"
+      ],
+      "exclude": [
+        "acme/platform/foo/**"
+      ],
+      "rows": [
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/platform/foo",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "acme/platform/foo/bar",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "repository-named-like-a-host",
+      "view_grammar": true,
+      "include": [
+        "ghcr.io/**"
+      ],
+      "exclude": [],
+      "rows": [
+        {
+          "registry": "quay.io",
+          "repository": "ghcr.io/foo",
+          "visible": true
+        },
+        {
+          "registry": "ghcr.io",
+          "repository": "foo",
+          "visible": true
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "id": "invalid-unclosed-class",
+      "pattern": "acme/[ab"
+    },
+    {
+      "id": "invalid-unclosed-brace",
+      "pattern": "acme/{a,b"
+    },
+    {
+      "id": "invalid-empty",
+      "pattern": ""
+    },
+    {
+      "id": "invalid-blank",
+      "pattern": "   "
+    },
+    {
+      "id": "invalid-braces-33",
+      "pattern": "acme/{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,{a,x}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+    },
+    {
+      "id": "invalid-1025-bytes",
+      "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "refs": [
+    {
+      "id": "refs-ghcr",
+      "ref": "ghcr.io/acme/x",
+      "registry": "ghcr.io",
+      "repository": "acme/x"
+    },
+    {
+      "id": "refs-host-with-port",
+      "ref": "localhost:5000/acme/x",
+      "registry": "localhost:5000",
+      "repository": "acme/x"
+    },
+    {
+      "id": "refs-noslash",
+      "ref": "noslash",
+      "registry": null,
+      "repository": null
+    },
+    {
+      "id": "refs-leading-slash",
+      "ref": "/acme",
+      "registry": null,
+      "repository": null
+    }
+  ]
+}
