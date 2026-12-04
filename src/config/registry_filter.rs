@@ -1380,4 +1380,119 @@ mod tests {
         let filter = RegistryFilter::new(&["acme/platform/**".to_string()], &[]).expect("the pattern must compile");
         assert!(filter.matches("ghcr.io", "acme/platform/foo"));
     }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CaseFile {
+        schema: u32,
+        filters: Vec<FilterCase>,
+        invalid: Vec<InvalidCase>,
+        refs: Vec<RefCase>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct FilterCase {
+        id: String,
+        view_grammar: bool,
+        include: Vec<String>,
+        exclude: Vec<String>,
+        rows: Vec<RowCase>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct RowCase {
+        registry: String,
+        repository: String,
+        visible: bool,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct InvalidCase {
+        id: String,
+        pattern: String,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    #[expect(dead_code, reason = "the refs cases are read by the index_package runner")]
+    struct RefCase {
+        id: String,
+        r#ref: String,
+        registry: Option<String>,
+        repository: Option<String>,
+    }
+
+    fn load_cases() -> CaseFile {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("test/data/browse-filter-cases.json");
+        let raw = std::fs::read(&path).expect("the shared case file is readable");
+        serde_json::from_slice(&raw).expect("the shared case file parses")
+    }
+
+    /// Runs the shared `filters` cases. Changing an expected `visible` changes
+    /// frozen matching semantics and needs an ADR; cases are append-only and
+    /// ids are never reused.
+    #[test]
+    fn shared_filter_cases_hold() {
+        let mut failures = Vec::new();
+        for case in load_cases().filters {
+            let filter = match RegistryFilter::new(&case.include, &case.exclude) {
+                Ok(filter) => filter,
+                Err(e) => {
+                    failures.push(format!("{}: does not compile: {e}", case.id));
+                    continue;
+                }
+            };
+            for row in &case.rows {
+                if filter.matches(&row.registry, &row.repository) != row.visible {
+                    failures.push(format!(
+                        "{}: {:?}/{:?} expected visible={}",
+                        case.id, row.registry, row.repository, row.visible
+                    ));
+                }
+            }
+            if !case.view_grammar {
+                for pattern in case.include.iter().chain(&case.exclude) {
+                    if let Err(e) = crate::config::project_config::validate_filter_pattern(pattern) {
+                        failures.push(format!("{}: grim rejects the pattern: {e}", case.id));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn shared_invalid_patterns_are_rejected() {
+        let mut accepted = Vec::new();
+        for case in load_cases().invalid {
+            if crate::config::project_config::validate_filter_pattern(&case.pattern).is_ok() {
+                accepted.push(case.id);
+            }
+        }
+        assert!(accepted.is_empty(), "grim accepts: {accepted:?}");
+    }
+
+    #[test]
+    fn shared_case_file_has_schema_one_and_unique_ids() {
+        let cases = load_cases();
+        assert_eq!(cases.schema, 1);
+        // The runners loop over these lists, so an empty one would pass vacuously.
+        assert!(!cases.filters.is_empty() && !cases.invalid.is_empty() && !cases.refs.is_empty());
+        for case in &cases.filters {
+            assert!(!case.rows.is_empty(), "{} has no rows", case.id);
+        }
+        let mut seen = std::collections::HashSet::new();
+        let ids = cases
+            .filters
+            .iter()
+            .map(|c| &c.id)
+            .chain(cases.invalid.iter().map(|c| &c.id))
+            .chain(cases.refs.iter().map(|c| &c.id));
+        for id in ids {
+            assert!(seen.insert(id.clone()), "duplicate case id {id}");
+        }
+    }
 }

@@ -260,4 +260,54 @@ mod tests {
             .unwrap();
         assert_eq!(e.serves, None);
     }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CaseFile {
+        #[expect(dead_code, reason = "read by the registry_filter runner")]
+        schema: u32,
+        #[expect(dead_code, reason = "read by the registry_filter runner")]
+        filters: Vec<serde_json::Value>,
+        #[expect(dead_code, reason = "read by the registry_filter runner")]
+        invalid: Vec<serde_json::Value>,
+        refs: Vec<RefCase>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct RefCase {
+        id: String,
+        r#ref: String,
+        registry: Option<String>,
+        repository: Option<String>,
+    }
+
+    #[test]
+    fn shared_ref_cases_split_at_the_first_slash() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("test/data/browse-filter-cases.json");
+        let cases: CaseFile =
+            serde_json::from_slice(&std::fs::read(path).expect("case file readable")).expect("case file parses");
+        let (mut entries, mut misses) = (0, 0);
+        for case in cases.refs {
+            let json = serde_json::json!({"schema": 1, "name": "x", "kind": "skill", "ref": case.r#ref});
+            let got = serde_json::from_value::<IndexPackage>(json)
+                .expect("record parses")
+                .into_entry("t")
+                .map(|e| (e.registry, e.repository));
+            assert_eq!(
+                case.registry.is_some(),
+                case.repository.is_some(),
+                "{}: registry and repository are both set or both null",
+                case.id
+            );
+            let want = case.registry.zip(case.repository);
+            if want.is_some() {
+                entries += 1
+            } else {
+                misses += 1
+            }
+            assert_eq!(got, want, "{}", case.id);
+        }
+        assert!(entries > 0 && misses > 0, "the refs cases need an entry and a miss");
+    }
 }
