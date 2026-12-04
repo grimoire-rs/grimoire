@@ -4641,8 +4641,10 @@ mod tests {
         assert_eq!(previous.refresh_error(), Some("held from before the lock"));
         assert!(sync.is_some(), "the sidecar binds to the unchanged bytes");
 
+        // A stamp taken from the clock can equal the build's own after a stall, making the
+        // replacement byte-identical, so `recheck` rightly reuses the cache.
         let replaced = Catalog {
-            built_at: ts(5),
+            built_at: "2019-01-01T00:00:00Z".into(),
             ..held.clone()
         };
         replaced.save(&path).unwrap();
