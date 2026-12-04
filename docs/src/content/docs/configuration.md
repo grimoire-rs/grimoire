@@ -531,6 +531,16 @@ shape that surprises people, because a bare name reads like one:
 | `**/hex` | `acme/arcana/hex` | yes |
 | `**/hex*` | `acme/arcana/hex-core` | yes |
 | `acme/**` | `acme/arcana/hex` | yes |
+| `acme/**` | `acme` | **no** — `**` needs something beneath `acme` |
+| `acme/*` | `acme/arcana` | yes |
+| `acme/*` | `acme/arcana/hex` | **no** — one level only |
+| `acme/*` | `acme` | **no** |
+| `acme` | `acme` | yes — the folder itself and everything below |
+
+Three depth idioms follow from this. `p/*` is the direct children only.
+`p/**` is everything below `p`, but not `p` itself. Bare `p` is `p` and
+everything below it. To hide a whole subtree and `p` itself, when `p` is a
+repository too, put bare `p` in `exclude`, because `p/**` keeps `p` visible.
 
 Write a leading `**/` when you mean "wherever it lives", and a namespace
 prefix when you mean "everything under this owner". A bare name only ever
