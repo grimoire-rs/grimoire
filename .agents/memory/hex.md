@@ -45,7 +45,7 @@ preferences, not copies. Team-shared — commit it.
   Contract detail: `docs/src/content/docs/stability.md`,
   `.agents/adr/adr_render_layout_stability.md`.
 - Discussions: `.agents/discussions/` (hex default) — `/hex-discuss`
-  artifacts; `State: active` there arms the hex-state no-edit rule. Most recently drained: `hook-parity-loop.md` (→ loop, 2026-12-02).
+  artifacts; `State: active` there arms the hex-state no-edit rule. Most recently drained: `index-audience-views.md` (→ architect, 2026-12-03).
 - Worktrees: agent worktrees at the hex default `.agents/worktrees/`
   (gitignored); human feature worktrees are siblings `../grimoire-wt-<topic>`
   (`AGENTS.md` › "Workflow"). Whoever creates one removes it.
@@ -105,6 +105,27 @@ research-axes:
   `nox-review` has no model flag and inherits that global default.
 
 ## Memory
+
+- **Active plan (2026-12-03, hex-plan xhigh, from the Proposed ADR):** `.agents/plans/plan_index_views.md`, state `plan-approved`, branch `hex/adr-index-views`, next: `/hex-execute .agents/plans/plan_index_views.md` for grim pipelines GP1 to GP3 only. GP4 waits on gate F1 (pilot recorded, rulings accepted); every indexer pipeline (CW-I, IP1 to IP7) needs a run with an indexer grant. Planner rulings R1 to R3 (OQ1 reading A with mark (d), OQ2 no grim `namespace` field, OQ3 assume paths encode the org tree) are the planner's, not owner decisions. Discover anchors: `.agents/research/research_index_views_plan_discover.md`.
+  **Pitfall:** the indexer's pinned conformance check reads only `test/data/conformance`; the grim-owned case file needs a second pinned path there, never a place inside grim's indexer-generated tree.
+
+- **Design complete (2026-12-03, hex-architect xhigh, dossier fast path):** `.agents/adr/adr_index_views.md` (Proposed, D1 to D15) with `.agents/specs/design_index_views.md`, uncommitted on branch `tri`. Next: `/hex-plan "Index views, per .agents/adr/adr_index_views.md"`, planned and built mostly in `grimoire-rs/indexer`.
+  - Decision: an operator-authored `views.toml` at the index repository root (flat list, stable ids, parent pointers, downward inheritance by concatenation), compiled into a published view list named by an additive `views` member of `c/root.json`; the site is the only picker; a view exports as one `[[registries]]` entry.
+  - Three open questions wait for the owner, each with the architect's recommendation: what a parent view shows and what a folder mark writes; whether grim gains a `namespace` search field at all; whether registry paths encode the org tree (a pilot index is rollout step 0).
+  - Review: spec, quality, security, a research gap check and one codex pass; 31 fixes in one pass, one spec re-validation, 5 follow-up fixes applied by the orchestrator. The orchestrator's rulings (not owner decisions) include: 80 patterns per list everywhere, no leading `-`, no `/` in a class and no `**` in braces in the view subset, a view id may not equal the index's registry alias.
+  - After re-scoring, the recommended option ties "nothing new" at 44; it wins on the owner's layering and side-view requirement, not on the score.
+  Research: `.agents/research/research_index_views_{architecture_map,layering_precedent,design_gap_check}.md`.
+  **Pitfall:** codex labelled seven findings Block where this project's rule gives one or two; re-grade its severities against `quality-core.md` before deciding on a re-validation.
+
+- **Discussion drained (2026-12-03, → architect):**
+  `.agents/discussions/index-audience-views.md`, next: `/hex-architect .agents/discussions/index-audience-views.md` (tier `high` or above). One company index instead of one per business unit, made usable by two additive changes: every search surface shows the index namespace as the package's owner, and the index site gets a settings panel to build, share and export filters plus a list of published named views.
+  - Owner decisions: views are published in the index; a view reaches a config as a copied `[[registries]]` entry, never a live reference; the operator may mark a default view; the site is the only picker in the first release; shareable URLs use readable query parameters.
+  - grim reads no view list. The site must match globs as `src/config/registry_filter.rs` does, proven by one shared case file.
+  - The assistant's recommendations, not owner decisions: ownership display in the same ADR, no author-declared audience field, client-side filter editors and access control out of scope.
+  - Five open questions ride with recommendations, first among them a separate grim key for namespace matching, because registry paths may not encode the team.
+  - The ADR lives in this repository; the site work is planned and built in `grimoire-rs/indexer`.
+  Research: `.agents/research/research_index_audience_views_{recon,prior_art,community,competitive}.md`.
+  **Pitfall:** a `cd` into a sibling repository inside one Bash call moves the session's working directory there; use absolute paths.
 
 - **Active plan (2026-12-02, hex-plan xhigh, no ADR):** `.agents/plans/plan_hook_parity_loop.md`, state `plan-approved`, branch `hex/hook-parity-loop`, next: `/hex-execute .agents/plans/plan_hook_parity_loop.md`. Seventeen issues [#418](https://github.com/grimoire-rs/grimoire/issues/418) to [#434](https://github.com/grimoire-rs/grimoire/issues/434); contract wave, then three code pipelines (response, envelope/dispatch/arming, registration), then fixture and live proof, then one serial records pipeline. Planner rulings PD-1 to PD-15 are the planner's, not owner decisions; PD-9 diverges from the discussion's `.gitignore` wording for #424 (`.git/info/exclude`, untracked intent kept).
   **Pitfall:** one commit per issue with a contract wave and cross-pipeline issues needs a trailer per working commit (`Hex-Issue: #N`) and a recompose by trailer at finalize; the schema golden is regenerated per commit, never merged by hand.
