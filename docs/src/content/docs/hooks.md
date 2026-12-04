@@ -574,7 +574,7 @@ completed. A `Stop` `stop: true` on Codex 0.173.0 ended the run, reported as
 
 Qoder and Copilot were not run: Qoder had no login, and Copilot
 is not installed on the test host. The Qoder column follows its CLI and SDK
-documentation. The six clients added after 0.17.0 are documented, not verified, because none is
+documentation. The six clients added in 0.17.1 are documented, not verified, because none is
 installed on the test host: Droid, Cursor, Junie, Antigravity, Gemini CLI and
 Kiro.
 
@@ -871,7 +871,7 @@ to the model in a live run on 2026-12-03. The Qoder and Copilot forms are
 documented, not verified: Qoder had no login, and Copilot is not installed on
 the test host.
 
-The six clients added after 0.17.0 take context at `SessionStart` as follows.
+The six clients added in 0.17.1 take context at `SessionStart` as follows.
 All of it is documented, not verified. [Droid][droid] and [Gemini CLI][gemini] use
 `hookSpecificOutput.additionalContext`, and [Cursor][cursor] uses
 `additional_context`. [Kiro][kiro] takes plain text. The launcher prints the

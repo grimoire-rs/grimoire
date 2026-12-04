@@ -376,6 +376,9 @@ bundle, or (experimental) [hook](./hooks.md), and pins it in the lock. By defaul
 it also materializes the artifact into your detected AI clients in one step. `<reference>` is the only required argument —
 `registry/repo:tag` or `registry/repo@sha256:…`.
 
+The report names any entry the run left in a shared, user-owned config file
+under `abandoned_entries`. The [`add` row](./json-interface.md#shapes-single) documents the key.
+
 A [settings package][settings] is the experimental `settings` kind, behind the
 `[options.experimental] settings` flag since 0.16.0. Its contract is
 [unstable][stability-unstable].
@@ -907,6 +910,9 @@ in a project, the clients in the global `options.clients`. The run prints
 `project`, `detected`, `global` or `fallback`. A `--global` run labels the
 clients of its own `options.clients` list `global`. The line is left out of
 `--progress json` and `--progress none` runs.
+
+The report names any entry the run left in a shared, user-owned config file
+under `abandoned_entries`. The [`install` row](./json-interface.md#shapes-items) documents the key.
 
 When nothing is detected and no global list is set, the generic `agents` client is targeted instead: one
 copy into the cross-vendor `.agents/skills` pool, rather than a copy into

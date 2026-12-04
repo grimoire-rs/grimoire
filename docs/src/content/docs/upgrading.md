@@ -19,7 +19,7 @@ and which [logo][ref-logo-svg] a package publishes.
 Two more arrived in 0.17.0: the [consent record is asked again](#consent-reask),
 and [a skill can no longer carry a Claude plugin manifest](#skill-plugin-manifest).
 
-## Hooks after 0.17.0 {#hooks-after-0-17}
+## Hooks since 0.17.1 {#hooks-after-0-17}
 
 Hook behaviour that you may notice after upgrading from grim 0.17.0. Hooks are
 [experimental](./stability.md#unstable), so these can still move.
@@ -36,7 +36,7 @@ deny gatekeeper blocks only what you meant it to. Downgrading to 0.17.0
 brings the old behaviour back.
 
 A deny with a blank reason (empty or only whitespace) let the command run on
-Codex. After 0.17.0 it blocks, with the reason `denied by grim hook <id>`.
+Codex. Since 0.17.1 it blocks, with the reason `denied by grim hook <id>`.
 
 ### Codex allow, ask and Stop answers changed {#hooks-codex-answers}
 
@@ -106,12 +106,12 @@ for a rewritten result. `grim status` reports it `not-registered`.
 ### Glob matchers register, and an empty branch is refused {#hooks-glob-matchers}
 
 A `matcher` with `*` or `?`, such as `mcp__github__*`, used to decline the hook
-on every client. After 0.17.0 it registers, as an anchored regular expression in the
+on every client. Since 0.17.1 it registers, as an anchored regular expression in the
 client's matcher field. A hook that declared one starts to arm on the next
 `grim install`. On Codex, the new matcher is a new registered hook, so Codex
 asks for approval again.
 
-After 0.17.0, `grim build` refuses a matcher with an empty `|` branch (`a||b`, or a
+Since 0.17.1, `grim build` refuses a matcher with an empty `|` branch (`a||b`, or a
 leading or trailing `|`) with exit code 65. A regex client reads that branch as
 match-everything. Remove the empty branch.
 
@@ -124,7 +124,7 @@ downgrade the hook reads `not-registered`.
 ### A mutator on a shell command registers {#hooks-shell-mutator}
 
 A `mutator` hook whose matcher selects `Bash`, or matches every tool, used to
-decline on every client. After 0.17.0 it registers on Claude Code, Codex and
+decline on every client. Since 0.17.1 it registers on Claude Code, Codex and
 Copilot, and its `updated_input` rewrites the shell command the client runs.
 Qoder still declines it. A hook that declined all along starts to arm on the
 next `grim install`.
@@ -137,7 +137,7 @@ such a hook, so after a downgrade it reads `not-registered`.
 ### A client override reaches the client {#hooks-client-overrides}
 
 A `[hooks.<client>]` table in an existing `hook.toml`, such as `timeout = 10`,
-was read and never written to the client. After 0.17.0 grim writes every key of
+was read and never written to the client. Since 0.17.1 grim writes every key of
 the table except `event` and `handler` into that client's registration. A hook
 that declared an override starts to use it on the next `grim install`.
 
@@ -161,7 +161,7 @@ as any other root, so no hook runs wrongly. It runs twice.
 
 A `[hooks.<client>]` table with an `event` key names the event the hook fires at
 for that client. In 0.17.0, a manifest with a canonical `event` and such a key
-armed that client at the canonical event. After 0.17.0 it arms at the native
+armed that client at the canonical event. Since 0.17.1 it arms at the native
 event on the next `grim install`. A hook that declared
 `event = "PermissionRequest"` for Codex starts to fire there, and no longer at
 its canonical event. Check the `event` keys in the hooks you publish. See
@@ -169,7 +169,7 @@ its canonical event. Check the `event` keys in the hooks you publish. See
 
 Mixed versions differ. A 0.17.0 `install` drops the native-event rows it
 converges, so such a hook runs at its canonical event. A 0.17.0 launcher skips a
-native-event row and exits `0` until a grim after 0.17.0 runs `grim install` and
+native-event row and exits `0` until a grim at 0.17.1 or above runs `grim install` and
 writes its launcher. Run one grim version per `GRIM_HOME`.
 
 A hook at a native event that sets only `context` printed nothing in 0.17.0. After
@@ -227,7 +227,7 @@ affected.
 
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 
-After 0.17.0, a `grim publish` run with at least one `pin = true` entry plans
+Since 0.17.1, a `grim publish` run with at least one `pin = true` entry plans
 every entry without pushing, then pushes only when every entry planned. A
 pinned entry pins a member of the same manifest to the digest the run
 pushes for it.
@@ -245,7 +245,7 @@ See [pinned members](./publishing.md#pin).
 
 ## A pinned range tag freezes the release `grim lock` picks {#pin-range-claim}
 
-After 0.17.0, `grim release --pin` (or `pin = true`) resolves a
+Since 0.17.1, `grim release --pin` (or `pin = true`) resolves a
 [`requires`](./artifacts.md#requires) tag shaped like a version, such as
 `shared:2.1`, through its [claim](./artifacts.md#what-the-tag-claims) and
 freezes the release [`grim lock`](./commands.md#lock) selects for it. Before, it
@@ -261,7 +261,7 @@ entry already pinned by digest are unchanged. See
 
 ## Global Claude hooks need Claude Code 2.1.139 {#claude-hooks-exec-form}
 
-After 0.17.0, grim registers Claude Code's global hooks on Linux and macOS
+Since 0.17.1, grim registers Claude Code's global hooks on Linux and macOS
 with a `command` and `args` instead of one command string. Claude Code knows
 `args` since 2.1.139. An older Claude Code runs the launcher with no operands,
 so the hooks do not run, gatekeepers included, until you update Claude Code.
@@ -442,8 +442,8 @@ edited yourself is **preserved, never deleted**, and grim warns naming both
 paths. On the `uninstall` path it is additionally listed in `retained`, or in
 `abandoned_entries` for a stranded MCP entry. `grim update --global` lists a
 stranded MCP entry it left in `abandoned_entries` too, and a stranded file you
-edited in the row's `retained`. The `install` and `add` reports carry no such
-key.
+edited in the row's `retained`. The `install` and `add` reports carry a top-level `abandoned_entries` too,
+always present and `[]` when empty.
 
 **One deliberate exception.** The shared `$HOME/.agents/skills` pool does not
 follow `$GEMINI_CLI_HOME`. One physical tree serves every pool client under a

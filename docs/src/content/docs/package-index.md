@@ -566,6 +566,12 @@ request instead of opening another. A GitLab host
 without an API token gets the MR via [git push options][push-options]
 instead; a plain git host is left with the pushed branch.
 
+The commit subject and the pull or merge request title list the package names
+when the whole line fits in 72 characters. Otherwise they read
+`announce: N packages`, and the names stay in the commit body. When GitHub
+answers 422 and no open pull request exists, the error carries GitHub's own
+status and message.
+
 Not every published entry needs a pointer. A manifest entry carrying
 `announce = false` publishes as usual but is left out of the announce —
 the shape for a bundle member that should be installed through its bundle

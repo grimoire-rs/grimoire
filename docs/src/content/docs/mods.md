@@ -184,7 +184,7 @@ A mod that uses the key carries the feature token `mod-claude-manifest` in
 `com.grimoire.requires-features`. A mod without the key is unchanged: same
 packed `mod.toml`, same `plugin.json`, no token. Grim 0.17.0 and older do not
 know the token. They refuse such a mod with exit `65` and "update grim", before
-they read `mod.toml`. The key needs a grim newer than 0.17.0.
+they read `mod.toml`. The key needs grim 0.17.1 or newer.
 
 [Export](#export) applies the file too, when the plugin stages exactly one mod.
 
