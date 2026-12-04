@@ -27,6 +27,12 @@ updates:
       rust-deps:
         patterns:
           - "*"
+    # Pinned below 0.2.3 in Cargo.toml: ratatui-core 0.1.2 already adds a
+    # column for the halfwidth sound marks 0.2.3 starts counting. Drop this
+    # entry together with the pin.
+    ignore:
+      - dependency-name: unicode-width
+        versions: ["0.2.3"]
     commit-message:
       prefix: "chore(deps)"
   # The docs site's Node tree — without this entry, the repo's first npm
