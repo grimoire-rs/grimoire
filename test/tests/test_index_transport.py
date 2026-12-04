@@ -13,23 +13,28 @@ from __future__ import annotations
 
 import functools
 import gzip
+import hashlib
 import io
+import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from src.index_fixture import (
     Fault,
+    IndexHandler,
     KindedIndex,
     index_config,
     package,
     search_envelope,
+    serve,
     write_all_json,
+    write_root_json,
     write_stats,
 )
 
 DECODED_CAP = 128 * 1024 * 1024
 ENTRY_LIMIT = 100_000
-UNPUBLISHED_TREE = ("/c/p/", "/c/s/", "/c/q/", "/c/root.json.")
+UNPUBLISHED_TREE = ("/c/p/", "/c/s/", "/c/q/", "/c/v/", "/c/root.json.")
 
 
 def test_grim_asks_for_gzip_and_decodes_it(
@@ -171,3 +176,46 @@ def test_an_index_listing_too_many_entries_degrades_the_source(
     assert source["ok"] is False, (
         f"an over-limit index must fail the source; got {source}"
     )
+
+
+def _anchored_index(root: Path, packages: list[dict], *, views: bool) -> None:
+    """Write a root-anchored index; with ``views`` the root names a gzip
+    view-list blob at ``c/v/sha256/<digest>.json.gz``."""
+    flat = json.dumps(packages).encode()
+    overrides = {}
+    if views:
+        data = b'{"schema":1,"views":[{"id":"fraud","include":["acme/*"]}]}'
+        digest = hashlib.sha256(data).hexdigest()
+        blob = root / "c" / "v" / "sha256" / f"{digest}.json.gz"
+        blob.parent.mkdir(parents=True, exist_ok=True)
+        blob.write_bytes(gzip.compress(data, compresslevel=9, mtime=0))
+        overrides["views"] = {"sha256": digest, "size": len(data)}
+    write_root_json(root, flat, None, **overrides)
+
+
+def test_a_root_naming_a_view_list_changes_nothing_and_fetches_nothing(
+    grim_at, project_dir: Path, tmp_path: Path
+) -> None:
+    packages = [
+        package("one", "skill", "ghcr.io/acme/skills/one", "First"),
+        package("two", "skill", "ghcr.io/acme/skills/two", "Second"),
+    ]
+    items = {}
+    requests = {}
+    for views in (False, True):
+        root = tmp_path / f"index-{views}"
+        root.mkdir()
+        _anchored_index(root, packages, views=views)
+        handler = IndexHandler.new()
+        with serve(root, handler) as base:
+            index_config(project_dir, base)
+            found = search_envelope(grim_at(project_dir))["items"]
+            # The locator carries the per-server port.
+            items[views] = [{**i, "source": i["source"]["alias"]} for i in found]
+        requests[views] = [urlsplit(r.path).path for r in handler.log]
+
+    assert items[False], "the control index must return rows"
+    assert items[True] == items[False], "a views member must not change the rows"
+    assert "/c/root.json" in requests[True], requests[True]
+    strays = [p for p in requests[True] if p.startswith("/c/v/")]
+    assert strays == [], f"grim must not fetch the view list: {strays}"

@@ -149,6 +149,20 @@ mod tests {
     }
 
     #[test]
+    fn parse_root_ignores_a_views_member() {
+        let plain = parse_root(&root_json(&flat_ref())).unwrap();
+        let blob = ref_json(DIGEST, "10");
+        let shapes = [blob.as_str(), "null", r#""x""#, "[]", "5", "true", "{}"];
+        for views in shapes {
+            let body = format!(
+                r#"{{"flat":{},"generation":1,"planes":{{"catalog":null,"enrich":"x"}},"schema":1,"search":null,"stats":null,"views":{views}}}"#,
+                flat_ref()
+            );
+            assert_eq!(parse_root(body.as_bytes()), Ok(plain.clone()), "views {views}");
+        }
+    }
+
+    #[test]
     fn parse_root_rejects_an_uppercase_digest() {
         let flat = ref_json(&DIGEST.to_uppercase(), "10");
         assert_eq!(parse_root(&root_json(&flat)), Err(RootMiss::Invalid("flat")));
