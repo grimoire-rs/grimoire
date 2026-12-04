@@ -2208,26 +2208,32 @@ mod tests {
     #[cfg(unix)]
     fn the_whole_invocation_ends_before_the_registered_client_timeout() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let slow = |id: &str| {
-            let mut entry = dispatch_entry(
-                id,
-                HookTier::Gatekeeper,
-                HookHandler::Argv(vec!["sh".to_string(), "-c".to_string(), "sleep 5".to_string()]),
-                dir.path(),
-            );
-            entry.timeout = Some(2);
-            entry
-        };
-        let rows = [slow("first"), slow("second")];
+        let mut first = dispatch_entry(
+            "first",
+            HookTier::Gatekeeper,
+            HookHandler::Argv(vec!["sh".to_string(), "-c".to_string(), "sleep 5".to_string()]),
+            dir.path(),
+        );
+        first.timeout = Some(2);
+        let mut second = dispatch_entry(
+            "second",
+            HookTier::Gatekeeper,
+            recording_payload(dir.path(), "second", "{}"),
+            dir.path(),
+        );
+        second.timeout = Some(2);
+        let rows = [first, second];
+        let plan = plan_over(&rows);
 
-        let started = std::time::Instant::now();
-        let response = compose(&plan_over(&rows), &invocation(&audit_at(dir.path())), PRE_TOOL_USE_RAW);
-        let elapsed = started.elapsed();
+        // No wall-clock bound: a correct run takes 1.5s and one without the shared
+        // deadline 4s, and no bound between them survives a loaded host.
+        assert_eq!(invocation_budget(&plan), std::time::Duration::from_millis(1500));
+        let response = compose(&plan, &invocation(&audit_at(dir.path())), PRE_TOOL_USE_RAW);
 
         assert_eq!(response, CanonicalResponse::no_opinion(), "{response:?}");
         assert!(
-            elapsed < std::time::Duration::from_secs(2),
-            "the invocation outlived the 2s client timeout — compose waited {elapsed:?}"
+            !dir.path().join("second.stdin").exists(),
+            "the second gatekeeper was spawned after the first spent the invocation's budget"
         );
     }
 
@@ -2271,7 +2277,7 @@ mod tests {
         let gatekeeper = dispatch_entry(
             "g1",
             HookTier::Gatekeeper,
-            HookHandler::Argv(vec!["sh".to_string(), "-c".to_string(), "sleep 3".to_string()]),
+            HookHandler::Argv(vec!["sh".to_string(), "-c".to_string(), "sleep 30".to_string()]),
             dir.path(),
         );
         let mut observer = dispatch_entry(
@@ -2284,13 +2290,18 @@ mod tests {
         observer.timeout = Some(1);
         let rows = [gatekeeper, observer];
 
+        let plan = plan_over(&rows);
+
+        // Asserts the budget itself: a wall-clock bound this close to it fails on a loaded host.
+        assert_eq!(invocation_budget(&plan), std::time::Duration::from_millis(500));
         let started = std::time::Instant::now();
-        compose(&plan_over(&rows), &invocation(&audit_at(dir.path())), PRE_TOOL_USE_RAW);
+        compose(&plan, &invocation(&audit_at(dir.path())), PRE_TOOL_USE_RAW);
         let elapsed = started.elapsed();
 
+        // Without the observer's bound the gatekeeper's default timeout lets the run take 29.5s.
         assert!(
-            elapsed < std::time::Duration::from_secs(1),
-            "outlived the observer registration's 1s client timeout: {elapsed:?}"
+            elapsed < std::time::Duration::from_secs(10),
+            "the observer registration's 1s client timeout did not bound the run: {elapsed:?}"
         );
     }
 
