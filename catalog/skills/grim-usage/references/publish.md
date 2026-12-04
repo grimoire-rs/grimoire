@@ -447,7 +447,10 @@ resolves them. After that the consumer's lock keeps those pins until a bare
 a digest at release time, making the bundle reproducible on its own —
 the stronger guarantee for air-gapped or tunneled networks. Re-run the
 pinned release to roll members forward. `--pin` also freezes the declared
-dependencies of any other kind.
+dependencies of any other kind. A version-shaped tag there (`./shared:2.1`) is
+read as a claim, as `grim lock` reads it, and freezes the newest release the
+claim allows (exit 79 if none); other tags and bundle members freeze the manifest
+the tag names.
 
 An artifact that declares dependencies needs grim 0.16.0 or later to
 build, release and install: an older grim leaves the declarations out

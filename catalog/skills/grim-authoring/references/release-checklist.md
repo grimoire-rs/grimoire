@@ -152,7 +152,10 @@ for everyone already on them. Full rules: [Batch publishing][batch-publish].
 - **`--pin`** resolves every floating bundle member to a digest at
   release time for a self-contained, reproducible bundle
   ([pinning][pin]). For any other kind it freezes the references in the
-  artifact's declared dependencies.
+  artifact's declared dependencies. A version-shaped tag there (`./shared:2.1`)
+  is read as a claim, as `grim lock` reads it, and freezes the newest release
+  it allows (exit 79 if none); other tags and bundle members freeze the manifest
+  the tag names.
 - **Dependent artifacts need grim 0.16.0 or later** to release, and to
   install. Release the first dependent version under a new major tag, not an
   existing floating one.

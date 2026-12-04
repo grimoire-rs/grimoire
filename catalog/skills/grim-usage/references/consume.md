@@ -398,7 +398,9 @@ you re-run with `--force`. Your local edits are never silently
 discarded. A pruned or reaped row can also report `retained` /
 `abandoned_entries` — the footprint grim dropped from its record but
 deliberately left on disk; same contract as on `uninstall`, see
-[Removing](#removing).
+[Removing](#removing). `install` and `add` carry the same
+`abandoned_entries` key (always present, `[]` when empty, serialized last,
+each entry `{path, pointer, element}`), and plain output names each on stderr.
 
 A named run prunes only what left the previous lock's closure of its names.
 A record the new lock lacks outside that closure, as after a run that crashed

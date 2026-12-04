@@ -788,6 +788,11 @@ it prints only the table header, warns on stderr and exits 0. Plain output shows
 piped output and `--format json` keep the full description, and JSON adds a
 `repository` URL field for tooling.
 
+When a TUI action fails (install, update, uninstall, catalog load, lock
+update), an error dialog opens with the cause chain and, only where grim's
+error class allows a fix, a `Retry`, `Relock` or `Set up project` button; `e`
+reopens the last error. Confirm in [the TUI error dialog][tui-errors].
+
 Each JSON item also carries a `source` object — `{alias, locator}` — naming
 the `[[registries]]` entry it was browsed from, the same attribution the TUI
 roots its tree by. Group a flat result set by its source with
@@ -1170,6 +1175,7 @@ rate][rate] and [Artifact Ratings][ratings-doc].
 [rate]: https://grimoire.rs/commands.html#rate
 [ratings-doc]: https://grimoire.rs/ratings.html
 [tui]: https://grimoire.rs/commands.html#tui
+[tui-errors]: https://grimoire.rs/commands.html#tui-errors
 [mcp]: https://grimoire.rs/commands.html#mcp
 [mcp-spec]: https://modelcontextprotocol.io/specification/latest
 [claude-code]: https://docs.anthropic.com/en/docs/claude-code

@@ -356,7 +356,15 @@ I/O shapes, and confirm arming with `grim hook list` after installing.
   `tool_response` is an object with a string `stdout`, grim sends that object
   with `stdout` replaced. An object goes through verbatim. Copilot takes text, so
   a non-string is written as JSON text. Codex has no field for it, so a
-  `PostToolUse` mutator is declined there. See [the result rewrite
+  `PostToolUse` mutator is declined there. Cursor takes it as
+  `updated_mcp_tool_output`, for MCP tools only. Gemini CLI merges a rewritten
+  `tool_input` rather than replacing it, so grim declines `updated_input` there;
+  write the keys to change through `vendor` at
+  `gemini.hookSpecificOutput.tool_input`, and use
+  `gemini.hookSpecificOutput.tailToolCallRequest` to ask for a follow-up tool
+  call. Qoder's MCP-only `updatedMCPToolOutput` is likewise reached through
+  `vendor`. All of these are documented by the clients, not verified by a live
+  run. See [the result rewrite
   rules][handler-result-rewrite].
 - **Codex `Stop` takes no `context`.** Codex fails a `Stop` hook whose answer has
   any `hookSpecificOutput`, and its context field lives there. Grim drops the
