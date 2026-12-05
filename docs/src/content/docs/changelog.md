@@ -12,12 +12,189 @@ new client, or a behavior worth knowing about. It links to the page that
 shows how. [`CHANGELOG.md`][changelog] has every change at commit
 granularity, including the refactors and internal work this page leaves out.
 
-## 0.17 — mods, shorter TUI names, and a skill refuses a plugin manifest {#v0-17}
+## 0.17 — more hook clients, mods, shorter TUI names, and a skill refuses a plugin manifest {#v0-17}
 
 0.17 adds the experimental [`mod` kind](#v0-17-0-mods) for client-loaded code.
 It also closes one route for it. A skill whose root carries a Claude plugin
 manifest directory is [refused](#v0-17-0-skill-plugin-manifest) at build,
 publish and install. The TUI now [names rows by their index placement](#v0-17-0-tui-names).
+0.17.1 then grows the experimental hooks: they [arm on six more
+clients](#v0-17-1-hook-clients), [run at a client's own events](#v0-17-1-hook-native)
+and [return richer answers](#v0-17-1-hook-io).
+
+### 0.17.1 — 2026-12-05 {#v0-17-1}
+
+0.17.1 grows the experimental hooks surface. Hooks [arm on six more clients](#v0-17-1-hook-clients)
+and [run at a client's own events or handlers](#v0-17-1-hook-native).
+They take [per-client registration fields](#v0-17-1-hook-fields) and
+[return and receive more](#v0-17-1-hook-io). Several answers changed, so read
+[the hook corrections](#v0-17-1-hook-corrections).
+
+Elsewhere, the TUI [shows failures in a dialog](#v0-17-1-tui-errors) and a mod
+can [ship plugin manifest fields](#v0-17-1-mod-manifest). Publishing gets
+[two pin fixes](#v0-17-1-publish-pins). See also the
+[smaller improvements](#v0-17-1-more) and the [fixes](#v0-17-1-fixes).
+
+#### Hooks arm on six more clients (experimental) {#v0-17-1-hook-clients}
+
+A hook package now installs into Droid, Cursor, Junie, Antigravity, Gemini CLI
+and Kiro, each with its own registration shape, event names and response
+mapping. These six arm at global scope only: a project install writes nothing
+for them. The behaviour rests on vendor documentation, not on a live client
+run. Keep one off with `[options].clients`. See [global scope][hooks-global-only],
+[handler translation][hooks-translation] and [the upgrade note][up-hook-clients].
+
+A project `grim install` now also arms Qoder hooks. It writes
+`.qoder/settings.local.json` and adds that path to `.git/info/exclude`. See
+[the Qoder limits][clients-qoder-hooks].
+
+#### A hook runs at a client's own event or handler {#v0-17-1-hook-native}
+
+A `[hooks.<client>]` table with an `event` key arms the hook at that client's
+native event, such as Claude `UserPromptSubmit` or Codex `PermissionRequest`. A
+hook with no canonical `event` runs only on the clients whose table names
+one. Every other client declines it, and `grim hook list` and `grim status`
+name the decline. A hook with `schema = 2`
+can also declare a handler the client runs itself, such as a prompt. Grim writes
+it beside the launcher element and removes it on uninstall.
+
+```toml
+[hooks.claude]
+event = "UserPromptSubmit"
+```
+
+A 0.17.0 grim leaves a `schema = 2` hook `not-armed`, and its `grim build`
+exits `65`. See [native events][hooks-native-events],
+[native handlers][hooks-native-handlers] and the upgrade notes for
+[events][up-hook-native-events] and [handlers][up-hook-native-handlers].
+
+#### Per-client registration fields {#v0-17-1-hook-fields}
+
+Any key in `[hooks.<client>]` except `event` and `handler` now reaches that
+client's hook element only, for example `timeout` or `statusMessage`. A hook
+with fields registers under its own root, so two hooks with different fields
+get two elements. A hook without fields keeps its element byte for byte.
+`grim build` rejects a reserved key and an async gatekeeper or mutator.
+
+```toml
+[hooks.claude]
+timeout = 5
+```
+
+See [client overrides][hooks-client-overrides], [which keys are
+reserved][hooks-overrides-reserved], and the upgrade notes for
+[overrides][up-hook-overrides] and [downgrades][up-hook-partition].
+
+#### Hook answers and envelopes carry more {#v0-17-1-hook-io}
+
+A handler may now return a `vendor` object of per-client objects. The invoking
+client's object is merged into the answer, for example Claude
+`permissionDecision: defer`. `user_message` reaches the client as its system
+message, and a `stop` from a gatekeeper or mutator ends the run with
+`stop_reason` as text. An observer's `context` and `user_message` now reach the
+client too. A `mutator` is valid at `PostToolUse` and may return
+`updated_result`: Claude Code and Qoder take it verbatim, Copilot as text, and
+Codex declines it.
+
+The envelope gains `tool_result`, `tool_call_id`, `transcript_path`,
+`permission_mode`, `last_assistant_message`, `stop_hook_active` and
+`session_source`, each `null` when the client sends none. `schema` stays `1`.
+A 0.17.0 launcher ignores `vendor` and `updated_result`, and `grim install`
+replaces it. See [the handler response][hooks-response],
+[`vendor`][hooks-vendor], [result rewrites][hooks-result-rewrite],
+[the envelope][hooks-envelope] and [the tiers][hooks-tiers]. Upgrade notes:
+[observer context][up-hook-observer], [`vendor`][up-hook-vendor],
+[the launcher][up-hook-launcher], [messages and `stop`][up-hook-stop] and
+[the Codex cell][up-hook-codex-cell].
+
+A matcher with `*` or `?`, such as `mcp__github__*`, now registers as an
+anchored regex instead of declining on every client. `grim build` refuses an
+empty branch such as `a||b` with exit `65`. A mutator whose matcher selects
+`Bash`, or every tool, now registers on Claude, Codex and Copilot. On Codex a
+new matcher is a new hook, so Codex asks for approval again. See [matchers][hooks-matchers],
+[shell rewrites][hooks-shell-rewrite] and the upgrade notes for
+[glob matchers][up-hook-glob] and [shell mutators][up-hook-shell].
+
+#### Hook answers that changed {#v0-17-1-hook-corrections}
+
+Nothing here is breaking, but each item changes what an installed hook does
+after the next `grim install`. Each has an upgrade note.
+
+- **Codex deny.** Codex ran a denied call when only the top-level `reason` was
+  present. A deny now also writes the decision reason, so a gatekeeper that
+  never took effect starts to block. `ask` is written as a deny. See [the deny
+  note][up-hook-codex-deny] and [the answers note][up-hook-codex-answers].
+- **Codex hooks disabled.** `grim status` and `grim hook list` report
+  `client-hooks-disabled` when Codex config sets `features.hooks = false`, and
+  the install report no longer lists that client as armed. See
+  [the troubleshooting entry][hooks-client-disabled].
+- **Approved Codex hooks.** A hook you approved with `/hooks` now reads as
+  armed instead of `client-trust-pending`. Grim reads the approval and never
+  writes it. See [the upgrade note][up-hook-codex-approval].
+- **Claude exec form.** A global Claude hook on Linux and macOS is written as
+  the launcher path plus `args`, with no shell between. Claude Code older than
+  2.1.139 runs the launcher with no operands, so no hook runs until you update
+  Claude Code. See [the upgrade note][up-claude-exec].
+
+#### The TUI shows failures in a dialog {#v0-17-1-tui-errors}
+
+A failed install, update, uninstall, catalog load, project setup, lock update
+or tag lookup used to leave a short status line. It now opens a dialog with the
+cause chain, the remedy, and a `Retry`, `Relock` or `Set up project` button
+where grim's error classification allows one. `Close` is always there, and the
+fix never forces an overwrite or allows a downgrade.
+
+The status line marks an error with `! ` and ends with `(e: details)`. Press
+`e` in `grim browse` to reopen it. See [TUI errors][tui-errors] and [`grim browse`][browse].
+
+#### A mod can ship plugin manifest fields {#v0-17-1-mod-manifest}
+
+A mod can set `[claude] manifest = "<file>.json"` in `mod.toml`. Grim copies
+that file's top-level keys into the generated `plugin.json`, so a mod can use
+Claude Code's `userConfig` and receive real options in `register(on, options)`.
+`name` and `types` stay grim's, and a `hooks` key is refused.
+
+A grim 0.17.0 refuses such a mod with exit `65` and asks you to update. Mods
+stay experimental. See [the plugin manifest][mods-manifest] and [what it
+reaches][mods-manifest-reach].
+
+#### Publishing pins resolve against the run's own plan {#v0-17-1-publish-pins}
+
+A `pin = true` entry now resolves members of the same manifest from the run's
+own plan. A dry pass records the tags and digests each entry would write. A
+real publish makes that pass first and pushes nothing if it fails, so a pinned
+manifest no longer publishes partially. A `--dry-run` that exited `79` for a
+new member of the same manifest now exits `0`. It costs one extra pack and
+registry read per entry, and planning warnings print twice.
+
+`grim release --pin` also resolves a `requires` range tag such as `shared:2.1`
+through the same selection `grim lock` uses, instead of freezing the literal
+tag. A claim no release meets exits `79`. A re-release can freeze a different
+digest than before. See [pinning][publishing-pin], [`requires`][publishing-requires]
+and the upgrade notes for [pinned plans][up-publish-pin] and [range claims][up-pin-range].
+
+#### Smaller improvements {#v0-17-1-more}
+
+- `grim install` and `grim add` reports carry a top-level `abandoned_entries`
+  list, `[]` when empty, like `grim update` already did. Plain output prints one
+  stderr line per entry. See [`grim install`][install] and [the upgrade
+  note][up-relocated-roots].
+- The `tool-call-logger` catalog hook follows the observer `context` change.
+  See [the handler response][hooks-response].
+
+#### Fixes {#v0-17-1-fixes}
+
+- Claude Code drops unknown members when it rewrites `settings.json`, which
+  removed grim's ownership marker and left a duplicate `grim-hook` entry after
+  every install. Grim now also recognises its entry by the launcher call, keeps
+  one entry per event and matcher, and repairs the file on the next
+  `grim install`, `update` or `uninstall`. See [duplicate
+  entries][hooks-duplicate-entries].
+- `grim publish --announce` on a large manifest no longer fails with GitHub
+  `422` over a title past 256 characters. The title lists the packages when
+  they fit in 72 characters, else reads `announce: N packages`. A `422` with no
+  existing pull request now shows GitHub's own message. See [announcing
+packages][index-announcing].
 
 ### 0.17.0 — 2026-11-24 {#v0-17-0}
 
@@ -1204,3 +1381,48 @@ the full commit-level record back to the first tagged release.
 [hooks-consent]: ./hooks.md#consent
 [hooks-remove-armed]: ./hooks.md#remove-stays-armed
 [release]: ./commands.md#release
+
+<!-- 0.17.1 -->
+
+[hooks-global-only]: ./hooks.md#global-only
+[index-announcing]: ./package-index.md#announcing
+[hooks-translation]: ./hooks.md#handler-translation
+[hooks-native-events]: ./hooks.md#native-events
+[hooks-native-handlers]: ./hooks.md#native-handlers
+[hooks-client-overrides]: ./hooks.md#client-overrides
+[hooks-overrides-reserved]: ./hooks.md#client-overrides-reserved
+[hooks-response]: ./hooks.md#handler-response
+[hooks-vendor]: ./hooks.md#handler-vendor
+[hooks-result-rewrite]: ./hooks.md#handler-result-rewrite
+[hooks-envelope]: ./hooks.md#handler-envelope
+[hooks-tiers]: ./hooks.md#handler-tiers
+[hooks-matchers]: ./hooks.md#handler-matchers
+[hooks-shell-rewrite]: ./hooks.md#handler-shell-rewrite
+[hooks-client-disabled]: ./hooks-troubleshooting.md#client-hooks-disabled
+[hooks-duplicate-entries]: ./hooks-troubleshooting.md#duplicate-entries
+[clients-qoder-hooks]: ./clients.md#gap-qoder-hooks
+[tui-errors]: ./commands.md#tui-errors
+[browse]: ./browse.md
+[mods-manifest]: ./mods.md#plugin-manifest
+[mods-manifest-reach]: ./mods.md#plugin-manifest-reach
+[publishing-pin]: ./publishing.md#pin
+[publishing-requires]: ./publishing.md#requires
+[up-hook-clients]: ./upgrading.md#hooks-six-clients
+[up-hook-native-events]: ./upgrading.md#hooks-native-events
+[up-hook-native-handlers]: ./upgrading.md#hooks-native-handlers
+[up-hook-overrides]: ./upgrading.md#hooks-client-overrides
+[up-hook-partition]: ./upgrading.md#hooks-downgrade-partition
+[up-hook-observer]: ./upgrading.md#hooks-observer-context
+[up-hook-vendor]: ./upgrading.md#hooks-vendor-field
+[up-hook-launcher]: ./upgrading.md#hooks-result-rewrite-launcher
+[up-hook-stop]: ./upgrading.md#hooks-message-stop
+[up-hook-codex-cell]: ./upgrading.md#hooks-codex-cell
+[up-hook-glob]: ./upgrading.md#hooks-glob-matchers
+[up-hook-shell]: ./upgrading.md#hooks-shell-mutator
+[up-hook-codex-deny]: ./upgrading.md#hooks-codex-deny-blocks
+[up-hook-codex-answers]: ./upgrading.md#hooks-codex-answers
+[up-hook-codex-approval]: ./upgrading.md#hooks-codex-approval-read
+[up-claude-exec]: ./upgrading.md#claude-hooks-exec-form
+[up-publish-pin]: ./upgrading.md#publish-pinned-plan
+[up-pin-range]: ./upgrading.md#pin-range-claim
+[up-relocated-roots]: ./upgrading.md#relocated-roots

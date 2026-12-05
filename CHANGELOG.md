@@ -5,6 +5,55 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.1] - 2026-12-05
+
+### Added
+
+- Show failures in a dialog with a matching fix action *(tui)*
+- Register Claude hooks in exec form at global scope *(hooks)*
+- Add common client fields to the envelope *(hook)*
+- Let observers add context and a user message *(hook)*
+- Deliver user messages and stop requests *(hook)*
+- Pass vendor response fields through *(hook)*
+- Rewrite a tool result at PostToolUse *(hook)*
+- Translate glob matchers per client *(hook)*
+- Allow mutators on shell-command tools *(hook)*
+- Pass vendor registration fields through *(hook)*
+- Dispatch hooks on vendor-native events *(hook)*
+- Register native non-command handlers *(hook)*
+- Arm Qoder hooks at project scope *(hook)*
+- Render hooks for six more clients *(hook)*
+- Let a Claude mod ship its own plugin manifest fields *(mod)*
+- Rewrite Cursor MCP tool output from a PostToolUse mutator *(hook)*
+- Name abandoned entries in the install and add reports *(install)*
+
+### Documentation
+
+- Describe the TUI error dialog and its fix buttons
+- Describe the Claude exec form and the duplicate-entry repair *(hooks)*
+- Describe pinned members of the same run and the planning pass *(publish)*
+- Verify the Qoder Stop gatekeeper *(hook)*
+- Re-verify Copilot events and input rewrite *(hook)*
+- Describe the Claude plugin manifest file *(mod)*
+- Record the vendor object as the Gemini merge-rewrite path *(hook)*
+- Record the vendor object as the Gemini tail-call path *(hook)*
+- Record the vendor object as the Qoder MCP output path *(hook)*
+- Bring the grim skills in line with the 0.17.1 surface *(catalog)*
+- Name 0.17.1 as the release the hook changes ship in
+
+### Fixed
+
+- Keep announce titles short and report the real 422 *(announce)*
+- Keep one dispatcher entry when a client rewrites its settings *(hooks)*
+- Pin members of the same manifest from the run's own plan *(publish)*
+- Carry the deny reason Codex requires *(hook)*
+- Match Codex's current hook answers and report disabled hooks *(hook)*
+- Read Codex hook approval from its trust record *(status)*
+- Run the dropped-client reap off the async runtime *(update)*
+- Rerun the unit tests when a docs page they read changes *(task)*
+- Run the header check under hawkeye 7 and gate it locally *(license)*
+- Pin a requires range tag through its claim *(release)*
+
 ## [0.17.0] - 2026-11-24
 
 ### Added
@@ -1179,6 +1228,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Make release-update.sh executable; add rolling-release regression tests
 - Contact loopback registries over plain HTTP on any port
 
+[0.17.1]: https://github.com/grimoire-rs/grimoire/compare/v0.17.0..v0.17.1
 [0.17.0]: https://github.com/grimoire-rs/grimoire/compare/v0.16.1..v0.17.0
 [0.16.1]: https://github.com/grimoire-rs/grimoire/compare/v0.16.0..v0.16.1
 [0.16.0]: https://github.com/grimoire-rs/grimoire/compare/v0.15.1..v0.16.0
