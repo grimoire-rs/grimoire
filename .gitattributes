@@ -16,3 +16,7 @@
 
 # Cross-repo conformance tree: byte-exact, no line-ending or LFS rewriting
 test/data/conformance/** -text
+
+# The conformance tree is read from the object database by the indexer's
+# pinned check, so its files must be real blobs, never LFS pointers.
+test/data/conformance/** !filter !diff !merge
