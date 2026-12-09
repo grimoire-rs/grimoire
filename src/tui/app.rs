@@ -979,6 +979,9 @@ fn build_row_check(config: &DesiredSet, lock: &GrimoireLock, row: &TuiRow) -> Op
     }
     // Whole locations: a pin splits a namespaced registry at the host, the row at the namespace.
     let location = format!("{registry}/{repository}");
+    if row.kind == "bundle" {
+        return bundle_row_check(config, lock, row, &location);
+    }
     let locked = lock
         .iter_artifacts()
         .find(|a| a.source.pinned().is_some_and(|p| p.registry_repository() == location))?;
@@ -991,7 +994,48 @@ fn build_row_check(config: &DesiredSet, lock: &GrimoireLock, row: &TuiRow) -> Op
         repo: row.repo.clone(),
         id,
         locked_digest: pinned.digest(),
+        owners: if row.state == ArtifactState::ViaBundle {
+            declared_bundle_owners(config, lock, &(locked.kind, locked.name.clone()))
+        } else {
+            Vec::new()
+        },
     })
+}
+
+/// The check for a declared bundle's own tag. A nested bundle has no declaration
+/// to re-resolve, so it gets none, as in `grim status --check`.
+fn bundle_row_check(config: &DesiredSet, lock: &GrimoireLock, row: &TuiRow, location: &str) -> Option<RowCheck> {
+    let locked_digest = lock
+        .bundles
+        .iter()
+        .find(|b| b.repo() == Some(location))?
+        .pinned()?
+        .digest();
+    let id = config
+        .bundles
+        .values()
+        .filter_map(|source| source.identifier())
+        .find(|id| id.registry_repository() == location)?
+        .clone();
+    Some(RowCheck {
+        repo: row.repo.clone(),
+        id,
+        locked_digest,
+        owners: Vec::new(),
+    })
+}
+
+/// The `registry/repository` of each declared bundle whose Update selection
+/// (`force_nodes`) holds `member`, so a bundle row never reads outdated for a
+/// member its Update leaves alone.
+fn declared_bundle_owners(config: &DesiredSet, lock: &GrimoireLock, member: &NodeKey) -> Vec<String> {
+    let owners: BTreeSet<&str> = config
+        .bundles
+        .keys()
+        .filter(|name| force_nodes(lock, &(ArtifactKind::Bundle, (*name).clone())).contains(member))
+        .filter_map(|name| lock.bundles.iter().find(|b| &b.name == name)?.repo())
+        .collect();
+    owners.into_iter().map(str::to_string).collect()
 }
 
 /// The reference this repository was declared with — what `grim update` would
@@ -1074,8 +1118,14 @@ fn is_generation_fresh(msg_generation: u64, live_generation: u64) -> bool {
 /// Apply a per-row "outdated" result to `state` **only** when its stamp is
 /// fresh (see [`is_generation_fresh`]). Returns `true` when a flip happened.
 /// Pure over `state` so the discard is unit-testable without a [`TuiContext`].
-fn apply_outdated_if_fresh(state: &mut TuiState, repo: &str, msg_generation: u64, live_generation: u64) -> bool {
-    is_generation_fresh(msg_generation, live_generation) && state.mark_outdated_if_installed(repo)
+fn apply_outdated_if_fresh(
+    state: &mut TuiState,
+    repo: &str,
+    owners: &[String],
+    msg_generation: u64,
+    live_generation: u64,
+) -> bool {
+    is_generation_fresh(msg_generation, live_generation) && state.mark_outdated_if_installed(repo, owners)
 }
 
 /// Fold one failed row check into the generation's single background report,
@@ -1167,9 +1217,13 @@ fn drain_checks(
             // flip the wrong row (different lock / row set) and is dropped.
             // The in-flight slot is freed by the task itself on completion,
             // so no bookkeeping is needed here.
-            CheckMsg::RowOutdated { repo, generation } => {
+            CheckMsg::RowOutdated {
+                repo,
+                owners,
+                generation,
+            } => {
                 clear_check_failure(state, &repo, generation);
-                if apply_outdated_if_fresh(state, &repo, generation, live_generation) {
+                if apply_outdated_if_fresh(state, &repo, &owners, generation, live_generation) {
                     changed = true;
                 }
             }
@@ -4167,7 +4221,16 @@ async fn perform(
         };
     let key = (kind, name.clone());
     let relocked = match relocked_ahead {
-        Some(target) => save_relock(ctx, op, &row_refresh(op, kind, &name), *target, previous.as_ref()).await?,
+        Some(target) => {
+            save_relock(
+                ctx,
+                op,
+                &row_refresh(op, kind, &name, previous.as_ref()),
+                *target,
+                previous.as_ref(),
+            )
+            .await?
+        }
         None => {
             let remedy = row_remedy(op, id.to_string(), &name);
             // The shared `declare` seam routes a bundle into `[bundles]`.
@@ -4175,7 +4238,7 @@ async fn perform(
                 declare(&mut set, kind, name.clone(), id);
             }
             let prior = previous.as_ref().map(|lock| Prior::edited(lock, &before, &set));
-            let refresh = row_refresh(op, kind, &name);
+            let refresh = row_refresh(op, kind, &name, previous.as_ref());
             grim(refuse_stale_names(&before, prior.as_ref(), &refresh, &ctx.invocation))?;
             let rollback = if declares {
                 let original = snapshot_config(&ctx.config_path)?;
@@ -4293,7 +4356,7 @@ pub(crate) async fn plan_row(
         grim(refuse_stale_names(
             set,
             prior.as_ref(),
-            &row_refresh(op, row.kind, row.name),
+            &row_refresh(op, row.kind, row.name, previous),
             run.grim,
         ))?;
     }
@@ -4505,23 +4568,25 @@ impl RowScope {
         pruned_ahead: &BTreeSet<NodeKey>,
     ) -> Option<Self> {
         let reached = reachable_lock(lock, key)?;
-        Some(match NamedScope::of(&row_refresh(op, key.0, &key.1), lock, previous) {
-            Some(mut named) => {
-                named.prune.extend(pruned_ahead.iter().cloned());
-                Self {
-                    single: project_lock(lock, &named.install),
-                    force: named.force(),
-                    closure: named.install,
-                    prune: named.prune,
+        Some(
+            match NamedScope::of(&row_refresh(op, key.0, &key.1, previous), lock, previous) {
+                Some(mut named) => {
+                    named.prune.extend(pruned_ahead.iter().cloned());
+                    Self {
+                        single: project_lock(lock, &named.install),
+                        force: named.force(),
+                        closure: named.install,
+                        prune: named.prune,
+                    }
                 }
-            }
-            None => Self {
-                closure: reached.iter_artifacts().map(|a| (a.kind, a.name.clone())).collect(),
-                single: reached,
-                force: force_nodes(lock, key),
-                prune: BTreeSet::new(),
+                None => Self {
+                    closure: reached.iter_artifacts().map(|a| (a.kind, a.name.clone())).collect(),
+                    single: reached,
+                    force: force_nodes(lock, key),
+                    prune: BTreeSet::new(),
+                },
             },
-        })
+        )
     }
 
     /// The installer's force scope for the user's Overwrite answer: what this
@@ -4894,14 +4959,25 @@ fn kept_edits_lead(kept: &[NodeKey], grim: &crate::config::scope::Invocation) ->
     sanitize_member_label(&format!("{command} removes your edited {}; ", pin_names(&keys)))
 }
 
-/// What a row's relock may move: Update moves the row, Install only what the
-/// declaration itself changed.
-fn row_refresh(op: BatchOp, kind: ArtifactKind, name: &str) -> Refresh {
+/// What a row's relock may move: Update moves the row, plus a bundle's own members
+/// as `previous` recorded them (a directly declared member is not one), Install only
+/// what the declaration itself changed.
+fn row_refresh(op: BatchOp, kind: ArtifactKind, name: &str, previous: Option<&GrimoireLock>) -> Refresh {
     match op {
-        BatchOp::Update => Refresh::Names(BTreeSet::from([Selected {
-            kind: Some(kind),
-            name: name.to_string(),
-        }])),
+        BatchOp::Update => {
+            let members = previous
+                .filter(|_| kind == ArtifactKind::Bundle)
+                .map(|lock| force_nodes(lock, &(kind, name.to_string())))
+                .unwrap_or_default();
+            let selected = |(kind, name): NodeKey| Selected { kind: Some(kind), name };
+            Refresh::Names(
+                members
+                    .into_iter()
+                    .chain([(kind, name.to_string())])
+                    .map(selected)
+                    .collect(),
+            )
+        }
         BatchOp::Install | BatchOp::Uninstall => Refresh::Nothing,
     }
 }
@@ -5350,7 +5426,7 @@ async fn perform_local_declared(
     let (_options, _registries, set) = load_scope_declaration(ctx)?;
     let previous = load_previous(&ctx.lock_path)?;
     let prior = previous.as_ref().map(|lock| Prior::checked(lock, &set));
-    let refresh = row_refresh(op, kind, name);
+    let refresh = row_refresh(op, kind, name, previous.as_ref());
     let key = (kind, name.to_string());
     let path = set.table(kind).get(name).map(ToString::to_string).unwrap_or_default();
     let remedy = row_remedy(op, path, name);
@@ -8115,7 +8191,7 @@ mod tests {
         // A stale-stamped result (scheduled under generation 0 but the live
         // generation has advanced to 1) must NOT flip the row.
         assert!(
-            !apply_outdated_if_fresh(&mut s, "r/a", 0, 1),
+            !apply_outdated_if_fresh(&mut s, "r/a", &[], 0, 1),
             "a stale-generation result is discarded"
         );
         assert_eq!(
@@ -8126,7 +8202,7 @@ mod tests {
 
         // A matching-generation result flips the row.
         assert!(
-            apply_outdated_if_fresh(&mut s, "r/a", 1, 1),
+            apply_outdated_if_fresh(&mut s, "r/a", &[], 1, 1),
             "a fresh-generation result flips the row"
         );
         assert_eq!(s.rows[0].state, ArtifactState::Outdated);
@@ -8830,6 +8906,12 @@ mod tests {
             }],
             transitive: false,
         }];
+        lock.skills[0]
+            .bundles
+            .push(crate::lock::locked_artifact::BundleProvenance {
+                repo: "ghcr.io/acme/bundles/stack".to_string(),
+                tag: "latest".to_string(),
+            });
         lock
     }
 
@@ -8917,6 +8999,92 @@ mod tests {
         let lock = lock_fixture(vec![locked("a", ArtifactKind::Skill, '1')], Vec::new());
 
         assert!(build_row_check(&DesiredSet::default(), &lock, &installed_row("r/a")).is_none());
+    }
+
+    const BUNDLE_REPO: &str = "ghcr.io/acme/bundles/stack";
+
+    fn bundle_check_row(repo: &str) -> TuiRow {
+        let mut row = installed_row(repo);
+        row.kind = "bundle".to_string();
+        row
+    }
+
+    fn declared_bundles(entries: &[(&str, &str, &str)]) -> DesiredSet {
+        let mut set = DesiredSet::default();
+        for (name, registry, repository) in entries {
+            set.bundles.insert(
+                (*name).to_string(),
+                crate::config::declaration::DeclaredSource::Registry(
+                    Identifier::new_registry(*repository, *registry).clone_with_tag("latest"),
+                ),
+            );
+        }
+        set
+    }
+
+    #[test]
+    fn build_row_check_checks_a_declared_bundle_row_against_its_own_pin() {
+        let lock = bundle_member_lock();
+        let config = declared_bundles(&[("stack", "ghcr.io", "acme/bundles/stack")]);
+
+        let check = build_row_check(&config, &lock, &bundle_check_row(BUNDLE_REPO)).expect("a declared bundle row");
+
+        assert_eq!(check.locked_digest, crate::oci::Digest::Sha256(sha('7')));
+        assert_eq!(check.id.to_string(), format!("{BUNDLE_REPO}:latest"));
+
+        assert!(
+            build_row_check(&DesiredSet::default(), &lock, &bundle_check_row(BUNDLE_REPO)).is_none(),
+            "a bundle row nothing declares has no tag to re-check"
+        );
+    }
+
+    #[test]
+    fn build_row_check_names_the_declared_bundles_that_provide_a_via_bundle_row() {
+        let lock = bundle_member_lock();
+        let config = declared_bundles(&[("stack", "ghcr.io", "acme/bundles/stack")]);
+        let mut via = installed_row(MEMBER_REPO);
+        via.state = ArtifactState::ViaBundle;
+
+        let check = build_row_check(&config, &lock, &via).expect("a bundle-provided row");
+        assert_eq!(check.owners, [BUNDLE_REPO]);
+
+        let mut direct = installed_row(MEMBER_REPO);
+        direct.state = ArtifactState::Installed;
+        let check = build_row_check(&config, &lock, &direct).expect("a bundle-provided row");
+        assert!(check.owners.is_empty(), "only a via-bundle row has owners");
+    }
+
+    #[test]
+    fn build_row_check_names_the_declared_outer_bundle_of_a_nested_member() {
+        let mut lock = bundle_member_lock();
+        let inner = lock.bundles.remove(0);
+        let inner_repo = inner.repo().unwrap().to_string();
+        let outer = LockedBundle {
+            name: "outer".to_string(),
+            source: crate::lock::locked_bundle::LockedBundleSource::Registry {
+                repo: "ghcr.io/acme/bundles/outer".to_string(),
+                tag: "latest".to_string(),
+                pinned: crate::oci::PinnedIdentifier::try_from(
+                    Identifier::new_registry("acme/bundles/outer", "ghcr.io")
+                        .clone_with_digest(crate::oci::Digest::Sha256(sha('8'))),
+                )
+                .unwrap(),
+            },
+            members: vec![crate::oci::bundle::BundleMember {
+                kind: ArtifactKind::Bundle,
+                name: "stack".to_string(),
+                id: format!("{inner_repo}:latest"),
+            }],
+            transitive: false,
+        };
+        lock.bundles = vec![outer, inner];
+        let config = declared_bundles(&[("outer", "ghcr.io", "acme/bundles/outer")]);
+        let mut via = installed_row(MEMBER_REPO);
+        via.state = ArtifactState::ViaBundle;
+
+        let check = build_row_check(&config, &lock, &via).expect("a bundle-provided row");
+
+        assert_eq!(check.owners, ["ghcr.io/acme/bundles/outer"]);
     }
 
     // ── TUI Local group: action dispatch ──────────────────────────────────────
@@ -13314,6 +13482,82 @@ mod tests {
         assert_eq!(summary.pins.moved, moved);
     }
 
+    /// The bundle row for `pack`, installed over `config` and a registry where tag
+    /// `1` of each of `members` and of `pack` is published.
+    async fn installed_pack(
+        workspace: &std::path::Path,
+        config: &str,
+        members: &[&str],
+    ) -> (crate::oci::access::memory_registry::MemoryRegistry, TuiContext, TuiRow) {
+        std::fs::write(workspace.join("grimoire.toml"), config).unwrap();
+        let reg = crate::oci::access::memory_registry::MemoryRegistry::new();
+        let mut refs = Vec::new();
+        for name in members {
+            publish_skill(&reg, name, "first").await;
+            refs.push((*name, format!("localhost:5050/acme/{name}:1")));
+        }
+        let refs: Vec<(&str, &str)> = refs.iter().map(|(n, id)| (*n, id.as_str())).collect();
+        publish_pack(&reg, &refs).await;
+        let ctx = test_ctx(workspace, Arc::new(reg.clone()));
+        let pack = bundle_row("pack");
+        perform(&ctx, &pack, None, BatchOp::Install, &SilentProgress, false)
+            .await
+            .expect("the bundle installs");
+        (reg, ctx, pack)
+    }
+
+    #[tokio::test]
+    async fn tui_update_of_a_bundle_moves_a_member_whose_own_tag_moved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (reg, ctx, pack) = installed_pack(tmp.path(), "[skills]\n\n[rules]\n", &["m"]).await;
+        let old = pin_of(&ctx, "m");
+        publish_skill_at(&reg, "m", "1", "second").await;
+
+        let summary = perform(&ctx, &pack, None, BatchOp::Update, &SilentProgress, false)
+            .await
+            .expect("the bundle updates");
+
+        assert_ne!(pin_of(&ctx, "m"), old, "the member's own tag moved");
+        assert!(
+            summary.pins.moved.contains(&(ArtifactKind::Skill, "m".to_string())),
+            "{:?}",
+            summary.pins
+        );
+    }
+
+    #[tokio::test]
+    async fn tui_update_of_a_bundle_leaves_a_directly_declared_member_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = "[skills]\nm = \"localhost:5050/acme/m:1\"\n\n[rules]\n";
+        let (reg, ctx, pack) = installed_pack(tmp.path(), config, &["m"]).await;
+        let old = pin_of(&ctx, "m");
+        publish_skill_at(&reg, "m", "1", "second").await;
+
+        perform(&ctx, &pack, None, BatchOp::Update, &SilentProgress, false)
+            .await
+            .expect("the bundle updates");
+
+        assert_eq!(
+            pin_of(&ctx, "m"),
+            old,
+            "a direct declaration is not the bundle row's to move"
+        );
+    }
+
+    #[tokio::test]
+    async fn tui_update_of_a_bundle_prunes_a_member_the_new_version_drops() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (reg, ctx, pack) = installed_pack(tmp.path(), "[skills]\n\n[rules]\n", &["m", "n"]).await;
+        publish_pack(&reg, &[("n", "localhost:5050/acme/n:1")]).await;
+
+        perform(&ctx, &pack, None, BatchOp::Update, &SilentProgress, false)
+            .await
+            .expect("a member the new bundle drops is no error");
+
+        assert_eq!(pin_of(&ctx, "m"), None, "the dropped member leaves the lock");
+        assert!(pin_of(&ctx, "n").is_some());
+    }
+
     /// The row `name` at the catalog's tag `tag`.
     fn skill_row_at(name: &str, tag: &str) -> TuiRow {
         let mut row = skill_row(name);
@@ -15321,7 +15565,7 @@ mod tests {
         .await
         .expect("outer installs");
         let lock = lock_io::load(&ctx.lock_path).unwrap();
-        let refresh = row_refresh(BatchOp::Update, ArtifactKind::Bundle, "outer");
+        let refresh = row_refresh(BatchOp::Update, ArtifactKind::Bundle, "outer", Some(&lock));
         assert_eq!(
             crate::lock::closure::closure_nodes(&lock, &refresh),
             BTreeSet::new(),

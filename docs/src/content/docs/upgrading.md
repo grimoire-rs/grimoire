@@ -19,6 +19,17 @@ and which [logo][ref-logo-svg] a package publishes.
 Two more arrived in 0.17.0: the [consent record is asked again](#consent-reask),
 and [a skill can no longer carry a Claude plugin manifest](#skill-plugin-manifest).
 
+## The TUI shows a bundle's update on the bundle row {#tui-bundle-row}
+
+In `grim tui`, a member that only a bundle provides keeps `via-bundle` when a
+newer pin exists, and the declared bundle row reads `outdated` instead. The
+bundle row also reads `outdated` when the bundle's own tag moved. A member
+that is also declared directly still reads `outdated` itself.
+
+`u` on a bundle row now updates the bundle and its own members, like
+`grim update <bundle> <member>…`. It does not move a dependency a member
+requires. The CLI is unchanged.
+
 ## Hooks since 0.17.1 {#hooks-after-0-17}
 
 Hook behaviour that you may notice after upgrading from grim 0.17.0. Hooks are
@@ -1121,8 +1132,9 @@ it, so a later run can compare it with the request.
   dependency's pin where it is though its tag moved, unless the new parent
   changed the edge.
 - A bundle name is accepted, where 0.15.1 exited `79`. It moves the
-  bundle's own pin, and TUI Update on a bundle row does the same. Members keep
-  their pins unless the new manifest changes them.
+  bundle's own pin. Members keep their pins unless the new manifest changes
+  them. TUI Update on a bundle row also moves its members, see
+  [the TUI bundle row](#tui-bundle-row).
 - `grim update <member>` exits `79` for a member that exists only under the
   bundle's moved tag, where it exited `0` and moved the bundle's pin. The
   unselected bundle keeps its pin. Run `grim update <bundle>` instead.

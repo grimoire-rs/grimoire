@@ -1275,9 +1275,9 @@ impl TuiState {
         self.clients = clients;
     }
 
-    /// Flip **every** row whose `repo` matches to [`ArtifactState::Outdated`],
-    /// but only those currently present (`Installed`, `ViaBundle`,
-    /// `ViaDependency`), and every cached bundle member node at that repo.
+    /// Flip **every** row whose `repo` matches to [`ArtifactState::Outdated`] when
+    /// `Installed` or `ViaDependency`, and every such member node. A `ViaBundle`
+    /// row keeps its state; each `Installed` bundle row in `owners` flips instead.
     ///
     /// This is the single merge primitive the background update-check feeds
     /// its registry-aware "a newer pin exists" result through. The guard is
@@ -1298,16 +1298,14 @@ impl TuiState {
     /// showing `Installed` beside the other's `Outdated`, and undercount
     /// [`Self::outdated_count`], which tallies rows. One network check per
     /// artifact stays right; the fan-out belongs here, on application.
-    pub fn mark_outdated_if_installed(&mut self, repo: &str) -> bool {
-        let present = |s: ArtifactState| {
-            matches!(
-                s,
-                ArtifactState::Installed | ArtifactState::ViaBundle | ArtifactState::ViaDependency
-            )
-        };
+    pub fn mark_outdated_if_installed(&mut self, repo: &str, owners: &[String]) -> bool {
+        let present = |s: ArtifactState| matches!(s, ArtifactState::Installed | ArtifactState::ViaDependency);
         let mut flipped = false;
         for row in &mut self.rows {
-            if row.repo == repo && present(row.state) {
+            let owning_bundle = row.kind == "bundle"
+                && row.state == ArtifactState::Installed
+                && owners.contains(&format!("{}/{}", row.registry, row.repository));
+            if (row.repo == repo && present(row.state)) || owning_bundle {
                 row.state = ArtifactState::Outdated;
                 flipped = true;
             }
@@ -4058,19 +4056,24 @@ mod tests {
         );
 
         // A present row flips to Outdated, and the call reports the flip.
-        for repo in ["r/installed", "r/via-bundle", "r/via-dependency"] {
-            assert!(s.mark_outdated_if_installed(repo), "{repo} flips");
+        for repo in ["r/installed", "r/via-dependency"] {
+            assert!(s.mark_outdated_if_installed(repo, &[]), "{repo} flips");
             assert_eq!(
                 s.rows.iter().find(|r| r.repo == repo).unwrap().state,
                 ArtifactState::Outdated
             );
         }
-        // A member node of the same repository flips with its row.
+        // A bundle-provided row keeps its state, on the row and on the member node.
+        assert!(!s.mark_outdated_if_installed("r/via-bundle", &[]));
+        assert_eq!(
+            s.rows.iter().find(|r| r.repo == "r/via-bundle").unwrap().state,
+            ArtifactState::ViaBundle
+        );
         let members = |s: &TuiState| match s.bundle_members.values().next() {
             Some(BundleMemberCache::Ready(nodes)) => nodes.iter().map(|n| n.state).collect::<Vec<_>>(),
             other => panic!("{other:?}"),
         };
-        assert_eq!(members(&s), [ArtifactState::Outdated, ArtifactState::Modified]);
+        assert_eq!(members(&s), [ArtifactState::ViaBundle, ArtifactState::Modified]);
 
         // Stronger on-disk states are never downgraded.
         for (repo, expected) in [
@@ -4078,19 +4081,63 @@ mod tests {
             ("r/integrity", ArtifactState::IntegrityMissing),
             ("r/notinstalled", ArtifactState::NotInstalled),
         ] {
-            assert!(!s.mark_outdated_if_installed(repo), "{repo} must not flip");
+            assert!(!s.mark_outdated_if_installed(repo, &[]), "{repo} must not flip");
             assert_eq!(s.rows.iter().find(|r| r.repo == repo).unwrap().state, expected);
         }
 
         // Re-flipping an already-Outdated row is a no-op (not Installed).
-        assert!(!s.mark_outdated_if_installed("r/already"));
+        assert!(!s.mark_outdated_if_installed("r/already", &[]));
         assert_eq!(
             s.rows.iter().find(|r| r.repo == "r/already").unwrap().state,
             ArtifactState::Outdated
         );
 
         // An unknown repo is a silent no-op.
-        assert!(!s.mark_outdated_if_installed("r/ghost"));
+        assert!(!s.mark_outdated_if_installed("r/ghost", &[]));
+    }
+
+    #[test]
+    fn an_update_for_a_via_bundle_member_marks_its_bundle_and_keeps_the_badge() {
+        let bundle = |repo: &str, state| {
+            let mut r = row(repo, "d", &[], state);
+            r.kind = "bundle".to_string();
+            r
+        };
+        let mut s = TuiState::new();
+        s.set_rows(vec![
+            row("r/member", "d", &[], ArtifactState::ViaBundle),
+            row("r/direct", "d", &[], ArtifactState::Installed),
+            bundle("r/pack", ArtifactState::Installed),
+            bundle("r/edited", ArtifactState::Modified),
+            bundle("r/pending", ArtifactState::Pending),
+        ]);
+        let node = |repo: &str, state| super::super::bundle_members::MemberNode {
+            kind: crate::oci::ArtifactKind::Skill,
+            label: repo.to_string(),
+            member_repo: Some(repo.to_string()),
+            state,
+            related: true,
+        };
+        s.bundle_members.insert(
+            (s.scope_label.clone(), "r/pack".to_string()),
+            BundleMemberCache::Ready(vec![node("r/member", ArtifactState::ViaBundle)]),
+        );
+        let state_of = |s: &TuiState, repo: &str| s.rows.iter().find(|r| r.repo == repo).unwrap().state;
+        let owners: Vec<String> = ["r/pack", "r/edited", "r/pending"].map(String::from).into();
+
+        assert!(s.mark_outdated_if_installed("r/member", &owners));
+
+        assert_eq!(state_of(&s, "r/member"), ArtifactState::ViaBundle);
+        match s.bundle_members.values().next() {
+            Some(BundleMemberCache::Ready(nodes)) => assert_eq!(nodes[0].state, ArtifactState::ViaBundle),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(state_of(&s, "r/pack"), ArtifactState::Outdated);
+        assert_eq!(state_of(&s, "r/edited"), ArtifactState::Modified);
+        assert_eq!(state_of(&s, "r/pending"), ArtifactState::Pending);
+
+        assert!(s.mark_outdated_if_installed("r/direct", &[]));
+        assert_eq!(state_of(&s, "r/direct"), ArtifactState::Outdated);
     }
 
     /// The S-022b shape: one config declares one locator twice under two
@@ -4120,7 +4167,10 @@ mod tests {
             row("acme/other", "d", &[], ArtifactState::Installed),
         ]);
 
-        assert!(s.mark_outdated_if_installed("acme/tools"), "at least one row flipped");
+        assert!(
+            s.mark_outdated_if_installed("acme/tools", &[]),
+            "at least one row flipped"
+        );
 
         let views: Vec<&TuiRow> = s.rows.iter().filter(|r| r.repo == "acme/tools").collect();
         assert_eq!(views.len(), 2, "both browse views survive the sort");
@@ -4149,7 +4199,7 @@ mod tests {
             row("acme/beta", "old", &[], ArtifactState::Modified),
         ]);
         // A live per-row check flipped alpha to Outdated.
-        s.mark_outdated_if_installed("acme/alpha");
+        s.mark_outdated_if_installed("acme/alpha", &[]);
         assert_eq!(
             s.rows.iter().find(|r| r.repo == "acme/alpha").unwrap().state,
             ArtifactState::Outdated
@@ -4193,7 +4243,7 @@ mod tests {
     fn merge_catalog_rows_does_not_relift_outdated_onto_modified() {
         let mut s = TuiState::new();
         s.set_rows(vec![row("acme/alpha", "d", &[], ArtifactState::Installed)]);
-        s.mark_outdated_if_installed("acme/alpha"); // now Outdated (live ↑)
+        s.mark_outdated_if_installed("acme/alpha", &[]); // now Outdated (live ↑)
 
         // The refresh re-derives alpha as Modified (the file drifted on
         // disk). The stale live ↑ must NOT override the stronger Modified.
@@ -4353,8 +4403,8 @@ mod tests {
             row("r/c", "d", &[], ArtifactState::Outdated),
         ]);
         assert_eq!(s.outdated_count(), 1, "one row starts Outdated");
-        s.mark_outdated_if_installed("r/a");
-        s.mark_outdated_if_installed("r/b");
+        s.mark_outdated_if_installed("r/a", &[]);
+        s.mark_outdated_if_installed("r/b", &[]);
         assert_eq!(s.outdated_count(), 3, "both Installed rows flipped");
         // The tally counts the full row set even when a search hides some.
         s.apply_query("r/a");
