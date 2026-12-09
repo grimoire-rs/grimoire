@@ -82,7 +82,11 @@ pub enum CheckMsg {
     /// The row's floating tag now resolves to a digest that differs from
     /// its locked pin — a newer version is available. Stamped with the
     /// generation the check was scheduled under (stale stamps are dropped).
-    RowOutdated { repo: String, generation: u64 },
+    RowOutdated {
+        repo: String,
+        owners: Vec<String>,
+        generation: u64,
+    },
     /// The row's floating tag still resolves to its locked digest (or the
     /// tag vanished / offline yielded nothing). No state change. Stamped
     /// with the scheduling generation.
@@ -114,6 +118,9 @@ pub struct RowCheck {
     pub id: Identifier,
     /// The digest the active scope's lock pinned this artifact to.
     pub locked_digest: Digest,
+    /// For a `via-bundle` row, the `registry/repository` of each declared bundle
+    /// that provides it; empty for every other row.
+    pub owners: Vec<String>,
 }
 
 /// The pure "is this row worth a registry re-check?" decision.
@@ -353,6 +360,7 @@ impl UpdateChecker {
                         if outdated_from_resolve(&check.locked_digest, resolved.as_ref()) {
                             CheckMsg::RowOutdated {
                                 repo: check.repo,
+                                owners: check.owners,
                                 generation,
                             }
                         } else {
@@ -583,6 +591,7 @@ mod tests {
             repo: "localhost:5000/acme/code-review".to_string(),
             id: Identifier::new_registry("acme/code-review", "localhost:5000").clone_with_tag("latest"),
             locked_digest: digest(b"locked"),
+            owners: Vec::new(),
         }
     }
 
@@ -881,6 +890,7 @@ mod tests {
             repo: "localhost:5000/acme/code-review".to_string(),
             id: Identifier::new_registry("acme/code-review", "localhost:5000").clone_with_tag("latest"),
             locked_digest: Algorithm::Sha256.hash(b"v1"),
+            owners: Vec::new(),
         };
         checker.spawn_row_checks(vec![check]);
         let msg = rx.recv().await.expect("one result");
@@ -906,6 +916,7 @@ mod tests {
             repo: "localhost:5000/acme/code-review".to_string(),
             id: Identifier::new_registry("acme/code-review", "localhost:5000").clone_with_tag("1.0.0"),
             locked_digest: Algorithm::Sha256.hash(b"v1"),
+            owners: Vec::new(),
         };
         checker.spawn_row_checks(vec![check]);
         let msg = rx.recv().await.expect("one result");
@@ -926,6 +937,7 @@ mod tests {
             repo: "localhost:5000/acme/code-review".to_string(),
             id: Identifier::new_registry("acme/code-review", "localhost:5000").clone_with_tag("latest"),
             locked_digest: Algorithm::Sha256.hash(b"v1"),
+            owners: Vec::new(),
         }]);
         match rx.recv().await.expect("one result") {
             CheckMsg::Failed { repo, error, .. } => {

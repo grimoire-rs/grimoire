@@ -535,6 +535,34 @@ def _pack_with_a_stray(
     return runner, stays
 
 
+def test_named_bundle_update_keeps_a_member_whose_own_tag_moved(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    """`update pack` keeps a member pin; only naming the member moves it."""
+    member = _skill(unique_repo, "member")
+    pack = make_bundle(f"{unique_repo}/pack", [("skill", "member", member.fq)], tag="1")
+    write_config(project_dir, bundles={"pack": pack.fq})
+    runner = grim_at(project_dir)
+    runner.run("lock")
+    runner.run("install")
+    moved = _move_tag(unique_repo, "member")
+
+    bundle = runner.run("update", "--", "pack", format="json", check=False)
+
+    assert bundle.returncode == 0, bundle.stderr
+    kept = _rows(bundle)["member"]
+    assert kept["old"] == kept["new"] != moved.digest, kept
+    assert "member v1" in (project_dir / ".claude/skills/member/SKILL.md").read_text(
+        encoding="utf-8"
+    )
+
+    named = runner.run("update", "--", "member", format="json", check=False)
+
+    assert named.returncode == 0, named.stderr
+    row = _rows(named)["member"]
+    assert (row["action"], row["new"]) == ("updated", moved.digest)
+
+
 def test_scoped_prune_removes_a_dropped_member_and_nothing_else(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:

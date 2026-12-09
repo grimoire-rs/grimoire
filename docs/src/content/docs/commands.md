@@ -1935,7 +1935,7 @@ row — and adds five words of its own:
 | State | What it adds |
 |---|---|
 | `not-installed` | Not declared, locked, or recorded in this scope. The TUI shows catalog rows `grim status` never lists, so it needs a word for them. |
-| `via-bundle` | A [bundle](./concepts.md#bundles) member, nested bundles included, that is present and intact but not also declared standalone. `modified`, `outdated` and `integrity-missing` outrank it. |
+| `via-bundle` | A [bundle](./concepts.md#bundles) member, nested bundles included, that is present and intact but not also declared standalone. `modified`, `integrity-missing` and a local `outdated` (the lock pin moved past the install record) outrank it. A newer pin on the registry does not: the declared bundle row reads `outdated` instead. |
 | `via-dependency` | An artifact reached only through another artifact's [`requires`](./concepts.md#dependencies), present and intact. The same outranking applies. |
 | `pending` | Present and intact at the locked pin, but an install would still write an output the record never covered — a client that appeared since the install, or a render-layout move. [`grim install`](#install) clears it. |
 | `integrity-missing` | An install record exists, but one or more client outputs are missing or unreadable, so the integrity record cannot be honoured. |
@@ -1979,6 +1979,14 @@ Declaration is the gate there — a bundle absent from `[bundles]` reads
 `not-installed` whatever its members look like — so no member can drag
 the row back across the line declaration owns. A declared bundle that nests
 another reads `installed`, and the nested bundle reads `via-bundle`.
+
+A declared bundle row also reads `outdated` when a newer pin exists for a
+member only the bundle provides, nested bundles included, or when the
+bundle's own tag moved: a member added, dropped, or its reference changed.
+That member keeps `via-bundle`. A member that is also declared directly
+reads `outdated` itself and does not mark the bundle. A nested bundle that
+nothing declares gets no check of its own. A bundle row that is `modified`,
+`pending` or `integrity-missing` keeps that state.
 
 [`grim search`](#search)'s install badge is the TUI's list minus two —
 `installed`, `not-installed`, `outdated`, `modified`, `pending` — carrying
@@ -4271,8 +4279,9 @@ settings values stop at it too. Update prunes what that command prunes. A
 dropped artifact you edited stays, and the status line names the
 `grim uninstall --force` command that removes it.
 
-On a bundle row it selects the bundle binding alone, so a member keeps its pin
-unless the bundle changed it. On a member row it selects the member's binding.
+On a bundle row it selects the bundle and its own members, nested bundles'
+members included, like `grim update <bundle> <member>…`. It does not move a
+dependency a member requires, nor a member that is also declared directly. On a member row it selects the member's binding.
 Only a version you picked writes a line. It re-declares the binding that holds
 the row at that tag, never a second binding, or declares a row nothing holds.
 
@@ -4473,7 +4482,9 @@ always has something to do. A row declared at an exact version or a digest
 never badges `↑`, however many higher tags the repository grows. The version
 column is where a newer release shows up for those.
 
-A bundle row works the same way at the bundle level. Install declares it
+A bundle row works the same way at the bundle level. It also reads `↑ outdated`
+when a member only the bundle provides has a newer pin, or the bundle's own tag
+moved; the member keeps `via-bundle`. Install declares it
 under `[bundles]`, expands it into its members (like
 `grim add --kind bundle`), and materializes exactly those members. Delete
 removes the member files and records, evicts the members from the lock, and
