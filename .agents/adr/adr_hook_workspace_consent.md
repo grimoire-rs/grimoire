@@ -451,6 +451,19 @@ so keying it on content is not a stricter option — it is the documented bug.
    equivalent and does not need one for v1. Recorded as accepted, not as an
    oversight.
 
+> **Amendment 2026-12-08: the consent verbs move to `grim consent`.**
+> Owner (2026-12-08): the hook CLI surface is experimental and may be
+> changed or removed; old names should error naming the new name and be
+> marked for removal with 1.0.0. The shape below was chosen by Claude, not
+> decided by the owner: `grim consent allow|revoke` (alias `deny`) is a
+> top-level command; `grim hook` keeps `list`; `grim hook allow`,
+> `grim hook revoke`, `grim hook deny` and `grim consent list` are hidden
+> tombstones that do nothing, exit 64 and print a `moved to` line naming the
+> new command; no `grim consent list` listing was added. The report type
+> names and the report JSON are unchanged. Every `grim hook allow` and
+> `grim hook revoke` above names the command as it was spelled when the
+> text was accepted.
+
 ## Technical Details
 
 > ### ⛔ AMENDED 2026-11-04 — the record, the flag and the prompt are kind-neutral
@@ -575,3 +588,4 @@ puts it.
 | 2026-11-06 | Claude (/hex-execute RF5) | Decision 4's allowlist and its bundle paragraph restored to the owner's accepted text. The branch's changes now sit after it as three blocks marked Proposed, awaiting the owner: what an add consents to (RD-3, RD3-6), the record written ahead of the install ("TUI consent"), and a TUI Install that declares a row as a write seam (RD4-3). All three are goal-loop decisions, and the shipped code follows them. Status stays Accepted for the owner's text |
 | 2026-11-07 | Claude (/hex-execute RF5) | Decision 6 restored to the owner's accepted text. Its two `grim add` sentences, added on this branch (`fc56a922`) with no row until then, move to the block after it, "Clarification of shipped behaviour: what the flag writes", labelled as no owner decision. They restate what `c5e3824` already shipped: `resolve_for_add` records under `--trust-hooks` and records nothing under `--no-trust-hooks`, citing this decision's "never persisted". Decision 4 lists `grim add` as a writer with no flag condition, so the clarification narrows nothing it accepted. What an add records under either flag still follows the proposed RD-3 block |
 | 2026-11-19 | Claude (records pass) | Decisions 1 and 2 amended by `adr_mod_artifact_kind.md` D6: the record moves to `$GRIM_HOME/consent/` at `"v": 2`, the set is `<binding>@<registry>/<repository>` for every gated kind with no kind prefix, `consent` stays reserved |
+| 2026-12-08 | Claude (records pass) | Amendment block: the consent verbs move from `grim hook` to the top-level `grim consent`, with hidden exit-64 tombstones for the old spellings, removed with 1.0.0. The owner decided the surface is experimental and old names error naming the new one; the command shape is Claude's choice |
