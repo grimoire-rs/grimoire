@@ -523,7 +523,7 @@ def _both_kinds(grim_at, checkout: Path, sandbox: Path, unique_repo: str) -> Gri
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("config", "set", "options.experimental.settings", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     text = (checkout / LOCAL).read_text(encoding="utf-8")
     assert MARKER in text

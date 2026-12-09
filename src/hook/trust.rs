@@ -10,7 +10,7 @@
 //!
 //! *Owner decision 2026-08-28, superseding C-022's registry scope.* Consent is
 //! recorded **per workspace**, machine-local, by an explicit gesture
-//! (`grim hook allow`, `grim add`, or an accepted prompt). Registry-scoped
+//! (`grim consent allow`, `grim add`, or an accepted prompt). Registry-scoped
 //! `trust_hooks` is gone: it answered *which publisher's code may run* and never
 //! answered *which checkout may arm hooks at all*, which is **T3**. See
 //! [`super::consent`]'s module doc for the full argument, including why this is
@@ -136,7 +136,7 @@ pub enum NotArmedReason {
     /// changed*, not be told they never consented.
     ConsentDrifted,
     /// This workspace has no consent record and grim could not ask — no TTY
-    /// (C-023). User-facing wording names `grim hook allow` and
+    /// (C-023). User-facing wording names `grim consent allow` and
     /// `--trust-workspace`.
     NoTtyToAsk,
     /// grim asked and the user declined. Arms nothing, writes nothing, exits 0.
@@ -425,7 +425,7 @@ impl ConsentNoun {
             join_words(&words.iter().map(|w| w.undone).collect::<Vec<_>>(), "or")
         );
         let (allow, trust) = if self.hooks_only() {
-            ("hook allow", "--trust-hooks")
+            ("consent allow", "--trust-hooks")
         } else {
             ("consent allow", "--trust-workspace")
         };
@@ -644,7 +644,7 @@ mod tests {
             hooks().record_failed(record, &grim),
             format!(
                 "hook consent could not be recorded; nothing armed{}",
-                tail("grim hook allow")
+                tail("grim consent allow")
             )
         );
         assert_eq!(
@@ -691,7 +691,7 @@ mod tests {
             question(hooks(), &[]),
             "Hooks declared by '/work/app' are not consented yet. A hook is code your AI client runs automatically.\n\
              Consenting records this checkout in /grim/k.json, for every hook it declares. It grants nothing to any other checkout.\n\
-             Declining arms nothing and changes no file. Non-interactive runs never ask — use 'grim hook allow', or pass --trust-hooks for one run.\n\
+             Declining arms nothing and changes no file. Non-interactive runs never ask — use 'grim consent allow', or pass --trust-hooks for one run.\n\
              Allow hooks from '/work/app'? [y/N] "
         );
         assert_eq!(
@@ -699,7 +699,7 @@ mod tests {
             "'/work/app' declares hooks it was not consented for. A hook is code your AI client runs automatically.\n  \
              new: evil@ghcr.io/acme/evil\n\
              Consenting records this checkout in /grim/k.json, for every hook it declares. It grants nothing to any other checkout.\n\
-             Declining arms nothing and changes no file. Non-interactive runs never ask — use 'grim hook allow', or pass --trust-hooks for one run.\n\
+             Declining arms nothing and changes no file. Non-interactive runs never ask — use 'grim consent allow', or pass --trust-hooks for one run.\n\
              Allow hooks from '/work/app'? [y/N] "
         );
     }

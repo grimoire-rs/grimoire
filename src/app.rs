@@ -194,15 +194,26 @@ pub async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     render(&r, format)?;
                     c
                 }
-                crate::command::hook::HookCommand::Allow(args) => {
-                    let (r, c) = crate::command::hook::allow::run(&ctx, &args).await?;
+                crate::command::hook::HookCommand::Allow(_) => {
+                    return Err(crate::command::consent::moved("hook allow", "consent allow"));
+                }
+                crate::command::hook::HookCommand::Revoke(_) => {
+                    return Err(crate::command::consent::moved("hook revoke", "consent revoke"));
+                }
+            },
+            Command::Consent(consent) => match consent.command {
+                crate::command::consent::ConsentCommand::Allow(args) => {
+                    let (r, c) = crate::command::consent::allow::run(&ctx, &args).await?;
                     render(&r, format)?;
                     c
                 }
-                crate::command::hook::HookCommand::Revoke(args) => {
-                    let (r, c) = crate::command::hook::revoke::run(&ctx, &args).await?;
+                crate::command::consent::ConsentCommand::Revoke(args) => {
+                    let (r, c) = crate::command::consent::revoke::run(&ctx, &args).await?;
                     render(&r, format)?;
                     c
+                }
+                crate::command::consent::ConsentCommand::List(_) => {
+                    return Err(crate::command::consent::moved("consent list", "hook list"));
                 }
             },
         })

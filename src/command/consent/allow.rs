@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Grimoire Authors
 
-//! `grim hook allow` — consent to the hooks and settings this checkout declares.
+//! `grim consent allow` — consent to the hooks and settings this checkout declares.
 //!
 //! ## The gesture that was missing
 //!
@@ -46,7 +46,7 @@ use crate::install::hook_dispatch;
 use crate::lock::lock_io;
 use crate::oci::ArtifactKind;
 
-/// `grim hook allow` arguments.
+/// `grim consent allow` arguments.
 #[derive(Debug, Args)]
 pub struct AllowArgs {
     /// The directory whose workspace to consent to (default: the current one)
@@ -130,7 +130,7 @@ fn global_refusal(declared: &consent::DeclaredKeys) -> &'static str {
         && consent::keys_of(declared, ArtifactKind::Mod).is_empty()
     {
         "the global scope is always consented for hooks and carries no consent record; \
-         run `grim hook allow` inside a workspace instead"
+         run `grim consent allow` inside a workspace instead"
     } else {
         "the global scope is always consented and carries no consent record; \
          run `grim consent allow` inside a workspace instead"
@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn the_global_refusal_is_worded_for_what_the_scope_declares() {
         const HOOKS_ONLY: &str = "the global scope is always consented for hooks and carries no consent record; \
-                                  run `grim hook allow` inside a workspace instead";
+                                  run `grim consent allow` inside a workspace instead";
         let hook = consent::DeclaredKeys::from([(
             ArtifactKind::Hook,
             BTreeSet::from(["guard@ghcr.io/acme/guard".to_string()]),

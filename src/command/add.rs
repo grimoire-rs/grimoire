@@ -1570,7 +1570,7 @@ async fn consentable_keys(
                 PinCheck::Moved if added.over_refusal => PinCheck::MovedUnresolved,
                 other => other,
             };
-            if let Some(why) = check.refusal(artifact.kind, &artifact.name, site.invocation) {
+            if let Some(why) = check.refusal(&artifact.name, site.invocation) {
                 let name = registry_text(&artifact.name);
                 tracing::warn!("{} '{name}' stays unconsented: {why}", artifact.kind);
                 continue;
@@ -1604,13 +1604,9 @@ enum PinCheck {
 impl PinCheck {
     /// The warning's reason for a pin that confirms nothing, for the hook or
     /// settings package bound as `name`.
-    fn refusal(&self, kind: ArtifactKind, name: &str, grim: &Invocation) -> Option<String> {
+    fn refusal(&self, name: &str, grim: &Invocation) -> Option<String> {
         let update = grim.update(name);
-        // One command, spelled as each kind's own refusals spell it.
-        let allow = match kind {
-            ArtifactKind::Settings => format!("{grim} consent allow"),
-            _ => format!("{grim} hook allow"),
-        };
+        let allow = format!("{grim} consent allow");
         Some(match self {
             Self::Confirmed => return None,
             Self::Moved => format!(
@@ -2974,11 +2970,10 @@ mod tests {
             );
         }
 
-        /// The settings refusals name `consent allow`, so a settings package's
-        /// kept-pin warning does too, with the run's invocation; a hook keeps
-        /// `hook allow`. Both spell one command.
+        /// Every kind's kept-pin warning names `consent allow`, with the run's
+        /// invocation, and never the retired `hook allow`.
         #[test]
-        fn a_kept_pin_remedy_names_the_consent_command_of_its_kind() {
+        fn a_kept_pin_remedy_names_the_consent_command() {
             let grim = Invocation::GLOBAL;
             let checks = [
                 PinCheck::Moved,
@@ -2989,17 +2984,11 @@ mod tests {
                 PinCheck::Offline,
             ];
             for check in checks {
-                let settings = check.refusal(ArtifactKind::Settings, "team", &grim).unwrap();
-                let hook = check.refusal(ArtifactKind::Hook, "team", &grim).unwrap();
-                assert!(settings.contains("`grim --global consent allow`"), "{settings}");
-                assert!(!settings.contains("hook allow"), "{settings}");
-                assert!(hook.contains("`grim --global hook allow`"), "{hook}");
+                let remedy = check.refusal("team", &grim).unwrap();
+                assert!(remedy.contains("`grim --global consent allow`"), "{remedy}");
+                assert!(!remedy.contains("hook allow"), "{remedy}");
             }
-            assert!(
-                PinCheck::Confirmed
-                    .refusal(ArtifactKind::Settings, "team", &grim)
-                    .is_none()
-            );
+            assert!(PinCheck::Confirmed.refusal("team", &grim).is_none());
         }
 
         /// `consentable_keys` over a carried `kind` target `t` whose tag names another
@@ -3045,11 +3034,11 @@ mod tests {
 
         /// A carried target whose tag names another digest stays unconsented, and the
         /// warning `consentable_keys` prints names the consent command of the target's
-        /// own kind: `grim consent allow` for settings, `grim hook allow` for a hook.
+        /// own kind: `grim consent allow` for settings and for a hook alike.
         #[tokio::test]
         async fn a_carried_target_warns_with_the_consent_command_of_its_kind() {
             let cases = [
-                (ArtifactKind::Hook, "`grim hook allow`", "consent allow"),
+                (ArtifactKind::Hook, "`grim consent allow`", "hook allow"),
                 (ArtifactKind::Settings, "`grim consent allow`", "hook allow"),
             ];
             for (kind, command, other) in cases {

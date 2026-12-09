@@ -170,7 +170,7 @@ separate:
    carries no record.
 
 Gate 2 has three satisfiers, and they are the *only* three things that write
-a record: `grim hook allow`, `grim add` (typing a reference is the
+a record: `grim consent allow`, `grim add` (typing a reference is the
 declaration gesture, and an Install in `grim tui` that declares a row is the
 same gesture for a hook), or an accepted prompt (asked once per workspace, TTY
 only). `grim install`, `update`, `lock`, `status`, `context`, `hook list`, a
@@ -224,8 +224,7 @@ A settings package is the second experimental kind, and it is gated the
 same two ways. `options.experimental.settings` is off by default and
 config-only. At project scope the workspace must also have consented: the
 workspace consent record carries the settings bindings as unprefixed
-`<binding>@<registry>/<repository>` entries beside the hook entries, so `grim hook allow` (alias `grim consent
-allow`) and the `--trust-workspace` pair answer for every gated kind. Global scope
+`<binding>@<registry>/<repository>` entries beside the hook entries, so `grim consent allow` and the `--trust-workspace` pair answer for every gated kind. Global scope
 is always consented. A consumer who adds your package with the flag off gets
 a declaration and a lock pin, and nothing written.
 

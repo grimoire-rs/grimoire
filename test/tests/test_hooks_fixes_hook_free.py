@@ -78,7 +78,7 @@ def test_a_hook_free_project_never_hears_of_another_workspaces_hooks(
     other = GrimRunner(grim_binary, grim_home, cwd=armed)
     other.run("config", "set", "options.experimental.hooks", "true")
     other.run("lock")
-    other.run("hook", "allow")
+    other.run("consent", "allow")
     other.run("install")
     table = grim_home / "hooks" / "dispatch.json"
     assert json.loads(table.read_text(encoding="utf-8"))["roots"], (

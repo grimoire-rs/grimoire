@@ -787,7 +787,7 @@ settings packages it newly brought in from a manifest this run resolved, behind
 edges this run resolved.
 Offline an edge counts only when the manifest your local store holds for its
 parent lists it, or its parent is a local path this run re-packed, so a hook
-behind any other edge needs `grim hook allow`. Unless you pass
+behind any other edge needs `grim consent allow`. Unless you pass
 `--no-trust-hooks`, an add never withdraws consent from a hook the record
 covers. A failed add keeps its declaration, its lock and that consent, so the
 next `grim install` arms the hook and disarms nothing. `--no-install` records
@@ -795,9 +795,9 @@ the same hook consent and no settings package, which the next `grim install`
 asks about. Re-adding a hook whose pin the lock kept consents to it only
 while the tag that pin records still names its digest, which needs the network.
 If the tag moved, a warning names `grim update <name>` and then
-`grim hook allow`, which takes the lock as it stands. With no answer within 10
+`grim consent allow`, which takes the lock as it stands. With no answer within 10
 seconds it stays gated and warns. A
-hook the add does not consent to is drift until `grim hook allow` covers it.
+hook the add does not consent to is drift until `grim consent allow` covers it.
 
 ## Dependencies
 
@@ -909,13 +909,13 @@ JSON file per workspace, naming the checkout by absolute path and listing the
 hooks it covers as `<binding>@<registry>/<repository>` — no tag and no digest:
 
 ```sh
-grim hook allow          # consent to what this workspace declares
-grim install             # consent is read at convergence — this is what arms
-grim hook revoke         # remove the record; the next install disarms
-grim hook deny           # the same command, under direnv's name for it
+grim consent allow          # consent to what this workspace declares
+grim install                # consent is read at convergence — this is what arms
+grim consent revoke         # remove the record; the next install disarms
+grim consent deny           # the same command, under direnv's name for it
 ```
 
-Three things write a record and nothing else does: `grim hook allow`,
+Three things write a record and nothing else does: `grim consent allow`,
 `grim add` (typing a reference is the declaration gesture, and adding a bundle
 records its resolved hook members; an Install in `grim tui` that declares a row
 is the same gesture), and a prompt you accepted. `grim install`, `update`,
@@ -933,11 +933,11 @@ Because the record lists no tag, a **version bump** of a hook you already
 consented to does not re-ask; the bump is visible in the lock's `git diff`.
 Declaring a **new** hook, binding one under a new name, or pulling one from a
 new repository is drift: arming stops with cause `consent-drifted` and the
-message names the new entry. `grim hook allow` again widens the record.
+message names the new entry. `grim consent allow` again widens the record.
 
 **Global scope is always consented and carries no record** —
 `$GRIM_HOME/grimoire.toml` is your own file on your own machine, so
-`grim hook allow --global` is a usage error (exit `64`), not a write.
+`grim consent allow --global` is a usage error (exit `64`), not a write.
 
 One condition answers to no file at all: a hook whose pinned registry host is
 not loopback and is reached over plain HTTP never arms (`insecure-transport`),
@@ -949,7 +949,7 @@ Setting `options.experimental.hooks` back to `false` and running `grim install`
 removes every registration and dispatch row at that scope (state returns to
 `gated`, cause `feature-flag-off`) but **keeps** the payload, the launcher
 `$GRIM_HOME/hooks/grim-hook` and the workspace consent record. Flipping the
-flag back on re-arms with no new `grim hook allow`
+flag back on re-arms with no new `grim consent allow`
 ([flag off][hooks-flag-off]).
 
 **Team adoption gotcha:** a grim older than 0.15 refuses to load a
@@ -1043,10 +1043,10 @@ Unstable until 1.0 ([Settings reference][settings-ref]; worked example:
   for global scope). It is config-only, with no environment variable, and it
   is not consent. At project scope the workspace must also have consented: the
   workspace consent record holds the settings bindings as unprefixed
-  `<binding>@<registry>/<repository>` entries beside the hook entries. `grim hook allow` (alias `grim consent allow`) records
+  `<binding>@<registry>/<repository>` entries beside the hook entries. `grim consent allow` records
   both kinds whatever the flags say. `grim add`, and an accepted prompt, record
   a settings package only while the flag is on. An add records the packages it
-  brings, under the rule for [hooks](#hooks), ahead of its install. `grim hook revoke`
+  brings, under the rule for [hooks](#hooks), ahead of its install. `grim consent revoke`
   removes consent and leaves written values in place. Global scope is always
   consented.
 - **Per-run answers.** `--trust-workspace` / `--no-trust-workspace` on `add`,
@@ -1086,7 +1086,7 @@ Unstable until 1.0 ([Settings reference][settings-ref]; worked example:
   adopted because it already matched stays, even under `--force`, and is
   named in `abandoned_entries`.
 
-Confirm the flags with `grim install --help` and `grim hook allow --help`.
+Confirm the flags with `grim install --help` and `grim consent allow --help`.
 
 ## Mods {#mods}
 

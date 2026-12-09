@@ -51,6 +51,7 @@ use crate::command::add::AddArgs;
 use crate::command::build::BuildArgs;
 use crate::command::completions::CompletionsArgs;
 use crate::command::config::ConfigArgs;
+use crate::command::consent::ConsentArgs;
 use crate::command::context::ContextArgs;
 use crate::command::describe::DescribeArgs;
 use crate::command::export::ExportArgs;
@@ -146,9 +147,10 @@ pub enum Command {
     Tui(TuiArgs),
     /// Run a local STDIO Model Context Protocol server.
     Mcp(McpArgs),
-    /// Inspect and consent to lifecycle hooks and settings.
-    #[command(visible_alias = "consent")]
+    /// List lifecycle hooks and their arming state.
     Hook(HookArgs),
+    /// Consent to the hooks, settings and mods a workspace declares.
+    Consent(ConsentArgs),
     /// Authenticate to a registry and store the credential.
     Login(LoginArgs),
     /// Remove a stored registry credential.

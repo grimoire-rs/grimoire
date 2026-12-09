@@ -21,7 +21,7 @@ first place, and only when policy says so:
   `InstallTarget::parse` would compile and pass everything else.
 
 **Consent's own semantics are not here.** The T3 clone gate, cross-workspace
-isolation, the write-seam allowlist, drift, `hook allow` / `hook revoke`, global
+isolation, the write-seam allowlist, drift, `consent allow` / `consent revoke`, global
 scope and the flag pair all live in `test_hook_consent.py`. What stays in this
 file is what composes *into arming*: the dispatch table, the launcher, the
 client registration, and the commands that write or reap them.
@@ -32,7 +32,7 @@ assertion — which is exactly the state four waves of this plan shipped in, so 
 bare negative is green against a feature that does not exist.
 
 The whole suite is non-interactive by construction: pytest gives the child no
-TTY, which *is* C-023's condition. `--trust-hooks` and `grim hook allow` are
+TTY, which *is* C-023's condition. `--trust-hooks` and `grim consent allow` are
 therefore the only ways a test can arm, and that is the shape CI has too.
 
 **The plain-HTTP transport rung is not covered here, and cannot be.** The
@@ -124,7 +124,7 @@ def _records(runner) -> list[Path]:
     """Every workspace consent record on this machine, in a stable order.
 
     `$GRIM_HOME/consent/<workspace-key>.json`. Machine-local (**I1**) and
-    written by exactly three seams — `grim hook allow`, `grim add`, an accepted
+    written by exactly three seams — `grim consent allow`, `grim add`, an accepted
     prompt — so an unexpected file here is a widened write seam, not an
     incidental artefact.
     """
@@ -257,7 +257,7 @@ def test_s002_no_tty_never_arms_and_never_asks(
 
     pytest's child has no TTY, so this is the real condition rather than a
     simulated one. The refusal must name **both** remedies, because they are
-    different answers: `grim hook allow` records a durable consent for this
+    different answers: `grim consent allow` records a durable consent for this
     checkout, `--trust-hooks` arms this one invocation and records nothing.
     """
     hook = _publish_hook(unique_repo)
@@ -269,7 +269,7 @@ def test_s002_no_tty_never_arms_and_never_asks(
     result = runner.run("install")
     assert result.returncode == 0
     assert "--trust-hooks" in result.stderr, result.stderr
-    assert "grim hook allow" in result.stderr, result.stderr
+    assert "grim consent allow" in result.stderr, result.stderr
     # The prompt's own text must be absent: grim asked nobody.
     assert "[y/N]" not in result.stderr
     assert _rows(runner) == []
@@ -643,7 +643,7 @@ def test_a_cloned_workspaces_own_committed_hook_state_must_not_arm(
     from src.runner import GrimRunner
 
     victim = GrimRunner(donor.binary, victim_home, cwd=clone)
-    victim.run("hook", "allow", str(consented))
+    victim.run("consent", "allow", str(consented))
     assert len(_records(victim)) == 1, (
         "the victim must really be consented somewhere, or this proves nothing"
     )
@@ -962,7 +962,7 @@ def test_a_named_update_keeps_a_gatekeeper_denying_when_another_hook_payload_is_
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert {row["artifact"] for row in _rows(runner)} == {"gate", "doomed"}, (
         "precondition: both arm"
@@ -1009,7 +1009,7 @@ def test_a_named_update_names_an_unnamed_hook_whose_shared_registration_it_resto
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     surface = project_dir / ".claude" / "settings.local.json"
     assert [e["timeout"] for e in _managed_elements(project_dir)] == [30], (
@@ -1048,7 +1048,7 @@ def test_a_named_update_leaves_an_unnamed_hooks_own_registration_deleted(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     surface = project_dir / ".claude" / "settings.local.json"
     assert len(_managed_elements(project_dir)) == 2, "precondition: both hooks register"
@@ -1087,7 +1087,7 @@ def test_a_named_update_names_an_unparseable_client_config_instead_of_install(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     surface = project_dir / ".claude" / "settings.local.json"
     surface.write_text("{ not json", encoding="utf-8", newline="\n")
@@ -1120,7 +1120,7 @@ def test_uninstall_names_an_unparseable_client_config_instead_of_install(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     surface = project_dir / ".claude" / "settings.local.json"
     surface.write_text("{ not json", encoding="utf-8", newline="\n")
@@ -1165,7 +1165,7 @@ def test_an_unregistered_gatekeeper_remedy_needs_no_force_beside_an_unrelated_ed
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     skill = project_dir / ".claude" / "skills" / "edited" / "SKILL.md"
     skill.write_text(
@@ -1199,7 +1199,7 @@ def test_an_unregistered_gatekeeper_remedy_names_the_consent_a_drifted_record_ne
 ) -> None:
     """A pulled commit declares a second hook the consent record does not cover.
     The printed plain `grim install` then restores nothing and disarms the
-    gatekeeper that still runs, so the warning names `grim hook allow` first.
+    gatekeeper that still runs, so the warning names `grim consent allow` first.
     Found by review: it said the install restores the registration."""
     gate = make_artifact(
         f"{unique_repo}/gate",
@@ -1213,7 +1213,7 @@ def test_an_unregistered_gatekeeper_remedy_names_the_consent_a_drifted_record_ne
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     write_config(
         project_dir,
@@ -1232,14 +1232,14 @@ def test_an_unregistered_gatekeeper_remedy_names_the_consent_a_drifted_record_ne
     ]
     assert len(warning) == 1, result.stderr
     assert "hook 'gate'" in warning[0], warning[0]
-    assert warning[0].index("run `grim hook allow` before the install") < warning[
+    assert warning[0].index("run `grim consent allow` before the install") < warning[
         0
     ].index("`grim install` restores it")
-    # `hook allow` records every locked hook and settings key: the steps consent to both.
+    # `consent allow` records every locked hook and settings key: the steps consent to both.
     assert "consents to every locked hook and settings package" in warning[0], warning[
         0
     ]
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert "deny" in _fire_bash(project_dir).stdout, (
         "the printed steps restored nothing"
@@ -1254,7 +1254,7 @@ def test_a_stale_lock_gatekeeper_remedy_names_the_consent_the_config_needs(
     has not been re-run: the lock on disk still lists only the consented hook, so
     judged by the lock the record looks complete. The remedy, followed as printed
     (`grim lock`, then the install), left the gatekeeper unregistered. It names
-    `grim hook allow` too, and the printed steps restore it.
+    `grim consent allow` too, and the printed steps restore it.
 
     Covers the in-place edit under `--no-relock`; plain `uninstall` is
     covered by `test_remove_relock.py`."""
@@ -1270,7 +1270,7 @@ def test_a_stale_lock_gatekeeper_remedy_names_the_consent_the_config_needs(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     write_config(
         project_dir,
@@ -1288,12 +1288,12 @@ def test_a_stale_lock_gatekeeper_remedy_names_the_consent_the_config_needs(
     ]
     assert len(warning) == 1, result.stderr
     assert "hook 'gate'" in warning[0], warning[0]
-    assert "run `grim hook allow` before the install" in warning[0], warning[0]
+    assert "run `grim consent allow` before the install" in warning[0], warning[0]
     assert warning[0].index("run `grim lock` first") < warning[0].index(
-        "run `grim hook allow`"
+        "run `grim consent allow`"
     )
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert "deny" in _fire_bash(project_dir).stdout, (
         "the printed steps restored nothing"
@@ -1380,7 +1380,7 @@ def test_uninstall_keeps_a_shared_registration_for_the_hook_that_remains(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_managed_elements(project_dir)) == 1, "precondition: one shared element"
 
@@ -1397,7 +1397,7 @@ def test_uninstall_keeps_a_shared_registration_for_the_hook_that_remains(
 def test_a_named_update_leaves_a_disarmed_unnamed_hook_disarmed(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
-    """`grim hook allow` names `grim install` as the step that arms.
+    """`grim consent allow` names `grim install` as the step that arms.
 
     A named run does not take that step for a hook outside its closure, and
     `grim status` says the hook is not armed until something does.
@@ -1413,15 +1413,15 @@ def test_a_named_update_leaves_a_disarmed_unnamed_hook_disarmed(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert {row["artifact"] for row in _rows(runner)} == {"gate"}, (
         "precondition: it arms"
     )
-    runner.run("hook", "revoke")
+    runner.run("consent", "revoke")
     runner.run("install")
     assert _rows(runner) == [], "precondition: revoking disarmed it, payload kept"
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     retag(f"{unique_repo}/carrier", "keep", tag_digest(f"{unique_repo}/carrier", "1"))
     _carrier(unique_repo, "v2")
 
@@ -1455,7 +1455,7 @@ def _consented_gate(grim_at, project_dir: Path, unique_repo: str):
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert "deny" in _fire_bash(project_dir).stdout, (
         "precondition: the gatekeeper denies"
@@ -1680,7 +1680,7 @@ def test_marker_loss_leaves_no_registered_nowhere_warning(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_dispatchers(project_dir)) == 1, "precondition: the gatekeeper registers"
 

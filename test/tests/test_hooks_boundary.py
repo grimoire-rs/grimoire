@@ -14,8 +14,8 @@ foreign registration aimed at the victim's real launcher, and a clone that
 grants itself both config-settable gates), plus the guard's fail-closed states
 (**B8**) and the two-workspace approval boundary.
 
-Consent's own semantics — the write-seam allowlist, drift, `hook allow` /
-`hook revoke`, global scope, the flag pair — belong to `test_hook_consent.py`.
+Consent's own semantics — the write-seam allowlist, drift, `consent allow` /
+`consent revoke`, global scope, the flag pair — belong to `test_hook_consent.py`.
 What earns a place here is an attack whose refusal is proved by *not firing*.
 
 ⛔ **Every negative here is paired with an executed positive control.** The
@@ -193,7 +193,7 @@ def test_s011_a_clone_that_plants_grim_home_arms_nothing_b1(
     `grim status` reports `not-armed` with the cause naming *which* defect.
 
     Consent is granted first, deliberately, and it is granted the only way this
-    clone could grant it — `grim hook allow` inside the planted home, so the
+    clone could grant it — `grim consent allow` inside the planted home, so the
     record itself lands in the repository. Two things follow. The reported cause
     is the `$GRIM_HOME` defect rather than `workspace-not-consented`, which is
     the gate this test exists to pin (that ordering is itself correct — a user
@@ -260,7 +260,7 @@ def test_s011_a_clone_that_plants_grim_home_arms_nothing_b1(
     runner.env["GRIM_HOME"] = grim_home_value
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
 
     result = runner.run("install", check=False)
     assert result.returncode == 0, f"a refusal to arm is exit 0 (I3): {result.stderr}"
@@ -457,7 +457,7 @@ def test_s011_a_clone_cannot_consent_for_itself_with_committed_lines(
     a declaration that arrived with a clone is not the user's gesture (**T3**).
 
     The positive control is the gesture the user would actually make —
-    `grim hook allow`, typed *here* — and it is executed: the payload fires and
+    `grim consent allow`, typed *here* — and it is executed: the payload fires and
     touches the sentinel, so the negatives above are about this attack rather
     than about a runtime that spawns nothing.
     """
@@ -497,10 +497,10 @@ def test_s011_a_clone_cannot_consent_for_itself_with_committed_lines(
     assert [a["cause"] for a in row["arming"]] == ["workspace-not-consented"], row
 
     # ── positive control: the user's own gesture, made here, arms and fires ──
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_rows(runner)) == 1, (
-        "POSITIVE CONTROL FAILED: `grim hook allow` must arm"
+        "POSITIVE CONTROL FAILED: `grim consent allow` must arm"
     )
     fired = _fire(_managed_command(project_dir), project_dir)
     assert fired.returncode == 0, fired.stderr

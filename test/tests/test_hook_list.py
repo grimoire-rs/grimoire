@@ -340,7 +340,7 @@ def test_a_directory_at_the_launcher_path_reads_launcher_path_occupied(
     runner.run("config", "set", "options.experimental.hooks", "true")
     # Durable consent, not `--trust-hooks`: status only sees the former, and the
     # cause under test is the launcher's, not `workspace-not-consented`.
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     install = runner.run("install")
     assert install.returncode == 0, install.stderr
     assert _rows(runner) == [], "an occupied launcher path must arm nothing"

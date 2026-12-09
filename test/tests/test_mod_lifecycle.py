@@ -341,7 +341,6 @@ def test_non_converging_commands_leave_mod_files_unchanged(
         ("status",),
         ("lock",),
         ("context",),
-        ("consent", "list"),
         ("hook", "list"),
         ("export", "plugin", "-o", str(tmp_path / "plugin-out")),
         ("fetch", mod.fq),

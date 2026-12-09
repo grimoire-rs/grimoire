@@ -34,13 +34,13 @@ need to refresh it against a newer grim release.
    `[possible values: …]`, which is generated from the CLI enum.
 6. **Re-check the hook gates.** This package documents hooks as experimental
    and gated: the feature flag plus per-workspace consent. The arming gates,
-   the consent record and `grim hook allow` / `revoke` live in
+   the consent record and `grim consent allow` / `revoke` live in
    [consume.md](consume.md#hooks) and
    [troubleshooting.md](troubleshooting.md#a-hook-that-never-fires). Before
    widening any of it: `grim config get options.experimental.hooks`,
-   `grim hook --help`, `grim hook allow --help`, `grim hook list`.
-   `grim hook` has three user-facing subcommands (`list`, `allow`,
-   `revoke`); dispatch runs through the `grim-hook` launcher, never a command
+   `grim hook --help`, `grim consent --help`, `grim hook list`.
+   `grim hook` has one user-facing subcommand (`list`) and `grim consent`
+   has two (`allow`, `revoke`); dispatch runs through the `grim-hook` launcher, never a command
    a person types. The settings kind shares the consent record and the
    `--trust-workspace` pair (alias `--trust-hooks`) behind its own flag; check
    `grim config get options.experimental.settings` and the

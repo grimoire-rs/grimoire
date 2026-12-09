@@ -104,7 +104,7 @@ def test_old_record_is_not_honoured(
     assert not _new_path(runner, project_dir).exists()
 
     # Positive control: a record at the new path, with the same entry, arms.
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_rows(runner)) == 1
 
@@ -116,7 +116,7 @@ def test_allow_deletes_the_old_record_of_this_workspace(
     old = old_record_path(runner, project_dir)
     seed_old_record(old, project_dir, [key])
 
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
 
     record = json.loads(_new_path(runner, project_dir).read_text(encoding="utf-8"))
     assert record["v"] == 2 and record["workspace"] == str(project_dir)
@@ -136,14 +136,14 @@ def test_old_record_of_another_workspace_stays(
     other_own = old_record_path(runner, elsewhere)
     seed_old_record(other_own, elsewhere, [key])
 
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     assert _new_path(runner, project_dir).is_file(), (
         "positive control: the write landed"
     )
     assert foreign.is_file(), "a record naming another workspace stays"
     assert other_own.is_file(), "another workspace's record stays"
 
-    runner.run("hook", "revoke")
+    runner.run("consent", "revoke")
     assert not _new_path(runner, project_dir).exists(), (
         "positive control: revoke removed the new record"
     )
@@ -154,11 +154,11 @@ def test_revoke_deletes_the_old_record(
     grim_at, project_dir: Path, unique_repo: str
 ) -> None:
     runner, key = _declare_hook(grim_at, project_dir, unique_repo)
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     old = old_record_path(runner, project_dir)
     seed_old_record(old, project_dir, [key])
 
-    result = runner.run("hook", "revoke", "--format", "json")
+    result = runner.run("consent", "revoke", "--format", "json")
 
     assert json.loads(result.stdout)["action"] == "revoked"
     assert not _new_path(runner, project_dir).exists()

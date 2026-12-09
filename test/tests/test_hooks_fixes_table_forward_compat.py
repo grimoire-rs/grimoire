@@ -309,7 +309,7 @@ def test_install_leaves_a_table_it_cannot_read_untouched_and_arms_nothing(
     )
     table = _seed(grim_home, body)
     runner = _armed_project(grim_at, project_dir, unique_repo)
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
 
     result = runner.run("install", check=False)
 

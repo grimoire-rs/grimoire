@@ -148,12 +148,12 @@ def _declare_project(runner: GrimRunner, hooks: dict[str, str]) -> None:
     runner.run("config", "set", "options.experimental.hooks", "true")
 
 
-def _converge(runner: GrimRunner) -> None:
+def _converge(runner: GrimRunner, allow: tuple[str, ...] = ("hook", "allow")) -> None:
     runner.run("lock", "--global")
     runner.run("install", "--global", "--trust-workspace")
     runner.run("lock")
     runner.run("install", "--trust-workspace")
-    runner.run("hook", "allow")
+    runner.run(*allow)
 
 
 class World:
@@ -372,7 +372,7 @@ def _new_writer(world: World, unique_repo: str) -> dict[str, Path]:
         {"gate": gate_ref, "status": status.fq, "prompt": prompt.fq, "all": every.fq},
     )
     _declare_project(world.new, {"gate": gate_ref, "ask": handler.fq})
-    _converge(world.new)
+    _converge(world.new, ("consent", "allow"))
     shutil.copy2(world.table, old_dir / "dispatch.json")
     return marks
 

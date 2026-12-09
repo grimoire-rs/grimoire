@@ -70,7 +70,7 @@ consent — asked once per workspace, never per hook.
 
 `grim add <bundle>` records the **resolved** member set ahead of its install.
 Offline it records only members the bundle manifest in the local store lists,
-and the consumer runs `grim hook allow` for the rest. So bundling a hook does
+and the consumer runs `grim consent allow` for the rest. So bundling a hook does
 not pre-approve one added later: a bundle that gains a hook member drifts and
 re-asks. See [hook-spec.md](hook-spec.md).
 

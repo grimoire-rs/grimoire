@@ -5,13 +5,14 @@
 
 use crate::Command;
 use crate::command::config::{ConfigCommand, RegistryCommand};
+use crate::command::consent::ConsentCommand;
 use crate::command::export::ExportCommand;
 use crate::command::hook::HookCommand;
 
 /// Canonical `(name, subcommand)` for a parsed command.
 ///
 /// The top level is an exhaustive match, so a new command is a compile error
-/// until it is named. The nested trees (`config`, `export`, `hook`) are
+/// until it is named. The nested trees (`config`, `export`, `hook`, `consent`) are
 /// exhaustive matches too; aliases report their canonical name.
 pub fn command_name(command: Option<&Command>) -> (&'static str, Option<&'static str>) {
     let name = match command {
@@ -52,6 +53,16 @@ pub fn command_name(command: Option<&Command>) -> (&'static str, Option<&'static
                     HookCommand::List(_) => "list",
                     HookCommand::Allow(_) => "allow",
                     HookCommand::Revoke(_) => "revoke",
+                }),
+            );
+        }
+        Some(Command::Consent(args)) => {
+            return (
+                "consent",
+                Some(match &args.command {
+                    ConsentCommand::Allow(_) => "allow",
+                    ConsentCommand::Revoke(_) => "revoke",
+                    ConsentCommand::List(_) => "list",
                 }),
             );
         }
@@ -145,7 +156,10 @@ mod tests {
             (&["hook", "allow"], "hook", Some("allow")),
             (&["hook", "revoke"], "hook", Some("revoke")),
             (&["hook", "deny"], "hook", Some("revoke")),
-            (&["consent", "allow"], "hook", Some("allow")),
+            (&["consent", "allow"], "consent", Some("allow")),
+            (&["consent", "revoke"], "consent", Some("revoke")),
+            (&["consent", "deny"], "consent", Some("revoke")),
+            (&["consent", "list"], "consent", Some("list")),
             (&["login", "r.example"], "login", None),
             (&["logout", "r.example"], "logout", None),
         ];

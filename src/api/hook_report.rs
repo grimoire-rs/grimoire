@@ -316,7 +316,7 @@ mod tests {
     }
 }
 
-// ── `grim hook allow` / `grim hook revoke` ──────────────────────────────
+// ── `grim consent allow` / `grim consent revoke` ──────────────────────────────
 
 /// What the consent gesture did.
 ///
@@ -346,7 +346,7 @@ impl std::fmt::Display for HookConsentAction {
     }
 }
 
-/// The result of `grim hook allow` or `grim hook revoke`.
+/// The result of `grim consent allow` or `grim consent revoke`.
 ///
 /// Plain format: a single 3-column table (Workspace | Action | Hooks).
 ///

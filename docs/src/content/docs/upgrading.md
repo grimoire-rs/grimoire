@@ -225,6 +225,22 @@ degraded. Codex has no field for a rewritten tool result, so a `PostToolUse`
 mutator is declined there. Hooks that rewrite only a tool's input are not
 affected.
 
+### Consent moved to `grim consent` {#hooks-consent-command}
+
+`grim hook allow` and `grim hook revoke` are now [`grim consent allow` and
+`grim consent revoke`][commands-consent], and `grim hook` keeps only
+`grim hook list`. The consent record, the report JSON and the exit codes did
+not change, and `grim consent` no longer works as an alias of `grim hook`.
+
+**What you will see.** `grim hook allow`, `grim hook revoke`, `grim hook deny`
+and `grim consent list` do nothing and exit **64**. The error names the new
+command, `` `grim hook allow` moved to `grim consent allow` `` for one, and
+`` `grim consent list` moved to `grim hook list` `` for the listing. They are
+hidden from `--help` and go away with 1.0.0.
+
+A script or a CI step that calls the old spelling fails until you switch it.
+Downgrading brings the old spelling back.
+
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 
 Since 0.17.1, a `grim publish` run with at least one `pin = true` entry plans
@@ -890,7 +906,7 @@ in. Hooks are experimental, so this ships without a shim. Re-run
 That consent is recorded ahead of the install, and only for hooks `add` read
 from a manifest this run resolved, behind edges this run resolved. An offline
 `grim add` of a bundle or skill consents to no hook it brings in, so run
-`grim hook allow`. A failed `add` keeps its declaration, its lock and that
+`grim consent allow`. A failed `add` keeps its declaration, its lock and that
 consent, so the next `grim install` arms the hook and disarms nothing. Retrying a
 hook you typed consents to a kept pin once its repository confirms it, which
 needs the network.
@@ -2136,6 +2152,7 @@ accepts a pipe. See [Non-regular files][json-error-document].
 [commands-context]: ./commands.md#context
 [why]: ./commands.md#why
 [uninstall]: ./commands.md#uninstall
+[commands-consent]: ./commands.md#consent
 [lock]: ./commands.md#lock
 [lock-pins]: ./commands.md#lock-pins
 [add]: ./commands.md#add

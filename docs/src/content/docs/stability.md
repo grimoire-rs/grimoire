@@ -535,7 +535,7 @@ exclusions are what keep 1.x able to move at all:
   - the `[hooks]` table of `grimoire.toml`, the `[hooks]` table of a bundle
     source manifest, and the `[hooks.<name>]` entries of `publish.toml`,
   - the `grimoire.lock` `[[hook]]` array and the `[options.experimental] hooks` key,
-  - every `grim hook` verb and its report JSON, and `grim schema --kind hook`,
+  - every `grim hook` verb, `grim consent` and their report JSON, and `grim schema --kind hook`,
   - the dispatch table's on-disk shape. The consent flag pair is no longer
     hook-only. Since 0.16.0 `--trust-hooks` and `--no-trust-hooks` are
     aliases of `--trust-workspace` and `--no-trust-workspace`, which the
@@ -594,7 +594,7 @@ exclusions are what keep 1.x able to move at all:
   - the [settings document][settings-format] grammar, the typed list of keys
     grim accepts, and `grim schema --kind settings`,
   - the `--trust-workspace` and `--no-trust-workspace` flags, and the
-    `consent` alias of `grim hook`,
+    `grim consent` command,
   - the `settings_changes` and `pieces` report keys, including both inside
     the error document,
   - the exit codes a settings cause returns, `65`, `75`, `78` and `81`,
@@ -1042,7 +1042,7 @@ with a mod-aware consent record asks once again for each workspace, and it
 never reads the old record. A persistent machine that runs grim non-interactively
 loses its grant, and its hooks and settings stay gated until you pass
 `--trust-workspace` or run `grim consent allow`. CI is unaffected, because a
-fresh CI environment holds no stored record. `grim consent list` still lists
+fresh CI environment holds no stored record. `grim hook list` still lists
 hooks only.
 
 Revocation is one-way across versions. An older grim's `grim hook revoke`
