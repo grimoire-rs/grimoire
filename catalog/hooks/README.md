@@ -129,12 +129,10 @@ Two independent gates, on purpose.
 grim config set options.experimental.hooks true
 
 # Gate 2 — this workspace's consent to arming what it declares.
-grim hook allow
+grim consent allow
 ```
 
-Since grim 0.16.0, `grim consent allow` is the same command.
-
-`grim hook allow` is idempotent here, because **`grim add` already recorded
+`grim consent allow` is idempotent here, because **`grim add` already recorded
 consent in step 2** — typing a reference is the declaration gesture, and it
 is one of only three things that write a record. Run it explicitly when the
 declaration did not come from you: a `grimoire.toml` you cloned, one a
@@ -277,10 +275,8 @@ ls "$GRIM_HOME/hooks/payload/"*/ 2>/dev/null || echo '(no payloads left)'
 Withdraw this workspace's consent as well:
 
 ```sh
-grim hook revoke
+grim consent revoke
 ```
-
-Since grim 0.16.0, `grim consent revoke` is the same command.
 
 `revoke` is idempotent — running it in a workspace that never consented
 still exits `0` — and, like the feature flag, it does not disarm by itself:

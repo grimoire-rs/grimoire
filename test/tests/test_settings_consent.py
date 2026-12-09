@@ -113,7 +113,7 @@ def _consent_files(runner) -> list[Path]:
 
 
 def _seed_record(runner, workspace: Path, keys: list[str]) -> Path:
-    """Write the record an earlier ``grim hook allow`` left for ``workspace``.
+    """Write the record an earlier ``grim consent allow`` left for ``workspace``.
 
     Written by hand, never by the grim under test: the shape is the shipped
     on-disk contract, and a grim that wrote settings keys here could not show
@@ -269,7 +269,7 @@ def test_prompt_names_settings(
     ):
         assert fragment in hooks_only
     assert "pass --trust-hooks for one run" in hooks_only
-    assert "grim hook allow" in hooks_only
+    assert "grim consent allow" in hooks_only
     assert SETTINGS_CLAUSE not in hooks_only
     assert hooks_only.count(PROMPT) == 1
 
@@ -412,7 +412,7 @@ def test_old_and_new_flags_are_one_answer(
     assert len(_rows(runner)) == 1, "the new spelling arms an unconsented workspace"
     assert _consent_files(runner) == [], "and writes no record, as the old one does"
 
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_rows(runner)) == 1, (
         "the record alone arms, so a refusal below has something to refuse"
@@ -468,33 +468,31 @@ def _enable(runner, *flags: str, scope: tuple[str, ...] = ()) -> None:
         runner.run("config", "set", f"options.experimental.{flag}", "true", *scope)
 
 
-def test_consent_alias_reports_hook_telemetry_name(grim_at, project_dir: Path) -> None:
-    """``grim consent`` is ``grim hook`` under a second name, not a new command.
+def test_consent_is_its_own_command_with_its_own_telemetry_name(
+    grim_at, project_dir: Path
+) -> None:
+    """``grim consent`` is a top-level command, not an alias of ``grim hook``.
 
-    The top-level count stays and telemetry keeps reporting ``hook``, so a
-    dashboard keyed on the name sees one command whichever word was typed.
+    It adds one row to the top-level list and telemetry reports ``consent``.
     """
     write_config(project_dir)
     runner = grim_at(project_dir)
     shown = runner.run("--help").stdout
     hook_row = next(line for line in shown.splitlines() if line.startswith("  hook "))
-    assert "[alias: consent]" in hook_row, shown
+    assert "[alias:" not in hook_row, shown
     commands = _top_level_commands(shown)
-    assert len(commands) == 26, commands
-    assert "consent" not in commands, (
-        "the alias is a label on `hook`, never a row of its own"
-    )
+    assert len(commands) == 27, commands
+    assert "consent" in commands and "hook" in commands, commands
 
     runner.env["GRIM_LOG"] = "debug"
     runner.env["GRIM_TELEMETRY"] = "1"
     for words, subcommand in (
-        (("hook", "allow"), "allow"),
         (("consent", "allow"), "allow"),
         (("consent", "revoke"), "revoke"),
         (("consent", "deny"), "revoke"),
     ):
         attributes = _telemetry_command(runner.run(*words))
-        assert attributes["grim.command.name"] == "hook", words
+        assert attributes["grim.command.name"] == "consent", words
         assert attributes["grim.command.subcommand"] == subcommand, words
 
 
@@ -672,7 +670,7 @@ def test_a_package_under_another_binding_of_a_consented_repository_is_asked(
     guard_key = f"guard@{REGISTRY_HOST}/{hook.repo}"
     settings_key = f"shell-guard@{REGISTRY_HOST}/{hook.repo}"
 
-    assert runner.json("hook", "allow")["hooks"] == [guard_key]
+    assert runner.json("consent", "allow")["hooks"] == [guard_key]
     [record] = _consent_files(runner)
     assert json.loads(record.read_text(encoding="utf-8"))["sources"] == [guard_key]
 

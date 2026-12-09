@@ -14,6 +14,7 @@ pub mod command_error;
 pub mod completions;
 pub mod config;
 pub mod config_keys;
+pub mod consent;
 pub mod context;
 pub mod describe;
 pub mod export;
@@ -611,8 +612,8 @@ pub fn config_usage(msg: impl Into<String>) -> anyhow::Error {
     )))
 }
 
-/// Build a classifiable usage error (exit 64) for `grim hook allow` /
-/// `grim hook revoke` acting on a scope that carries no consent record.
+/// Build a classifiable usage error (exit 64) for `grim consent allow` /
+/// `grim consent revoke` acting on a scope that carries no consent record.
 pub fn hook_consent_usage(msg: impl Into<String>) -> anyhow::Error {
     anyhow::Error::from(crate::error::Error::from(
         command_error::CommandError::HookConsentUsage(msg.into()),

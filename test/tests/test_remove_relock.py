@@ -432,7 +432,7 @@ def test_an_unregistered_gatekeeper_remedy_names_grim_lock_only_on_a_stale_lock(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     (project_dir / ".claude" / "settings.local.json").unlink()
     flag = ["--no-relock"] if no_relock else []

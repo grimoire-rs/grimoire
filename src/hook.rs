@@ -35,7 +35,7 @@
 //!   `GRIM_ALLOW_HOOKS` exists (owner decision 2026-08-17, landed in
 //!   `24a14bb`, withdrawing C-026). The feature flag is
 //!   `options.experimental.hooks`, set through `grim config set`; consent is
-//!   the workspace's own machine-local record, written by `grim hook allow`
+//!   the workspace's own machine-local record, written by `grim consent allow`
 //!   and never by a config file; `--trust-hooks` is a per-invocation CLI
 //!   flag. Three questions, three places, and **no environment-vs-config
 //!   precedence rule left to get wrong.** There is likewise no

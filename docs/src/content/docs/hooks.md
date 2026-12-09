@@ -63,7 +63,7 @@ with no kind prefix. The kinds are [unstable][stability-unstable] until 1.0.
 
 Exactly three actions write a consent record:
 
-- `grim hook allow`, run in the workspace. It records every hook and settings
+- `grim consent allow`, run in the workspace. It records every hook and settings
   package the workspace declares, whatever the feature flags say.
 - `grim add`, because typing the reference is the declaration gesture. It
   records ahead of its install, so a failed install keeps its consent along with
@@ -75,9 +75,8 @@ Exactly three actions write a consent record:
 
 `grim install` and `grim update` never write one on their own. Without a
 terminal to ask on, they arm nothing. Nor does an Update in `grim tui`, or an
-Install there that declares nothing. `grim hook revoke` removes the record for
-both kinds and leaves every written settings value in place. `grim consent` is
-a visible alias of `grim hook`.
+Install there that declares nothing. `grim consent revoke` removes the record for
+both kinds and leaves every written settings value in place.
 
 The record lives at `$GRIM_HOME/consent/<workspace-key>.json`, keyed by
 the workspace path. Consent in one clone grants nothing to another clone, or to
@@ -86,7 +85,7 @@ the same clone on another machine.
 The record names each hook binding and its source repository, without a tag or
 digest. A version bump of a consented hook needs no new consent, because the
 lock pin records which bytes arm. A new binding, or a hook from a new
-repository, is drift, reported as `consent-drifted` until `grim hook allow`
+repository, is drift, reported as `consent-drifted` until `grim consent allow`
 covers it. A prompt and `grim add` record only the kinds whose flag is on, so
 turning the other flag on later drifts the same way.
 
@@ -137,7 +136,7 @@ Three things stay, so that turning the flag back on costs nothing:
 - the workspace's **consent record**
 
 With the flag back on, the next `grim install` arms the same hooks with no new
-`grim hook allow`.
+`grim consent allow`.
 
 ## Remove and uninstall {#remove-stays-armed}
 

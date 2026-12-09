@@ -104,7 +104,7 @@ def _arm(
     runner = grim_at(checkout)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert _armed(checkout), (
         "precondition: the hook armed, so the file the rule covers exists"

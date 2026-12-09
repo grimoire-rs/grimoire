@@ -13641,7 +13641,7 @@ mod tests {
     fn delete_lead_never_quotes_a_command_from_note_text() {
         let pins = PinChanges::default();
         // Three backticks in the name shift every quoted span after it by one.
-        let notes = [lock_note("`grim hook allow` `")];
+        let notes = [lock_note("`grim consent allow` `")];
 
         let line = batch_line(&delete_tally(1, &notes, &pins));
 
@@ -21317,7 +21317,7 @@ mod tests {
         /// The config declares a hook the lock has not caught up with and the consent
         /// record lacks. Judged by the lock alone the record looks complete, and the
         /// line sent the user to `grim lock` and `grim install`, which disarm every
-        /// hook; it names `grim hook allow` too.
+        /// hook; it names `grim consent allow` too.
         #[tokio::test]
         async fn a_delete_beside_a_stale_lock_names_the_consent_the_config_needs() {
             let (_ws, _home, ctx) = armed_beside_a_disabled_hook("gatekeeper").await;
@@ -21335,7 +21335,7 @@ mod tests {
 
             let line = &state.status_line;
             assert!(line.contains("hook 'other'"), "{line}");
-            assert!(line.contains("`grim hook allow`"), "{line}");
+            assert!(line.contains("`grim consent allow`"), "{line}");
         }
 
         /// tui.log carries the gatekeeper warning once, and after the lock edit, with

@@ -587,21 +587,21 @@ unconsented.
 Offline an edge counts only when the manifest your local store holds for its
 parent lists it. An edge below a local path you added counts too, since this run
 re-packed it. A hook behind an edge your store cannot confirm needs
-[`grim hook allow`](#hook).
+[`grim consent allow`](#consent).
 
 Unless you pass `--no-trust-workspace`, an add arms hooks on the record it
 leaves behind only when that record covers every hook the workspace declares.
 Otherwise it arms none, as `grim install` would. A declared hook the record
 lacks is [drift](./hooks.md#consent), and drift gates every hook until
-[`grim hook allow`](#hook) covers it. The add still records consent for what it
+[`grim consent allow`](#consent) covers it. The add still records consent for what it
 brings. It then prints one warning that names the uncovered hooks and tells you
-to re-run [`grim hook allow`](#hook) to review them. The warning starts
+to re-run [`grim consent allow`](#consent) to review them. The warning starts
 `hook 'x' not consented`. Global scope keeps no record, so this
 does not apply there.
 
 An `add` whose install fails keeps its declaration, its lock and that consent.
 Once you clear the failure, `grim install` or a retried `add` arms the hook with
-no `grim hook allow`, as long as the record covers every declared hook. A relock
+no `grim consent allow`, as long as the record covers every declared hook. A relock
 that fails rolls the declaration back and records nothing. `--no-install`
 records the same hook consent, since it declares and locks the same way. It
 records no settings package, which the next `grim install` asks about.
@@ -613,7 +613,7 @@ consents while its repository serves the digest.
 That read needs the network and gets 10 seconds. If the tag moved, one warning
 says the tag names another digest than the pin the add kept. It names
 `grim update <name>`, which moves the pin or says why it cannot, and then
-`grim hook allow`, or `grim consent allow` for a settings package, which takes the
+`grim consent allow`, which takes the
 lock as it stands. With no answer it stays
 gated, one warning says so, and the exit stays `0`.
 
@@ -1300,7 +1300,7 @@ before it registers anything. Beside a note that the next `grim lock` may move a
 pin, it sends a stale lock to that note's steps instead, because `grim install`
 exits `65` until then. Beside a note with no steps, it says `grim lock` may resolve
 the rows in that note afresh. Where the consent record misses a hook that the lock
-or the config declares, the remedy names `grim hook allow` before the install. A plain install disarms
+or the config declares, the remedy names `grim consent allow` before the install. A plain install disarms
 every hook. That command consents to every locked hook and settings package.
 
 Settings values follow the closure as well. A named run writes, restores and
@@ -2440,14 +2440,11 @@ deleted files, same dropped record — and the undeclare half is a no-op
 
 ## grim hook {#hook}
 
-Three subcommands manage [hooks](./hooks.md). The kind is experimental. See
+`grim hook list` shows [hooks](./hooks.md). The kind is experimental. See
 [Stability](./stability.md#unstable). Declaring one is still
-`grim add --kind hook <reference>`, exactly like any other kind.
-
-Since 0.16.0 `allow` and `revoke` also cover [settings
-packages][settings-consent], and `grim hook` has the visible alias
-`grim consent`. `grim hook --help` reads "Inspect and consent to lifecycle
-hooks and settings".
+`grim add --kind hook <reference>`, exactly like any other kind. Consent to
+them is [`grim consent`](#consent). `grim hook --help` reads "List lifecycle
+hooks and their arming state."
 
 - **`grim hook list`**. Declared hooks with their tier, events, and
   per-client arming state (`installed`, `gated`, `untrusted`, `not-armed`).
@@ -2458,7 +2455,16 @@ hooks and settings".
   A hook never materialized contributes no items, only one warning naming
   it. A hook reaped by flag-off keeps its payload and shows up `gated`
   like any other.
-- **`grim hook allow [path]`**. Records this **workspace's** consent to
+
+## grim consent {#consent}
+
+Two subcommands record or withdraw this workspace's consent to the
+[hooks](./hooks.md), [settings packages][settings-consent] and
+[mods](./mods.md) its lock pins. The command is experimental. See
+[Stability](./stability.md#unstable). `grim consent --help` reads "Consent to
+the hooks, settings and mods a workspace declares."
+
+- **`grim consent allow [path]`**. Records this **workspace's** consent to
   the hooks, settings and mod packages its lock pins, whichever flags are on.
   Its help reads "Consent to the hooks and settings this workspace
   declares". The record lives at
@@ -2469,7 +2475,7 @@ hooks and settings".
   already consented and carries no record. With a settings package in the
   lock, the refusal names `grim consent allow`, and a recorded consent warns
   ``consent recorded; run `grim install` to apply what it covers``.
-- **`grim hook revoke [path]`** (alias `deny`). Removes the workspace
+- **`grim consent revoke [path]`** (alias `deny`). Removes the workspace
   consent record, for hooks, settings and mods alike. Settings values already
   written stay in place. A written mod stays too, and its stderr names each
   one and `grim install`, which disarms them. See [Revoke][mods-revoke]. Its warning still reads
@@ -2483,10 +2489,14 @@ hooks and settings".
   never-consented workspace.
 
 ```sh
-grim hook allow
+grim consent allow
 grim hook list --format json
-grim hook revoke
+grim consent revoke
 ```
+
+Through 0.17.1 these were `grim hook allow` and `grim hook revoke`. Those
+spellings, `grim hook deny` and `grim consent list` are hidden: each does
+nothing, exits **64** and names the new command. They go away with 1.0.0.
 
 Neither the feature flag nor a workspace's consent record has an
 environment-variable form. That is deliberate, so nothing in a cloned

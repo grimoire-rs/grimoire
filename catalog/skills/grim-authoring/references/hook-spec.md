@@ -22,7 +22,7 @@ Read this before you author anything. A published hook is not a published
   `options.experimental.hooks` (config-only, no environment override).
 - Enabling the flag is not consent to run your hook: whether the consumer's
   *workspace* has consented is a second, independent question, answered by
-  `grim hook allow`, by `grim add`, or by an accepted prompt — and never by
+  `grim consent allow`, by `grim add`, or by an accepted prompt — and never by
   anything that travels in the repository.
 - A consumer who adds your hook today gets a declaration, a lock pin, and a
   materialized payload tree. Consumers see what they have with

@@ -20,7 +20,7 @@ the state four waves of this feature shipped in.
 
 **The suite is non-interactive by construction** — pytest gives the child no
 TTY, which is C-023's exact condition. So a workspace here is consented by
-`grim hook allow` or by `grim add`, never by a prompt, and `--trust-hooks` is
+`grim consent allow` or by `grim add`, never by a prompt, and `--trust-hooks` is
 the per-invocation escape. That is the shape CI has too.
 
 **The transport gate is not covered here, deliberately.** The acceptance
@@ -161,10 +161,10 @@ def test_a_cloned_workspace_declaring_a_hook_arms_nothing_until_consented(
     row = _hook_row(runner)
     assert row["state"] == "gated"
     assert _causes(runner) == {"workspace-not-consented"}
-    assert "grim hook allow" in row["arming"][0]["message"]
+    assert "grim consent allow" in row["arming"][0]["message"]
 
     # Positive control: the same everything, one gesture later.
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_rows(runner)) == 1, "consent arms what was already declared"
 
@@ -192,7 +192,7 @@ def test_consenting_in_one_workspace_arms_nothing_in_another(
     a = grim_at(consented)
     _enabled(a)
     a.run("lock")
-    a.run("hook", "allow")
+    a.run("consent", "allow")
     a.run("install")
     assert len(_rows(a)) == 1
 
@@ -312,7 +312,7 @@ def test_a_newly_declared_hook_drifts_and_names_itself(
     runner = grim_at(project_dir)
     _enabled(runner)
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_rows(runner)) == 1
 
@@ -337,7 +337,7 @@ def test_a_newly_declared_hook_drifts_and_names_itself(
     )
     assert "second-guard" in message, f"drift must name what changed: {message}"
 
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_rows(runner)) == 2
 
@@ -359,7 +359,7 @@ def test_a_version_bump_of_a_consented_hook_does_not_re_gate(
     runner = grim_at(project_dir)
     _enabled(runner)
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_rows(runner)) == 1
 
@@ -374,7 +374,7 @@ def test_a_version_bump_of_a_consented_hook_does_not_re_gate(
 
 
 # ---------------------------------------------------------------------------
-# `grim hook allow` / `grim hook revoke`
+# `grim consent allow` / `grim consent revoke`
 # ---------------------------------------------------------------------------
 
 
@@ -393,16 +393,16 @@ def test_revoke_is_idempotent_and_disarms_on_the_next_converge(
     runner = grim_at(project_dir)
     _enabled(runner)
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_rows(runner)) == 1
 
-    first = json.loads(runner.run("hook", "revoke", "--format", "json").stdout)
+    first = json.loads(runner.run("consent", "revoke", "--format", "json").stdout)
     assert first["action"] == "revoked"
     assert _records(runner) == []
     assert len(_rows(runner)) == 1, "revoke removes the record, not the table"
 
-    second = runner.run("hook", "revoke", "--format", "json")
+    second = runner.run("consent", "revoke", "--format", "json")
     assert second.returncode == 0
     assert json.loads(second.stdout)["action"] == "not-consented"
 
@@ -413,7 +413,7 @@ def test_revoke_is_idempotent_and_disarms_on_the_next_converge(
 def test_deny_is_the_same_command_as_revoke_not_a_fourth_state(
     grim_at, project_dir: Path, unique_repo: str
 ) -> None:
-    """`grim hook deny` is an alias, and the report proves it is nothing more.
+    """`grim consent deny` is an alias, and the report proves it is nothing more.
 
     `direnv` calls this operation `deny` and carries `revoke` as its own alias
     for it, so a user arriving from the tool this design cites should not have
@@ -428,10 +428,10 @@ def test_deny_is_the_same_command_as_revoke_not_a_fourth_state(
     runner = grim_at(project_dir)
     _enabled(runner)
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     assert _records(runner) != []
 
-    report = json.loads(runner.run("hook", "deny", "--format", "json").stdout)
+    report = json.loads(runner.run("consent", "deny", "--format", "json").stdout)
     assert report["action"] == "revoked", (
         f"the token names the operation, not the spelling: {report}"
     )
@@ -440,13 +440,61 @@ def test_deny_is_the_same_command_as_revoke_not_a_fourth_state(
     # Idempotent under the alias too, and still not a recorded refusal: the
     # workspace is back to unconsented, which is what a re-run must report.
     assert (
-        json.loads(runner.run("hook", "deny", "--format", "json").stdout)["action"]
+        json.loads(runner.run("consent", "deny", "--format", "json").stdout)["action"]
         == "not-consented"
     )
     runner.run("install")
     assert "workspace-not-consented" in _causes(runner), (
         "denying must leave the workspace unconsented, never a fourth state"
     )
+
+
+@pytest.mark.parametrize(
+    ("argv", "moved"),
+    [
+        (("hook", "allow"), "`grim hook allow` moved to `grim consent allow`"),
+        (
+            ("hook", "allow", "some/path"),
+            "`grim hook allow` moved to `grim consent allow`",
+        ),
+        (("hook", "revoke"), "`grim hook revoke` moved to `grim consent revoke`"),
+        (("hook", "deny"), "`grim hook revoke` moved to `grim consent revoke`"),
+        (("consent", "list"), "`grim consent list` moved to `grim hook list`"),
+    ],
+)
+def test_the_removed_spellings_fail_naming_the_new_command(
+    grim_at, project_dir: Path, unique_repo: str, argv: tuple[str, ...], moved: str
+) -> None:
+    """Removed spelling kept as an error that names the new command; delete with 1.0.0.
+
+    Each exits 64, writes no consent record and names where the verb went. The
+    positive control is the new spelling recording a record in the same workspace.
+    """
+    hook = _publish_hook(unique_repo)
+    write_config(project_dir, hooks={"shell-guard": hook.fq})
+    runner = grim_at(project_dir)
+    _enabled(runner)
+    runner.run("lock")
+
+    result = runner.run(*argv, check=False)
+    assert result.returncode == 64, result.stderr
+    assert moved in result.stderr, result.stderr
+    assert _records(runner) == []
+
+    runner.run("consent", "allow")
+    assert _records(runner) != [], "positive control: the new spelling records consent"
+
+
+def test_the_removed_spellings_are_hidden_from_help(grim_at, project_dir: Path) -> None:
+    """Removed spelling kept as an error that names the new command; delete with 1.0.0."""
+    runner = grim_at(project_dir)
+    hook_help = runner.run("hook", "--help").stdout
+    consent_help = runner.run("consent", "--help").stdout
+    assert "list" in hook_help
+    assert "allow" not in hook_help and "revoke" not in hook_help
+    assert "allow" in consent_help and "revoke" in consent_help
+    assert "list" not in consent_help
+    assert "deny" not in hook_help
 
 
 def test_allow_replaces_the_recorded_set_rather_than_growing_it(
@@ -467,13 +515,13 @@ def test_allow_replaces_the_recorded_set_rather_than_growing_it(
     runner = grim_at(project_dir)
     _enabled(runner)
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     assert len(_record_for(runner, project_dir)["sources"]) == 2
 
     write_config(project_dir, hooks={"shell-guard": first.fq})
     _enabled(runner)  # `write_config` rewrites the whole file, `[options]` included
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     assert _record_for(runner, project_dir)["sources"] == [
         f"shell-guard@{REGISTRY_HOST}/{first.repo}"
     ]
@@ -491,7 +539,7 @@ def test_allow_refuses_the_global_scope_as_a_usage_error(
     naming the reason.
     """
     runner = grim_at(project_dir)
-    result = runner.run("hook", "allow", "--global", check=False)
+    result = runner.run("consent", "allow", "--global", check=False)
     assert result.returncode == 64
     assert "always consented" in (result.stderr + result.stdout)
     assert _records(runner) == []
@@ -544,7 +592,7 @@ def test_the_flag_pair_outranks_the_record_in_both_directions(
     assert len(_rows(runner)) == 1, "the flag arms an unconsented workspace"
     assert _records(runner) == [], "and records nothing while doing it"
 
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install", "--no-trust-hooks")
     assert _rows(runner) == [], "and refuses a consented one"
 
@@ -563,7 +611,7 @@ def test_the_feature_flag_is_unreachable_past_by_any_consent(
     runner = grim_at(project_dir)
     _enabled(runner)
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
 
     runner.run("config", "unset", "options.experimental.hooks")
     runner.run("install", "--trust-hooks")
@@ -595,7 +643,7 @@ def test_the_record_is_machine_local_and_never_repo_resident(
     runner = grim_at(project_dir)
     _enabled(runner)
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
 
     record = _record_for(runner, project_dir)
     assert record is not None, (
@@ -626,7 +674,7 @@ def test_an_unreadable_record_degrades_to_unconsented_and_never_to_an_error(
     runner = grim_at(project_dir)
     _enabled(runner)
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert len(_rows(runner)) == 1
 
@@ -778,7 +826,7 @@ def test_install_writes_no_consent_for_dependency(
     }
 
     # Positive control: the explicit gesture arms the very same hook.
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert _hook_names(_rows(runner)) == {"deep"}
 
@@ -971,7 +1019,7 @@ id = "{planted.pinned}"
 def _stored(grim_at, tmp_path: Path, **declared) -> object:
     """[`_warmed`], installed with its hooks armed: the blobs of each are stored."""
     warm = _warmed(grim_at, tmp_path, **declared)
-    warm.run("hook", "allow")
+    warm.run("consent", "allow")
     warm.run("install")
     return warm
 
@@ -1102,7 +1150,7 @@ def test_a_stand_in_hook_stays_gated_on_the_next_online_install(
         a["cause"] for a in _hook_state(runner, "planted")["arming"]
     }
 
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert _armed_in(runner, project_dir) == {"planted"}
 
@@ -1119,7 +1167,7 @@ def test_offline_add_consents_to_what_its_stored_manifests_list(
     warm = _warmed(
         grim_at, tmp_path, hooks={"typed": target.fq}, bundles={"pack": pack.fq}
     )
-    warm.run("hook", "allow")
+    warm.run("consent", "allow")
     warm.run("install")
     runner = _hooked_workspace(grim_at, project_dir)
 
@@ -1139,7 +1187,7 @@ def test_a_failed_add_records_the_consent_its_gesture_carried(
 ) -> None:
     """Online form: the failed add keeps its declaration and lock, so it keeps
     its consent too. The hook it did install arms, and once the user clears the
-    refusal the next `grim install` needs no `grim hook allow`.
+    refusal the next `grim install` needs no `grim consent allow`.
     """
     fresh = _publish_hook(unique_repo, name="fresh")
     clash = _skill(unique_repo, "clash")
@@ -1486,7 +1534,7 @@ def test_add_consents_no_hook_behind_an_edge_it_did_not_resolve(
     assert _consented(runner, project_dir) == set()
     assert _armed_in(runner, project_dir) == set()
 
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert _armed_in(runner, project_dir) == {hook}, (
         "the record is the one thing in the way"
@@ -1496,7 +1544,7 @@ def test_add_consents_no_hook_behind_an_edge_it_did_not_resolve(
 def test_add_consents_no_hook_row_a_lock_carried(
     grim_at, project_dir: Path, unique_repo: str
 ) -> None:
-    """T3, CWE-345: an edge vouches for no bytes a lock row chose. `grim hook allow`
+    """T3, CWE-345: an edge vouches for no bytes a lock row chose. `grim consent allow`
     still answers it."""
     good = f"{unique_repo}/good"
     held = _publish_hook(good, name="held")
@@ -1519,7 +1567,7 @@ pinned = "{held.pinned}"
     assert _consented(runner, project_dir) == set()
     assert _armed_in(runner, project_dir) == set()
 
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert _armed_in(runner, project_dir) == {"held"}
 
@@ -1528,7 +1576,7 @@ def test_add_of_a_carried_bundle_consents_to_no_member(
     grim_at, project_dir: Path, unique_repo: str
 ) -> None:
     """T3, CWE-345: a kept pin answers for the previous lock, so re-adding the
-    reference consents to nothing; `grim hook allow` is the route, as after a
+    reference consents to nothing; `grim consent allow` is the route, as after a
     failed add."""
     repo = f"{unique_repo}/r"
     retired = _publish_hook(repo, name="retired")
@@ -1576,7 +1624,7 @@ id = "{kept.fq}"
     assert _consented(runner, project_dir) == set()
     assert _armed_in(runner, project_dir) == set()
 
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert _armed_in(runner, project_dir) == {"retired"}
 
@@ -1598,7 +1646,7 @@ def test_a_carried_hook_target_consents_only_to_a_pin_its_repository_serves(
     elsewhere = grim_at(other)
     _enabled(elsewhere)
     elsewhere.run("lock")
-    elsewhere.run("hook", "allow")
+    elsewhere.run("consent", "allow")
     elsewhere.run("install")
     reference = f"{REGISTRY_HOST}/{good}/h:1"
     _cloned(project_dir, hooks={"h": reference})
@@ -1645,7 +1693,7 @@ def test_a_carried_hook_target_names_a_digest_its_repository_dropped(
     elsewhere = grim_at(other)
     _enabled(elsewhere)
     elsewhere.run("lock")
-    elsewhere.run("hook", "allow")
+    elsewhere.run("consent", "allow")
     elsewhere.run("install")
     reference = f"{REGISTRY_HOST}/{good}/h@{theirs.digest}"
     _cloned(project_dir, hooks={"h": reference})
@@ -1704,9 +1752,9 @@ pinned = "{reference}@{old.digest}"
         line for line in result.stderr.splitlines() if "stays unconsented" in line
     ]
     assert len(warnings) == 1, result.stderr
-    assert "`grim update -- h`" in warnings[0] and "`grim hook allow`" in warnings[0], (
-        warnings[0]
-    )
+    assert (
+        "`grim update -- h`" in warnings[0] and "`grim consent allow`" in warnings[0]
+    ), warnings[0]
 
     runner.run("update", "h")
     runner.run("add", "--kind", "hook", reference)
@@ -1746,7 +1794,7 @@ def test_add_beside_an_unconsented_declared_hook_decides_as_install_does(
     runner = grim_at(project_dir)
     _enabled(runner)
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert _hook_names(_rows(runner)) == {"a"}, "positive control: consented and armed"
 
@@ -1772,7 +1820,7 @@ def test_add_beside_an_unconsented_declared_hook_decides_as_install_does(
     warning = [
         line
         for line in added.stderr.splitlines()
-        if "'x'" in line and "grim hook allow" in line
+        if "'x'" in line and "grim consent allow" in line
     ]
     assert warning, added.stderr
     after_add = _arming_files(runner, project_dir)
@@ -1783,7 +1831,7 @@ def test_add_beside_an_unconsented_declared_hook_decides_as_install_does(
         "install changes nothing add left"
     )
 
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert _hook_names(_rows(runner)) == {"a", "x", "b"}, (
         "positive control: the review arms all three"

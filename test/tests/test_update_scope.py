@@ -237,7 +237,7 @@ def _installed_pair(
         pair = _file_pair(scope, kind, unique_repo)
     scope.run("lock")
     if kind == "hook" and not scope.flags:
-        scope.run("hook", "allow")
+        scope.run("consent", "allow")
     scope.run("install")
     assert pair.beta() is not None, "beta must start installed"
     return pair
@@ -901,7 +901,7 @@ def _two_armed_hooks(
     )
     scope.run("lock")
     if not scope.flags:
-        scope.run("hook", "allow")
+        scope.run("consent", "allow")
     scope.run("install", "--client", "claude")
     surface = _hook_surface(scope)
     assert {"beta", "gamma"} <= _armed(scope.runner), "precondition: both hooks arm"

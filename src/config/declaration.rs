@@ -304,7 +304,7 @@ pub struct ExperimentalOptions {
     ///
     /// Enabling the feature is not consent to run any particular hook: every
     /// hook still faces this workspace's consent record
-    /// (`grim hook allow`), and `--trust-hooks` is the separate
+    /// (`grim consent allow`), and `--trust-hooks` is the separate
     /// per-invocation escape. Three distinct questions — is the feature on,
     /// has this checkout consented, and is this one run permitted —
     /// deliberately answered in three places, and only the first is a config

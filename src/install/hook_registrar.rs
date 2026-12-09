@@ -4642,7 +4642,7 @@ mod tests {
         assert_eq!(rows, 1, "only the consented hook may have a dispatch row");
     }
 
-    /// **Consent re-arm, scenario (b).** After `grim hook revoke`, `grim add b`
+    /// **Consent re-arm, scenario (b).** After `grim consent revoke`, `grim add b`
     /// consents only `b`; a partial declared set that the record covers must
     /// not arm the still-installed, now-unconsented `a`.
     #[test]

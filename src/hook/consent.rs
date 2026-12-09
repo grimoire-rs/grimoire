@@ -136,7 +136,7 @@ pub enum Consent {
 ///
 /// Both variants are a success. Global scope needing no record is the correct
 /// outcome, not a failure to write, which is why they are told apart rather than
-/// collapsed into `()` — `grim hook allow` reports them differently.
+/// collapsed into `()` — `grim consent allow` reports them differently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recorded {
     /// A record was written for this workspace.
@@ -271,7 +271,7 @@ fn load_at(path: &Path) -> Option<ConsentRecord> {
 ///
 /// The **only** callers permitted to reach this function are:
 ///
-/// - `grim hook allow` — the explicit gesture;
+/// - `grim consent allow` — the explicit gesture;
 /// - `grim add` — typing a reference *is* the declaration gesture
 ///   (`adr_artifact_trust_model.md` decision 1), written ahead of its install
 ///   because a failed install keeps the declaration — and the TUI's Install that
@@ -329,7 +329,7 @@ pub fn record(
     let bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
     // No advisory lock, and none is needed: one file per workspace means there
     // is no read-modify-write and no shared document to corrupt. Two concurrent
-    // `grim hook allow` runs in the same workspace race to write the same
+    // `grim consent allow` runs in the same workspace race to write the same
     // answer.
     crate::store::atomic_write(&hook_dispatch::consent_path(grim_home, workspace), &bytes)?;
     // Only after the rename: an interruption between the two leaves both files

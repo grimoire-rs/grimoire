@@ -76,7 +76,7 @@ On every grim **minor** release:
 - `grim bundle pin floating members cascade tags`
 - `grim hook.toml manifest schema events tiers matcher argv command`
 - `grim hook payload not executable registry 0644 interpreter form`
-- `grim options.experimental.hooks hook allow workspace consent arming gate`
+- `grim options.experimental.hooks consent allow workspace consent arming gate`
 - `grim settings document harness table settings_fields merge class options.experimental.settings`
 - `agentskills.io specification metadata map string values`
 - `grim export marketplace marketplace.toml marketplace.lock ownership untracked-destination`

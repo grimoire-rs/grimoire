@@ -88,14 +88,14 @@ def _armed_project(
     consent: bool = False,
 ):
     """Arm `shell-guard`, by `--trust-hooks` or, with `consent`, by a recorded
-    `grim hook allow` — the only one that persists to a later plain install."""
+    `grim consent allow` — the only one that persists to a later plain install."""
     hook = _publish_hook(unique_repo, extra)
     write_config(project_dir, hooks={"shell-guard": hook.fq})
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
     if consent:
-        runner.run("hook", "allow")
+        runner.run("consent", "allow")
         runner.run("install")
     else:
         runner.run("install", "--trust-hooks")
@@ -465,7 +465,7 @@ def test_s111_a_reserved_hook_binding_is_refused_by_add(
     write_config(project_dir, hooks={"bin": hook.fq})
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     install = runner.run("install", "--trust-hooks", check=False)
     assert install.returncode == 0, install.stderr
     assert "reserved" in install.stderr, install.stderr
@@ -525,7 +525,7 @@ def test_s112_an_unknown_lock_table_exits_78(
 def test_s114_a_relative_config_consent_does_not_arm_a_sibling_repo(
     two_projects, registry: str, unique_repo: str
 ) -> None:
-    """**S-114 / C-118.** `grim --config grimoire.toml hook allow` in repo A,
+    """**S-114 / C-118.** `grim --config grimoire.toml consent allow` in repo A,
     then `grim --config grimoire.toml install` in repo B (same `$GRIM_HOME`,
     same relative spelling): B stays unconsented and arms nothing, while A arms."""
     hook = _publish_hook(unique_repo)
@@ -542,7 +542,7 @@ def test_s114_a_relative_config_consent_does_not_arm_a_sibling_repo(
         )
         runner.run("--config", "grimoire.toml", "lock")
 
-    runner_a.run("--config", "grimoire.toml", "hook", "allow")
+    runner_a.run("--config", "grimoire.toml", "consent", "allow")
     runner_a.run("--config", "grimoire.toml", "install")
     runner_b.run("--config", "grimoire.toml", "install")
 

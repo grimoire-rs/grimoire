@@ -38,7 +38,7 @@ rather than assuming.
 > resolves, locks, installs, and reports today; **arming is gated twice**:
 > `options.experimental.hooks` must be true (`false` unless you set it,
 > config-only — no environment variable overrides it) **and** the workspace
-> must have consented (`grim hook allow`, `grim add`, or an accepted prompt;
+> must have consented (`grim consent allow`, `grim add`, or an accepted prompt;
 > global scope is always consented). `grim install` and `grim update` never
 > grant consent. So adding a hook gives you a declaration, a lock pin, and a
 > materialized payload tree, and nothing fires until both gates clear.
@@ -109,7 +109,7 @@ To verify a pre-built grim release archive's build provenance:
 | `grim rate` | Vote on an artifact through the index's rating forge | [registries](references/registries.md) |
 | `grim mcp` | Run a local STDIO MCP server for AI agent integration | [registries](references/registries.md) |
 | `grim hook list` | Report every declared hook with its tier, events, and per-client arming state | [consume](references/consume.md#hooks) |
-| `grim hook allow` / `grim hook revoke` (alias `deny`) | Record or remove this workspace's consent to arm its hooks and apply its settings packages; `grim consent` is an alias of `grim hook` | [consume](references/consume.md#hooks) |
+| `grim consent allow` / `grim consent revoke` (alias `deny`) | Record or remove this workspace's consent to arm its hooks, apply its settings packages and write its mods | [consume](references/consume.md#hooks) |
 | `grim build` | Validate and pack locally, no push | [publish](references/publish.md) |
 | `grim release` | Validate, pack, push with cascade tags | [publish](references/publish.md) |
 | `grim publish` | Batch-release packages from a `publish.toml` manifest | [publish](references/publish.md) |
@@ -133,8 +133,8 @@ To verify a pre-built grim release archive's build provenance:
 > `--no-git` suppresses every derived annotation. Confirm with
 > `grim release --help`.
 >
-> **`grim hook` has three subcommands:** `list`, `allow` and `revoke` (alias
-> `deny`). Hooks fire through a separate native `grim-hook` launcher that
+> **`grim hook` has one subcommand, `list`;** consent is `grim consent allow`
+> and `grim consent revoke` (alias `deny`). Hooks fire through a separate native `grim-hook` launcher that
 > `grim install` writes to `$GRIM_HOME/hooks/`; clients run it, a person does
 > not. After upgrading grim, re-run `grim install` in each workspace that uses
 > hooks, or that workspace's hooks stay quiet.

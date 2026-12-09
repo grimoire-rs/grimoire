@@ -363,7 +363,7 @@ def test_an_uninstall_beside_an_old_grim_dependent_names_no_lock_for_a_gatekeepe
     write_config(project_dir, skills={"m": m.fq}, hooks={"gate": gate.fq})
     current.run("config", "set", "options.experimental.hooks", "true")
     old.run("lock")
-    current.run("hook", "allow")
+    current.run("consent", "allow")
     current.run("install")
     old.run("add", "--no-install", "--name", "p", p.fq)
     _store_requires(current, tmp_path, p)

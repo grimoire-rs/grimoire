@@ -49,8 +49,8 @@ so a declaration alone never changes a harness's settings. Global scope is
 always consented and writes no record.
 
 Consent shares the workspace record that hooks use, under the unprefixed
-entries `<binding>@<registry>/<repository>`. `grim hook allow` records
-consent for the hooks and settings the workspace declares. `grim hook revoke`
+entries `<binding>@<registry>/<repository>`. `grim consent allow` records
+consent for the hooks and settings the workspace declares. `grim consent revoke`
 removes it and leaves every written value in place.
 
 `--trust-workspace` and `--no-trust-workspace` answer for one run of `add`,

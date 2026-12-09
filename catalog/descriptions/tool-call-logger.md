@@ -29,8 +29,7 @@ hashes for integrity.
 
 Installing this changes nothing until you turn hooks on deliberately. They
 are off behind the `[options.experimental] hooks` feature flag and gated
-again by your workspace's own consent (`grim hook allow`). Since grim 0.16.0,
-`grim consent allow` is the same command. Until both allow it,
+again by your workspace's own consent (`grim consent allow`). Until both allow it,
 `grim install` skips the hook with a warning and `grim status` names the
 gate that is still closed.
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Grimoire Authors
 
-//! `grim hook revoke` — withdraw this checkout's consent, hooks and settings
+//! `grim consent revoke` — withdraw this checkout's consent, hooks and settings
 //! packages alike: they share one record, and this removes it.
 //!
 //! The undo half of [`super::allow`]. Immediately effective in the sense that
@@ -30,12 +30,12 @@ use crate::context::Context;
 use crate::hook::consent::{self, Revoked};
 use crate::oci::ArtifactKind;
 
-/// `grim hook revoke` arguments.
+/// `grim consent revoke` arguments.
 #[derive(Debug, Args)]
 pub struct RevokeArgs {
     /// The directory whose workspace to revoke (default: the current one)
     ///
-    /// Resolved by the same walk-up `grim hook allow` uses, so the two commands
+    /// Resolved by the same walk-up `grim consent allow` uses, so the two commands
     /// always name the same workspace.
     pub path: Option<PathBuf>,
 }

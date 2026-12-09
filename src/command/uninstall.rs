@@ -684,7 +684,7 @@ impl Unregistered {
     /// steps, which `grim status` does not show as stale, the install exits 65
     /// until those steps are done, so they come first: named here, the lock is the
     /// move the note warns of. When the consent record misses a declared hook, a
-    /// plain install arms nothing and disarms every hook, so `grim hook allow`
+    /// plain install arms nothing and disarms every hook, so `grim consent allow`
     /// comes before it, and the remedy says that command also consents to every
     /// locked settings package, which the install then applies.
     pub(crate) fn remedy(&self, grim: &Invocation, notes: &[crate::lock::edit::EditNote]) -> String {
@@ -703,7 +703,7 @@ impl Unregistered {
         };
         let consent = if self.unconsented {
             format!(
-                "run `{grim} hook allow` before the install, because the consent record misses a declared hook \
+                "run `{grim} consent allow` before the install, because the consent record misses a declared hook \
                  and a plain install disarms every hook; that command consents to every locked hook and \
                  settings package, and the install applies the enabled ones; "
             )
@@ -1835,18 +1835,20 @@ mod tests {
         let beside = drifted.remedy(&grim, &[EditNote::unwalked_for(&grim, "m", "p")]);
 
         for remedy in [&plain, &beside] {
-            let allow = remedy.find("run `grim hook allow` before the install").expect(remedy);
+            let allow = remedy
+                .find("run `grim consent allow` before the install")
+                .expect(remedy);
             let install = remedy.find("`grim install` restores it").expect(remedy);
             assert!(allow < install, "{remedy}");
             assert!(remedy.contains("disarms every hook"), "{remedy}");
-            // `hook allow` records every locked hook and settings key, so the install it
+            // `consent allow` records every locked hook and settings key, so the install it
             // precedes applies the settings packages the lock holds too.
             let clause = "that command consents to every locked hook and settings package, and the install applies the enabled ones";
             assert!(remedy.contains(clause), "{remedy}");
             assert!(allow < remedy.find(clause).unwrap(), "{remedy}");
         }
         assert!(
-            plain.starts_with("if the lock is stale, run `grim lock` first; run `grim hook allow`"),
+            plain.starts_with("if the lock is stale, run `grim lock` first; run `grim consent allow`"),
             "{plain}"
         );
         assert!(beside.starts_with("follow the steps of the note"), "{beside}");

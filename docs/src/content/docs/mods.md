@@ -338,7 +338,7 @@ A record under `$GRIM_HOME/hooks/consent/` is never honoured. Grim deletes it
 at each write and revoke when its `workspace` field names this workspace. Each
 linked worktree and each moved checkout consents on its own.
 
-`grim consent list` still lists hooks only.
+`grim hook list` still lists hooks only.
 
 ## Where grim writes {#files}
 
@@ -406,7 +406,7 @@ mod of the scope. `--client` narrows writes, never the disarm half. A client
 that `[options].clients` no longer names is disarmed at the next converging
 command. Disarm needs no network and runs when another row failed.
 
-`status`, `lock`, `remove`, `consent allow|revoke|list`, `hook list`, `export`,
+`status`, `lock`, `remove`, `consent allow|revoke`, `hook list`, `export`,
 `fetch` and the MCP tools never converge mods.
 
 `grim install` and `grim update` report a mod they wrote as `installed`,

@@ -419,7 +419,7 @@ impl HookPolicy {
                 self.invocation
             )),
             Some(Arming::ConsentRequired) => Some(format!(
-                "hooks from '{}' have not been consented; run `{} hook allow`",
+                "hooks from '{}' have not been consented; run `{} consent allow`",
                 self.workspace.display(),
                 self.invocation
             )),
@@ -460,14 +460,16 @@ pub fn not_armed_message(kind: ArtifactKind, reason: NotArmedReason, grim: &Invo
                                               cannot be trusted; serve it over HTTPS or pass --trust-hooks"
             .to_string(),
         NotArmedReason::ConsentDrifted => {
-            format!("this workspace declares hooks it was not consented for; re-run `{grim} hook allow` to review them")
+            format!(
+                "this workspace declares hooks it was not consented for; re-run `{grim} consent allow` to review them"
+            )
         }
         NotArmedReason::NoTtyToAsk => format!(
             "this workspace has not been consented for hooks and there is no terminal to ask on; \
-             run `{grim} hook allow` or pass --trust-hooks"
+             run `{grim} consent allow` or pass --trust-hooks"
         ),
         NotArmedReason::ConsentDeclined => format!(
-            "hook consent for this workspace was declined; run `{grim} hook allow` or pass --trust-hooks to arm them"
+            "hook consent for this workspace was declined; run `{grim} consent allow` or pass --trust-hooks to arm them"
         ),
     }
 }
@@ -1504,7 +1506,7 @@ mod tests {
         assert_eq!(
             message,
             "this workspace has not been consented for hooks and there is no terminal to ask on; \
-             run `grim hook allow` or pass --trust-hooks"
+             run `grim consent allow` or pass --trust-hooks"
         );
         assert_eq!(
             not_armed_message(ArtifactKind::Hook, NotArmedReason::FlagDenied, &Invocation::WALKED),
@@ -1542,7 +1544,7 @@ mod tests {
         .policies();
         assert_eq!(
             asking.hooks.refusal_reason("guard", &guard()).as_deref(),
-            Some("hooks from '/w/proj' have not been consented; run `grim hook allow`")
+            Some("hooks from '/w/proj' have not been consented; run `grim consent allow`")
         );
         assert_eq!(
             asking.settings.refusal_reason("team", &team()).as_deref(),

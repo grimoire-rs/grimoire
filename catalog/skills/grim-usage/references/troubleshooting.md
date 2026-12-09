@@ -424,18 +424,18 @@ Work through it in this order:
 2. **This workspace's consent.** A separate question from the flag, and one
    no config file answers. Consent is a machine-local record under
    `$GRIM_HOME/consent/`, one file per workspace, and only three
-   things write one: `grim hook allow`, `grim add`, and a prompt you
+   things write one: `grim consent allow`, `grim add`, and a prompt you
    accepted. `grim install` deliberately does not — which is why a hook that
    arrived with a `git clone` reports `workspace-not-consented` however many
-   times you re-run install. `grim hook allow` is the fix, and also for an
+   times you re-run install. `grim consent allow` is the fix, and also for an
    offline bundle member your local store does not list, because `add` records
    consent only for what that run resolved. A failed `grim add` needs no
-   `hook allow`: it records its consent ahead of the install.
+   `consent allow`: it records its consent ahead of the install.
 
    A record you *do* have can still be out of date. Declaring a new hook,
    binding one under a new name, or pulling one from a new repository is
    **drift**: arming stops and the cause reads `consent-drifted`, with the
-   message naming the entry that is new. Re-run `grim hook allow` to widen
+   message naming the entry that is new. Re-run `grim consent allow` to widen
    the record. A version bump of a hook you already consented to is
    deliberately not drift and never re-asks.
 
@@ -443,7 +443,7 @@ Work through it in this order:
    registry host is not loopback and is reached over plain HTTP — no record
    overrides that, only `--trust-workspace` (alias `--trust-hooks`) on the
    invocation. And global scope
-   is always consented: `grim hook allow --global` exits **64** because
+   is always consented: `grim consent allow --global` exits **64** because
    there is no record to write, not because the write failed.
 3. **The client.** Ten of nineteen clients name a hook surface:
    Claude, Codex, Copilot, Qoder, Droid, Cursor, Junie, Antigravity, Gemini CLI,
@@ -507,8 +507,7 @@ Work through it in this order:
    for global scope). Cause `feature-flag-off` while it is unset.
 2. **This workspace's consent**, at project scope only. The hook consent
    record covers settings too, so the causes are the same:
-   `workspace-not-consented` and `consent-drifted`. `grim hook allow` (alias
-   `grim consent allow`) fixes both; `--trust-workspace` answers for one run.
+   `workspace-not-consented` and `consent-drifted`. `grim consent allow` fixes both; `--trust-workspace` answers for one run.
 3. **The settings causes**, from the same [closed set][hook-arming]:
    `no-applicable-settings` (nothing in the package applies to the selected
    client; select one it covers), `client-config-absent` (the harness's own

@@ -5,7 +5,7 @@ consented workspace.
 
 `remove` keeps the install record and the payload, so convergence must arm
 only what the lock still declares. The workspace is consented through
-`grim hook allow`: without a consent record the follow-up install disarms
+`grim consent allow`: without a consent record the follow-up install disarms
 everything for the wrong reason and hides the bug.
 """
 
@@ -114,7 +114,7 @@ def test_remove_then_install_disarms_the_removed_hook(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert _armed(runner) == ["fmt-gate", "shell-guard"] and _claude_marked(
         project_dir
@@ -163,7 +163,7 @@ def test_a_hook_line_deleted_by_hand_disarms_after_an_offline_lock(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     assert _armed(runner) == ["fmt-gate", "shell-guard"], "precondition: both arm"
     [token] = json.loads(_table(runner).read_text(encoding="utf-8"))["roots"]

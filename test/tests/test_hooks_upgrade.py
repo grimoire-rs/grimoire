@@ -252,7 +252,7 @@ def _gatekeeper_beside_a_skill(grim_at, project_dir: Path, unique_repo: str):
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     return runner
 
@@ -393,7 +393,7 @@ def test_s008_a_directory_at_the_launcher_path_is_never_reaped(
     runner = grim_at(project_dir)
     runner.run("config", "set", "options.experimental.hooks", "true")
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     occupied = Path(runner.grim_home) / "hooks" / "grim-hook"
     (occupied / "payload").mkdir(parents=True)
     (occupied / "payload" / "hook.toml").write_text(

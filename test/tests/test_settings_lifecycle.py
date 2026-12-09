@@ -1764,7 +1764,7 @@ def test_add_refuses_a_conflict_before_it_saves(
     team = _package(unique_repo, "team", {"claude": {"model": "sonnet"}})
     clash = _package(unique_repo, "clash", {"claude": {"model": "opus"}})
     runner = _workspace(grim_at, project_dir, tmp_path / "s", {"team": team})
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     target = project_dir / LOCAL
     held = target.read_bytes()

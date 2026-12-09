@@ -101,7 +101,7 @@ pub enum CommandError {
     #[error("{0}")]
     ConfigValue(String),
 
-    /// `grim hook allow` / `grim hook revoke` was asked to act on a scope
+    /// `grim consent allow` / `grim consent revoke` was asked to act on a scope
     /// that carries no consent record (exit 64).
     ///
     /// Global scope is permanently consented — `$GRIM_HOME/grimoire.toml` is

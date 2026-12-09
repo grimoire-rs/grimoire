@@ -232,7 +232,7 @@ def test_c152a_flag_off_from_clean_writes_nothing_hook_related(
 def test_c152b_flag_off_reaps_registrations_and_keeps_payload_launcher_consent(
     grim_at, project_dir: Path, registry: str, unique_repo: str
 ) -> None:
-    """Genuinely armed at both scopes (project consented by `grim hook allow`,
+    """Genuinely armed at both scopes (project consented by `grim consent allow`,
     global always consented), then flag off + `grim install` at both scopes.
 
     Removed: every grim element in every hook surface, every dispatch row.
@@ -251,7 +251,7 @@ def test_c152b_flag_off_reaps_registrations_and_keeps_payload_launcher_consent(
     runner.run("config", "set", FLAG, "true")
     runner.run("config", "set", FLAG, "true", "--global")
     runner.run("add", "--kind", "hook", hook.fq, "--no-trust-hooks")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     runner.run("install")
     runner.run("install", "--global")
 

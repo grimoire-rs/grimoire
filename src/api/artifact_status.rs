@@ -135,7 +135,7 @@ pub enum HookArmingCause {
     /// cloned repository can flip it.
     FeatureFlagOff,
     /// This workspace has no consent record. Consent is recorded per
-    /// **checkout**, machine-local, by an explicit gesture (`grim hook allow`,
+    /// **checkout**, machine-local, by an explicit gesture (`grim consent allow`,
     /// `grim add`, or an accepted prompt) — never by `grim install`, which
     /// materializes what is already declared. **This is T3's reported state**:
     /// a fresh clone of a repository declaring hooks lands here, arms nothing,
@@ -345,7 +345,7 @@ impl HookArmingCause {
             // already consented to consent again with no hint of what changed.
             Self::WorkspaceNotConsented => {
                 format!(
-                    "hooks declared by this workspace have not been consented; run {grim} hook allow here, \
+                    "hooks declared by this workspace have not been consented; run {grim} consent allow here, \
                      then re-run {grim} install. Consent is per checkout and machine-local, so consenting \
                      in one clone grants nothing to another"
                 )
@@ -766,7 +766,7 @@ mod tests {
     /// exempt by name.
     ///
     /// The allowlist is the remedy *vocabulary*, and it grew when consent moved
-    /// from the registry to the workspace: `grim hook allow` is now the answer
+    /// from the registry to the workspace: `grim consent allow` is now the answer
     /// to two causes, and the transport gate's answer is neither a grim command
     /// nor a client action but a change to how the registry is served. Widening
     /// this list is the honest way to record that; matching any substring would
@@ -775,7 +775,7 @@ mod tests {
     fn every_actionable_cause_names_a_remedy() {
         const REMEDIES: &[&str] = &[
             "grim install",
-            "grim hook allow",
+            "grim consent allow",
             "/hooks",
             "--trust-hooks",
             "over HTTPS",

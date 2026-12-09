@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The Grimoire Authors
 
-//! `grim hook` — the user-facing inventory (`list`) and the workspace consent
-//! commands (`allow`, `revoke`).
+//! `grim hook` — the user-facing inventory (`list`). The workspace consent
+//! commands (`allow`, `revoke`) live under `grim consent`.
 //!
 //! The dispatcher runtime is not a `grim` verb: it is the separate `grim-hook`
 //! launcher binary (`crates/grim-hook`), built on `grimoire-hook-core`, which a
@@ -21,14 +21,12 @@
 //! - **C-009**: no digest primitive. `resolved_digest` is provenance carried into
 //!   the audit record, never recomputed on the hot path (N2 is a non-goal).
 //!
-//! `list`, `allow` and `revoke` are exempt from the first: describing or
+//! `list` and the `consent` verbs are exempt from the first: describing or
 //! recording against the resolved scope is their whole job. The tests read code
 //! lines only, so doc comments can name the forbidden symbols to explain them.
 
-pub mod allow;
 pub mod list;
 pub mod projector;
-pub mod revoke;
 #[cfg(test)]
 mod std_parity;
 
@@ -48,23 +46,12 @@ pub enum HookCommand {
     /// List declared hooks with their tiers, events, and per-client arming
     /// state.
     List(list::ListArgs),
-    /// Consent to the hooks and settings this workspace declares.
-    Allow(allow::AllowArgs),
-    /// Withdraw this workspace's consent to hooks and settings.
-    ///
-    /// Aliased `deny`, because that is the name `direnv` gives the identical
-    /// operation — there, `revoke` is itself an alias of `deny`, and both mean
-    /// "remove the authorization". A user arriving from the tool this design
-    /// cites should not have to learn which of the two words grim picked.
-    ///
-    /// The alias does **not** introduce a durable "no". There are three consent
-    /// states, not four: absent, granted, drifted. Denying and never having
-    /// answered are the same state on purpose — the default is already deny, so
-    /// a recorded refusal would buy silence rather than safety, and silently
-    /// withholding with no reported cause is the one direction the arming
-    /// report never takes.
-    #[command(alias = "deny")]
-    Revoke(revoke::RevokeArgs),
+    // Removed spelling kept as an error that names the new command; delete with 1.0.0.
+    #[command(hide = true)]
+    Allow(crate::command::consent::MovedArgs),
+    // Removed spelling kept as an error that names the new command; delete with 1.0.0.
+    #[command(hide = true, alias = "deny")]
+    Revoke(crate::command::consent::MovedArgs),
 }
 
 #[cfg(test)]
@@ -223,8 +210,8 @@ mod tests {
         // through `hook::consent`, which owns the one hashing seam.
         for (file, source) in [
             ("hook/list.rs", include_str!("hook/list.rs")),
-            ("hook/allow.rs", include_str!("hook/allow.rs")),
-            ("hook/revoke.rs", include_str!("hook/revoke.rs")),
+            ("consent/allow.rs", include_str!("consent/allow.rs")),
+            ("consent/revoke.rs", include_str!("consent/revoke.rs")),
         ] {
             let body = code_lines(source);
             for (needle, why) in HASHING {

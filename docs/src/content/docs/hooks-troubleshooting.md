@@ -28,10 +28,10 @@ To fix it, clear the cause the Detail column names:
 
 - For `feature-flag-off`, run `grim config set options.experimental.hooks true`,
   then `grim install`. For a global hook, add `--global` to both commands.
-- For `workspace-not-consented`, run `grim hook allow` in the project directory,
+- For `workspace-not-consented`, run `grim consent allow` in the project directory,
   then `grim install`. A fresh clone always starts here, because consent never
   travels with a repository.
-- For `consent-drifted`, read the hooks the warning lists. Run `grim hook allow`
+- For `consent-drifted`, read the hooks the warning lists. Run `grim consent allow`
   if you want them, then `grim install`.
 
 In CI, pass `--trust-workspace` to `grim install` instead of writing a record.

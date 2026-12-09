@@ -11,7 +11,7 @@
 //! contract. This module is where two of the three live — the interactive prompt
 //! ([`resolve`]) and the declaration gesture ([`gesture`], reached from
 //! [`resolve_for_add`] and from the TUI's declaring Install, `grim add`'s TUI
-//! form) — and `grim hook allow` is the third. Nothing else may write a consent
+//! form) — and `grim consent allow` is the third. Nothing else may write a consent
 //! record.
 //!
 //! Nothing here is reachable from a read-only command. `grim status`,
@@ -37,7 +37,7 @@
 //! attacker T3, whose threat-model entry is one sentence: *"The user is not
 //! vouching for a repo by cloning it."*
 //!
-//! ## `grim add` unions; `grim hook allow` replaces
+//! ## `grim add` unions; `grim consent allow` replaces
 //!
 //! [`resolve_for_add`] consents to **only the hooks and settings packages the
 //! added reference newly brought in**, unioned onto whatever the record already
@@ -45,7 +45,7 @@
 //! the front door:
 //! a workspace carrying an unconsented hook `A` would consent to it the moment
 //! the user typed `grim add B`, whether `B` is a bundle, a skill that requires
-//! `A`, or `A`'s own sibling. `grim hook allow` is the gesture that takes the
+//! `A`, or `A`'s own sibling. `grim consent allow` is the gesture that takes the
 //! whole set, because that is the one the user is shown.
 //!
 //! ## `grim add` records ahead of its install
@@ -95,7 +95,7 @@ use super::scope_resolution::ResolvedScope;
 const GATED_KINDS: [ArtifactKind; 3] = [ArtifactKind::Hook, ArtifactKind::Settings, ArtifactKind::Mod];
 
 /// Every consent entry `lock` declares, of every gated kind and whatever the
-/// flags say: what `grim hook allow` reviews, so turning a flag on later asks
+/// flags say: what `grim consent allow` reviews, so turning a flag on later asks
 /// nothing about a package already reviewed.
 ///
 /// A path source contributes nothing: it has no registry pin, cannot arm on any
@@ -841,7 +841,7 @@ pub fn recorded_hooks(site: &ConsentSite<'_>) -> BTreeSet<String> {
 /// **Union, never replace.** [`gesture`] passes only what the added
 /// reference brought in, and [`resolve`] passes the lock it was given; in both
 /// cases an entry the record already carries must survive, and an entry neither
-/// knows about must not be invented. `grim hook allow` is the one caller that
+/// knows about must not be invented. `grim consent allow` is the one caller that
 /// deliberately takes the whole declared set — it writes through
 /// [`consent::record`] directly, because replacing is exactly what an explicit
 /// review gesture should do.
@@ -1009,7 +1009,7 @@ mod tests {
         assert!(!project.arms(&policy.hooks, "b"));
         assert!(!project.arms(&policy.hooks, "x"));
         let logs = capture.text();
-        assert!(logs.contains("'x'") && logs.contains("grim hook allow"), "{logs}");
+        assert!(logs.contains("'x'") && logs.contains("grim consent allow"), "{logs}");
     }
 
     /// Global scope keeps no record, so an uncovered declared hook is not drift
@@ -1035,7 +1035,7 @@ mod tests {
 
         assert!(project.arms(&policy.hooks, "a"));
         assert!(project.arms(&policy.hooks, "b"));
-        assert!(!capture.text().contains("grim hook allow"), "{}", capture.text());
+        assert!(!capture.text().contains("grim consent allow"), "{}", capture.text());
     }
 
     #[cfg(unix)]
@@ -1075,7 +1075,7 @@ mod tests {
         assert!(!project.arms(&policy.hooks, "fresh"));
     }
 
-    /// A bare `grim hook allow` followed from another directory consents
+    /// A bare `grim consent allow` followed from another directory consents
     /// whichever workspace that directory walks up to, not this one.
     #[test]
     fn a_failed_write_names_the_runs_own_grim_in_its_remedy() {
@@ -1089,8 +1089,8 @@ mod tests {
         resolve_for_add(&project.ctx, &project.scope, &project.lock, &hooks(&["fresh"]), None).unwrap();
 
         let logs = capture.text();
-        assert!(logs.contains(&format!("then run {grim} hook allow")), "{logs}");
-        assert!(!logs.contains("then run grim hook allow"), "{logs}");
+        assert!(logs.contains(&format!("then run {grim} consent allow")), "{logs}");
+        assert!(!logs.contains("then run grim consent allow"), "{logs}");
     }
 
     #[test]

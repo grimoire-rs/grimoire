@@ -675,7 +675,7 @@ it is stored as one literal glob. Read the true array from `--format json`.
 | `context` | `{version, scope, workspace, config_path, config_exists, lock_path, lock_exists, lock_error, state_path, grim_home, offline, offline_source, clients, registries, default_registry}`; `registries[]` is `{alias, url, kind, default, authenticated, include, exclude, insecure, catalog}` — `include`/`exclude` are that source's authored [browse-filter](./configuration.md#browse-filters) globs in declaration order, always-present arrays, `[]` when unfiltered and `[]` for every entry under `--registry` (a forced browse set carries no filter); `insecure` is that entry's authored [plain-HTTP](./configuration.md#plain-http-registries) opt-in, not the effective transport (a host reached over HTTP through the loopback default or `GRIM_INSECURE_REGISTRIES` reports `false`); `catalog` is that source's sync state, `{built_at, entries, layout, generation, fallbacks, failures, last_error, retry_after}`, read from the cached sidecar with no request, or `null` when none is readable (`layout` is `flat`, `anchored` or `null`; `generation` is `null` without an adopted root; `retry_after` is grim's own backoff deadline as an RFC 3339 UTC timestamp or `null`, not the server's raw `Retry-After` value); see [grim context][commands-context] | `offline_source`: `flag`, `env`, or null; `lock_error`: why an existing lock is unreadable, or null |
 | `describe` | `{ref, digest, kind, name, title, description, has_description, summary, version, license, repository, revision, created, authors, vendor, url, documentation, compatibility, support, keywords, deprecated, replaced_by, tags, annotations, compression, requires, serves}` — every field always present; `kind` is `null` for a foreign manifest; `has_description` is a boolean (whether the repository carries a [description companion](./publishing.md#description-companion), derived from the tag listing at zero extra network cost); `support` is an object `{issues, chat, contact, security}` read from that companion's manifest, every field `null` when the repository publishes none ([support channels](./publishing.md#support-channels)); `compatibility` is skill-only and `null` for every other kind; `keywords`/`tags` are `[]` when none; `annotations` is the verbatim manifest map; `compression` is `"none"`, `"gzip"` or `null` — see [below](#describe-compression); `requires` is the artifact's declared dependencies as `[{kind, name, id}]`, sorted by kind (skill, rule, agent, bundle, mcp, hook, settings, mod) then name, each `id` exactly as published (a relative `./x:1` stays relative), `[]` when it declares none (a bundle's members are not listed here), and `null` for a foreign manifest or a layer layout this grim does not read; a present but unreadable requires layer fails the whole call with exit `65` rather than reporting a partial list; see [grim describe][commands-describe] | — |
 | `fetch` | Tri-shaped by flags — content, description bundle, or digest probe — see [the fetch exception](#fetch) | — |
-| [`hook allow`][cmd-hook] / [`hook revoke`][cmd-hook] | `{workspace, action, hooks, record}` (experimental) — `hooks` is the sorted `<binding>@<registry>/<repository>` set consent now covers, `[]` after a revoke and for a workspace declaring none; `record` is the consent file's own path, `null` when none was written or one was removed. A settings or mod package appears in the same `hooks` array as an unprefixed `<binding>@<registry>/<repository>` entry, whatever the flags say. The `consent` alias (`grim consent allow`, `grim consent revoke`) prints the same report | `action`: `consented`, `revoked`, `not-consented` |
+| [`consent allow`][cmd-consent] / [`consent revoke`][cmd-consent] | `{workspace, action, hooks, record}` (experimental) — `hooks` is the sorted `<binding>@<registry>/<repository>` set consent now covers, `[]` after a revoke and for a workspace declaring none; `record` is the consent file's own path, `null` when none was written or one was removed. A settings or mod package appears in the same `hooks` array as an unprefixed `<binding>@<registry>/<repository>` entry, whatever the flags say. | `action`: `consented`, `revoked`, `not-consented` |
 
 ### The `rate` report's `host_source` field {#rate-host-source}
 
@@ -800,7 +800,7 @@ carries an `arming` array beside `state`. Each element is one client's verdict:
 {
   "client": "claude",
   "cause": "workspace-not-consented",
-  "message": "hooks declared by this workspace have not been consented; run grim hook allow here, then re-run grim install. Consent is per checkout and machine-local, so consenting in one clone grants nothing to another",
+  "message": "hooks declared by this workspace have not been consented; run grim consent allow here, then re-run grim install. Consent is per checkout and machine-local, so consenting in one clone grants nothing to another",
   "transient": false
 }
 ```
@@ -823,7 +823,7 @@ after the table says.
 | `gated` | `feature-flag-off` | `[options.experimental] hooks` is not enabled for this scope, or `settings` on a settings row. |
 | `gated` | `client-has-no-hook-surface` | This client has no hook surface at this scope at all — the declined path, not a failure. |
 | `untrusted` | `client-trust-pending` | Armed, but the client has not approved the registration yet. Codex requires an interactive `/hooks` approval and skips an unapproved hook silently. Grim reads Codex's own approval record in `$CODEX_HOME/config.toml` (global scope), so a hook Codex has approved reports no cause. An approval record that is absent, stale or unreadable keeps this one. |
-| `gated` | `workspace-not-consented` | This workspace carries no consent record. Cloning a repository never carries one; `grim hook allow` writes it, as does its alias `grim consent allow`. |
+| `gated` | `workspace-not-consented` | This workspace carries no consent record. Cloning a repository never carries one; `grim consent allow` writes it. |
 | `gated` | `consent-drifted` | A record exists, but the workspace now declares a hook or settings package it does not cover — a new binding, or one from a new repository. The `message` names the new entry. A version bump of an already-consented artifact is deliberately **not** drift. |
 | `not-armed` | `insecure-transport` | The pinned registry host is not loopback and is reached over plain HTTP, where the first resolution that produces the digest pin is itself attacker-influenceable. Independent of consent, and answerable only by `--trust-workspace` (alias `--trust-hooks`). |
 | `not-armed` | `grim-home-relative` | `GRIM_HOME` is a relative path, so the dispatch table, or on a settings row the settings record, would resolve inside the repository. |
@@ -889,7 +889,7 @@ unknown to this consumer". Show `message` rather than erroring.
 [`install`](#report-shapes) rows (D-9, D-20). `arming` and three new
 `state` tokens (`gated`, `not-armed`, `untrusted`) on
 [`status`](#report-shapes) rows. The [`hook list`](#report-shapes) report,
-and the [`hook allow` and `hook revoke`](#shapes-single) reports.
+and the [`consent allow` and `consent revoke`](#shapes-single) reports.
 `grim schema`/`grim build`/`grim publish` gaining `hook` as a kind (D-14).
 
 The settings kind adds no `state` token. It reuses `arming`, and adds five
@@ -1408,6 +1408,7 @@ can ship in a minor release.
 [stability-forward]: ./stability.md#limitations-forward-compat
 [browse-filters]: ./configuration.md#browse-filters
 [cmd-hook]: ./commands.md#hook
+[cmd-consent]: ./commands.md#consent
 
 <!-- external -->
 [clap]: https://docs.rs/clap/latest/clap/

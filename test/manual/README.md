@@ -744,7 +744,7 @@ consent says *this workspace* may arm what it declares:
 ```sh
 grim config set options.experimental.hooks true
 grim install                          # still gated: cause "workspace-not-consented"
-grim hook allow                       # writes $GRIM_HOME/consent/<workspace-key>.json
+grim consent allow                       # writes $GRIM_HOME/consent/<workspace-key>.json
 grim install                          # now it arms: "updated  claude (observer)"
 grim hook list
 ```
@@ -755,7 +755,7 @@ no per-registry shape — it is a plain config-only boolean,
 registry-keyed**: the record names this checkout by absolute path and lists
 the hook set it covers as `<binding>@<registry>/<repository>` (no tag, no
 digest), so a cloned `grimoire.toml` declares hooks and arms nothing until
-someone at the keyboard runs `grim hook allow` here. `--trust-hooks` on
+someone at the keyboard runs `grim consent allow` here. `--trust-hooks` on
 `install`/`update`/`add` answers the same question for one invocation only and
 writes no record.
 
@@ -843,12 +843,12 @@ echo "$P" | "$GRIM_HOME/hooks/grim-hook" claude PreToolUse deadbeef; echo "exit=
 The table is always the `dispatch.json` beside the launcher, whatever the
 working directory or environment says, so a repository cannot supply its own.
 
-**g. Revoking.** `grim hook revoke` (alias `deny`) withdraws the workspace's
+**g. Revoking.** `grim consent revoke` (alias `deny`) withdraws the workspace's
 consent record; the next converging command disarms — there is no runtime
 kill switch, only a deferred one:
 
 ```sh
-grim hook revoke                      # removes $GRIM_HOME/consent/<workspace-key>.json
+grim consent revoke                      # removes $GRIM_HOME/consent/<workspace-key>.json
 grim install                          # both hooks skipped
 grim status --format json | jq -c '[.items[] | select(.kind=="hook") | {name, state}]'
 grim uninstall hook tool-logger       # reaps the dispatch row AND the registration
@@ -859,9 +859,9 @@ grim uninstall hook tool-logger       # reaps the dispatch row AND the registrat
 ```
 
 The reported `cause` is `workspace-not-consented` — the same cause a checkout
-that never ran `grim hook allow` reports, because revoked and never-granted are
+that never ran `grim consent allow` reports, because revoked and never-granted are
 the same state on purpose (there are three consent states, not four: absent,
-granted, drifted). Restore the rig with `grim hook allow`.
+granted, drifted). Restore the rig with `grim consent allow`.
 
 > **A grim hook is defence in depth, never a security boundary.** `write-guard`
 > is a demonstration: its check is a substring match that any rewording evades,
@@ -968,7 +968,7 @@ the question instead (`[y/N]`). `y` records consent for this checkout, as
 record. `grim add` also counts as the user's own consent, which is why
 `grim add <ref>` in a project with the flag on installs at once.
 
-**b. Consent, then install.** `grim consent allow` (alias of `grim hook allow`)
+**b. Consent, then install.** `grim consent allow`
 records the answer for this checkout under `$GRIM_HOME/consent/`:
 
 ```sh

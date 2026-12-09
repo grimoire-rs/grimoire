@@ -261,7 +261,7 @@ def test_an_artifact_whose_every_entry_is_declined_reads_not_armed_on_both_surfa
     has no lossless regex form. So
     nothing is armed for this artifact at all, and both surfaces must say so.
 
-    Trust is granted the durable way — `grim hook allow` on the workspace —
+    Trust is granted the durable way — `grim consent allow` on the workspace —
     rather than with `--trust-hooks`, because a per-invocation grant does not
     persist, and this test wants a plain re-install (no flag) to still exercise
     the decline path.
@@ -287,7 +287,7 @@ def test_an_artifact_whose_every_entry_is_declined_reads_not_armed_on_both_surfa
     )
     runner = grim_at(project_dir)
     runner.run("lock")
-    runner.run("hook", "allow")
+    runner.run("consent", "allow")
     install = runner.run("install")
     assert "not registered" in install.stderr, install.stderr
 
