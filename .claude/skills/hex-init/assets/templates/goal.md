@@ -19,13 +19,16 @@ one.
 -->
 
 <!--
-Header contract: no State line, no cursor, no queue — progress is the
-ticks and the commits. Every section below is always present, in this
-order; an empty section keeps its heading and reads `None.`
+Header contract: no State line, no cursor — progress is the ticks and the
+commits. Every section below is always present, in this order; an empty
+section keeps its heading and reads `None.`
 `Source:` holds a PR or issue as its URL — a re-print re-derives the PR
 binding from it only as hex-loop `SKILL.md` § The goal file allows.
+`Spend cap:` is optional, a percent of the five-hour window or an amount in
+USD; `hex goal start` snapshots it and `hex goal status` reports it.
 -->
 Source: <pointer> · Written: <YYYY-MM-DD> by /hex-loop
+Spend cap: <p>% five-hour <optional, from the human's answer — delete the line when none>
 
 ## Definition of done
 
@@ -54,7 +57,7 @@ here (`#definition-of-done`), so this heading's text never changes.
   A skip with no reason is not green.
 - [ ] Deep verify passed (DONE block only) — evidence: the run URL and
   conclusion of the documented release-grade workflow
-  `<deep-verify workflow>`, dispatched only by /hex-finalize under C-813.
+  `<deep-verify workflow>`, dispatched only by /hex-finalize (`finalize.md` § Remote verification).
 
 ## Autonomy
 
@@ -79,7 +82,8 @@ says, and no section here adds an act or allowance.
 The doubt protocol — its single home; the prompt points here. With
 `follow-up-loc` set, /hex-loop writes step 6 as: "Findings whose fix
 exceeds `<N>` LOC of production code and are not part of this goal
-become follow-up issues."
+become follow-up issues when I9 grants opening issues, else § Would-be
+issues entries."
 -->
 
 Every doubt — an ambiguous requirement, a design question, a failure
@@ -87,19 +91,35 @@ with an unclear cause — runs this protocol:
 
 1. Delegate the research to a sub-orchestrator.
 2. Record question → research → decision in this file or in the PR.
-3. Defer to a GitHub issue only in hard cases — the research ends with no
-   decision, or the decision needs an act outside the grants; the issue
-   link is the recorded decision.
+3. Defer only in hard cases — the research ends with no decision, or the
+   decision needs an act outside the grants. Defer to an issue when I9
+   grants opening issues, else to a § Would-be issues entry; the issue
+   link or the entry is the recorded decision.
 4. Every doubt not deferred ends in an action.
 5. A pre-existing failure that blocks done is in scope and runs this
    protocol.
-6. Findings outside this goal's scope become follow-up issues.
+6. Findings outside this goal's scope become follow-up issues when I9
+   grants opening issues, else § Would-be issues entries.
 7. Secrets and credential-bearing logs are never written to any committed
    file, commit message, PR text, PR comment or review comment, or issue.
-   Security findings are never filed as issues:
+   Security findings are never filed as issues or would-be issues:
    this file records them by reference only — location and class, no
    secret value or exploit detail — and only the DONE block reports them
    in full.
+
+### Would-be issues
+
+<!--
+Without I9's issue grant (the default; hex-loop `SKILL.md` § Preferences
+hint owns the opt-in), deferrals and follow-ups land here instead of on
+the forge. One entry per deferral or follow-up, committed when added:
+`- <repo> · "<title>" · deferral | follow-up — <what, why, evidence pointer>`.
+The DONE block lists them all, each as a title plus a body ready to paste
+into an issue. /hex-retro's upstream drafts are not entries here; they
+follow hex-retro's own routing.
+-->
+
+None.
 
 ## Loop shape
 
