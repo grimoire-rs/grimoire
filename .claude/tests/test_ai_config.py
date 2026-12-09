@@ -105,6 +105,7 @@ VENDORED_SKILLS = frozenset(
         "docs-review",
         "hex-architect",
         "hex-core",
+        "hex-diagram",
         "hex-discuss",
         "hex-execute",
         "hex-finalize",
@@ -1136,6 +1137,7 @@ class TestAiConfigOverhaulPhase2:
         # Reference library, not a workflow — never auto-invoked; the hex
         # skills link into it.
         "hex-core": True,
+        "hex-diagram": False,
         "hex-discuss": False,
         "hex-execute": False,
         # Rewrites branch history. Upstream ships it auto-invocable to match
