@@ -57,6 +57,16 @@ harness's error message. For agents, cline, junie, zed, openclaw and
 goose, one claim: the re-check trigger in that domains.md row has not
 fired.
 
+Native fields (every depth that reads a harness's agent, skill or rule
+frontmatter or config keys). One claim per field the vendor documents for
+those kinds that `src/install/native_classes.rs` has no row for: the field,
+its value shape and the primary source. State, for each, whether the
+harness starts a process, a server or a network endpoint because the field
+is set, outside its per-tool-call permission check. Name any value that
+widens the field (for example `permissionMode: bypassPermissions`,
+`sandbox_mode: danger-full-access`, `approval_policy: never`). For an
+object-valued field, say whether the whole value shape is bounded.
+
 Feed entries to assess (feed depth only):
 <new tags or headings above the cursor, with URLs>
 
@@ -119,5 +129,23 @@ Feed notes:
   procedure) and the escalation is friction too.
 - A researcher that returns nothing, or no table, is retried once with the
   same brief; a second miss leaves the ledger row unchanged with a note.
+- **Classify each new native field** (ADR D5, D14, D19; the table is
+  `src/install/native_classes.rs`, keyed by client and kind):
+  - `command-running` when the harness starts a process, a server or a
+    network endpoint because the field is set, outside its per-tool-call
+    permission check. A grant of permission is `harmless`: enforcement is the
+    harness's.
+  - A field with a widening value (`permissionMode: bypassPermissions`,
+    `sandbox_mode: danger-full-access`, `approval_policy: never`, or a new
+    one the source shows) is `harmless` with a value predicate that
+    classifies the widening value `command-running`. Record the value.
+  - An object-valued field is `harmless` only when its whole value shape is
+    bounded; the row says "no descendant executes". An extensible container
+    (a map whose keys the vendor can extend) is `unknown`.
+  - A field the claims cannot decide stays `unknown`: name it in the run
+    report under `## Routing`. Never guess `harmless`.
+  - Add the row in the same run: `harmless` is class (b), `command-running`
+    is class (c) (SKILL.md › Routing). Tests in `src/install/` that pin the
+    table must still pass.
 - A row whose new value would drive a renderer, metadata or validation
   change goes to the opus verifier before it lands.

@@ -161,6 +161,27 @@ Design against these directly; they are what the boundary is *for*.
    > so there is **no re-ask on a version bump**, and a new version can change what the agent may
    > do. That is the same T1 residual. Its evidence is the lock diff plus the **change list** every
    > changing run reports, including `grim install` after a teammate's bump: **I5**, not prevention.
+   >
+   > **Native vendor keys share this exception on the same terms**
+   > (`adr_native_vendor_keys.md`, trust ADR decision 2). A skill, rule or agent
+   > package whose native keys hold a `command-running` or `unknown` field sits
+   > in the same consent record as an entry
+   > `<binding>@<registry>/<repository>#native:<fields>` under its package key,
+   > where `<fields>` lists the gated `client.field` pairs. A new version that
+   > adds a gated field changes the entry and is asked again; the lock diff shows
+   > only a digest change, and the prompt and the build report's `native_fields`
+   > show the field (I5). A `harmless` field is ungated by design. A field grim
+   > cannot classify is gated, so a gap in a class table is friction, never
+   > exposure, **for the native lane**. Withdrawn consent removes an unmodified
+   > output on the next install.
+   >
+   > The same gate covers the Claude and Qoder verbatim path (option A, shipped
+   > on its recommendation; owner confirmation pending at merge): a
+   > `command-running` or `unknown` top-level agent key there needs
+   > `[options.experimental] native_keys` plus workspace consent; a known
+   > `harmless` key passes. Native consent, like hook and settings consent, is
+   > refused under a relative, in-workspace or shared `GRIM_HOME`, since the
+   > record would then be armable from the repository.
 3. **I3 — Grim never converts its own failure into a verdict.** No forged allow (exit 0), no forged
    block (exit 2). A grim-internal failure is a non-verdict error exit, and the client's documented
    policy decides the direction. Grim's obligations are that no benign state ever errors (flag off,
@@ -183,7 +204,7 @@ Design against these directly; they are what the boundary is *for*.
 - **Reviewing a design:** check each invariant that the change touches. A change that moves
   something armable into a repository, or that keys trust on a name, is a Block regardless of how
   it is mitigated — **unless** it is the hook-consent exception recorded under I2 above, as extended
-  to the `settings` and `mod` kinds, and the mod exceptions under I1, which is a decided trade with its residual named. Re-deriving it as a fresh Block is the churn this file
+  to the `settings` and `mod` kinds and to native vendor keys, and the mod exceptions under I1, which is a decided trade with its residual named. Re-deriving it as a fresh Block is the churn this file
   exists to stop; disagreeing with it is an ADR amendment, not a finding.
 - **Writing an ADR:** scope the threat table to this file rather than re-deriving a boundary, and
   record any deliberate deviation with the attacker it exposes you to.
