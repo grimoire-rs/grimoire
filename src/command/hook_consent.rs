@@ -80,7 +80,7 @@ use std::path::Path;
 use crate::config::declaration::{DesiredSet, ExperimentalOptions, RegistryConfig};
 use crate::config::scope::{ConfigScope, Invocation};
 use crate::context::Context;
-use crate::hook::consent::{self, Consent, DeclaredKeys};
+use crate::hook::consent::{self, Consent, DeclaredKeys, NativePackage};
 use crate::hook::policy::{ConsentInputs, ConsentPolicies, HookPolicy, not_armed_message};
 use crate::hook::trust::{self, Arming, ConsentAnswer, ConsentNoun, NotArmedReason, PromptEntry};
 use crate::install::hook_dispatch;
@@ -106,6 +106,7 @@ pub fn reviewed_consent_keys(lock: &GrimoireLock) -> DeclaredKeys {
         hooks: true,
         settings: true,
         mods: true,
+        ..Default::default()
     };
     declared_keys(lock, &every_kind)
 }
@@ -165,10 +166,98 @@ fn consent_flag_on(kind: ArtifactKind, flags: &ExperimentalOptions) -> bool {
         ArtifactKind::Hook => flags.hooks_enabled(),
         ArtifactKind::Settings => flags.settings_enabled(),
         ArtifactKind::Mod => flags.mods_enabled(),
-        ArtifactKind::Skill | ArtifactKind::Rule | ArtifactKind::Agent | ArtifactKind::Bundle | ArtifactKind::Mcp => {
-            false
+        // A skill, rule or agent answers to the native-keys flag, which gates
+        // only the packages whose fields need consent.
+        ArtifactKind::Skill | ArtifactKind::Rule | ArtifactKind::Agent => flags.native_keys_enabled(),
+        ArtifactKind::Bundle | ArtifactKind::Mcp => false,
+    }
+}
+
+/// The gated native packages `lock` declares, staged through `access` so the
+/// content decides. A path source resolves against `anchor`. A package that
+/// cannot be staged declares nothing: the install proper reports it.
+pub async fn native_packages(
+    access: &std::sync::Arc<dyn crate::oci::access::OciAccess>,
+    lock: &GrimoireLock,
+    anchor: &Path,
+) -> Vec<NativePackage> {
+    scan_native_packages(access, lock, anchor).await.0
+}
+
+/// [`native_packages`] and the `kind name` of every registry package `access`
+/// could not read, whose gating is therefore unknown.
+pub async fn scan_native_packages(
+    access: &std::sync::Arc<dyn crate::oci::access::OciAccess>,
+    lock: &GrimoireLock,
+    anchor: &Path,
+) -> (Vec<NativePackage>, Vec<String>) {
+    use crate::install::installer::{NativeScan, scan_native};
+    let materializer = crate::install::materializer::DefaultMaterializer;
+    let mut found = Vec::new();
+    let mut unreadable = Vec::new();
+    for artifact in lock.iter_artifacts().filter(|a| consent::is_native_carrier(a.kind)) {
+        match scan_native(artifact, artifact.kind, access, anchor, &materializer).await {
+            NativeScan::Found(package) => found.push(package),
+            NativeScan::Unreadable if artifact.source.pinned().is_some() => {
+                unreadable.push(format!(
+                    "{} '{}'",
+                    artifact.kind,
+                    crate::oci::text::registry_text(&artifact.name)
+                ));
+            }
+            NativeScan::Unreadable | NativeScan::Clean => {}
         }
     }
+    (found, unreadable)
+}
+
+/// The native policy for one package as `grim status` reads it: the consent
+/// record as it stands, no flag pair, no question.
+///
+/// # Errors
+///
+/// A global config that cannot be loaded (78), as for [`resolve`].
+pub fn native_policy_for_status(
+    ctx: &Context,
+    scope: &ResolvedScope,
+    package: &NativePackage,
+) -> anyhow::Result<HookPolicy> {
+    let flags = &scope.options.experimental;
+    let registries = policy_registries(ctx, scope, flags.native_keys_enabled())?;
+    let inputs = ConsentInputs {
+        flags,
+        flag: None,
+        interactivity: trust::Interactivity::NonInteractive,
+        scope: scope.scope,
+        workspace: &scope.workspace,
+        registries: &registries,
+    };
+    let declared = with_native_entries(DeclaredKeys::new(), std::slice::from_ref(package), flags);
+    let policies = policies_from_record(ctx.grim_home(), &inputs, &declared);
+    Ok(policies
+        .hooks
+        .native()
+        .cloned()
+        .unwrap_or_else(|| policies.hooks.clone())
+        .naming(scope.invocation.clone()))
+}
+
+/// `declared` with the record entry of every package in `native`, each under
+/// its package kind, when the native-keys flag is on. A path source has no
+/// entry and declares nothing.
+fn with_native_entries(
+    mut declared: DeclaredKeys,
+    native: &[NativePackage],
+    flags: &ExperimentalOptions,
+) -> DeclaredKeys {
+    if flags.native_keys_enabled() {
+        for package in native {
+            if let Some(entry) = &package.entry {
+                declared.entry(package.kind).or_default().insert(entry.clone());
+            }
+        }
+    }
+    declared
 }
 
 /// The binding name of every `kind` artifact `lock` declares — the only ones
@@ -239,14 +328,61 @@ fn lock_to_consent<'a>(
 /// Only a global config that cannot be loaded (exit 78) — the same failure every
 /// other consumer of `global_config_tiers` surfaces. Every *interactive* failure
 /// is degraded, not raised.
+#[cfg(test)]
 pub fn resolve(
     ctx: &Context,
     scope: &ResolvedScope,
     lock: &GrimoireLock,
     flag: Option<bool>,
 ) -> anyhow::Result<ConsentPolicies> {
+    resolve_with(ctx, scope, lock, flag, &[])
+}
+
+/// [`resolve`] for a pass that installs skills, rules and agents: stages the
+/// packages of `lock` whose content can carry native fields, so the one
+/// question covers them beside the hooks, settings and mods. Nothing is staged
+/// while `[options.experimental] native_keys` is off, since a gated package
+/// then skips without a question.
+///
+/// # Errors
+///
+/// As [`resolve`].
+pub async fn resolve_native(
+    ctx: &Context,
+    scope: &ResolvedScope,
+    lock: &GrimoireLock,
+    flag: Option<bool>,
+    access: &std::sync::Arc<dyn crate::oci::access::OciAccess>,
+    anchor: &Path,
+) -> anyhow::Result<ConsentPolicies> {
+    let native = if scope.options.experimental.native_keys_enabled() {
+        native_packages(access, lock, anchor).await
+    } else {
+        Vec::new()
+    };
+    resolve_with(ctx, scope, lock, flag, &native)
+}
+
+fn resolve_with(
+    ctx: &Context,
+    scope: &ResolvedScope,
+    lock: &GrimoireLock,
+    flag: Option<bool>,
+    native: &[NativePackage],
+) -> anyhow::Result<ConsentPolicies> {
     let lock = &*lock_to_consent(lock, &scope.roots.grim_home, &scope.workspace, scope.scope);
-    let declared = declared_keys(lock, &scope.options.experimental);
+    // A refused home takes the native packages out of the question as well:
+    // no record may be asked for or written there.
+    let native = if validate_grim_home(&scope.roots.grim_home, &scope.workspace, scope.scope).is_ok() {
+        native
+    } else {
+        &[]
+    };
+    let declared = with_native_entries(
+        declared_keys(lock, &scope.options.experimental),
+        native,
+        &scope.options.experimental,
+    );
     // `grim update` resolves before saving its new lock, so the one on disk is
     // not yet the declaration it converges to.
     let mut policies = scope_policies(ctx, scope, flag, &declared)?.with_locked(
@@ -263,12 +399,12 @@ pub fn resolve(
     // Ask only if some artifact in this lock actually needs the answer.
     // `verdict` is conservative, so `ConsentRequired` is reachable only when the
     // ladder got all the way down to consent and found it absent or drifted.
-    let Some(noun) = prompt_noun(&policies, lock) else {
+    let Some(noun) = prompt_noun(&policies, lock, native) else {
         return Ok(policies);
     };
 
     let new = drifted_keys(&policies);
-    let entries = prompt_entries(lock, &scope.options.experimental);
+    let entries = prompt_entries(lock, &scope.options.experimental, native);
     let record_path = hook_dispatch::consent_path(ctx.grim_home(), &scope.workspace);
     match trust::prompt_for_workspace(&scope.workspace, &record_path, &new, &entries, &noun, &scope.invocation) {
         Ok(ConsentAnswer::Accepted) => {
@@ -296,7 +432,24 @@ pub fn resolve(
 
 /// Which kinds the one question has to name. `None` asks nothing, which is the
 /// answer unless an artifact in `lock` is still at [`Arming::ConsentRequired`].
-fn prompt_noun(policies: &ConsentPolicies, lock: &GrimoireLock) -> Option<ConsentNoun> {
+fn prompt_noun(policies: &ConsentPolicies, lock: &GrimoireLock, native: &[NativePackage]) -> Option<ConsentNoun> {
+    // A native package asks when the ladder reached its record; one with no
+    // entry (a path source) is never asked about.
+    let native_policy = policies.hooks.native();
+    let native_asks = native_policy.is_some_and(|policy| {
+        native.iter().any(|package| {
+            package.entry.is_some()
+                && matches!(
+                    policy.native_verdict(package.entry.as_deref(), package.registry.as_deref()),
+                    Arming::ConsentRequired
+                )
+        })
+    });
+    let native_records = native_policy.is_some_and(|policy| {
+        policy.native_enabled()
+            && !matches!(policy.consent(), Consent::Granted)
+            && native.iter().any(|p| p.entry.is_some())
+    });
     let asks = |kind: ArtifactKind, policy: &HookPolicy| {
         lock.iter_artifacts()
             .filter(|a| a.kind == kind)
@@ -316,21 +469,22 @@ fn prompt_noun(policies: &ConsentPolicies, lock: &GrimoireLock) -> Option<Consen
         (ArtifactKind::Settings, &policies.settings),
         (ArtifactKind::Mod, &policies.mods),
     ];
-    if !per_kind.iter().any(|(kind, policy)| asks(*kind, policy)) {
+    if !native_asks && !per_kind.iter().any(|(kind, policy)| asks(*kind, policy)) {
         return None;
     }
     Some(ConsentNoun::of(
         per_kind
             .iter()
             .filter(|(kind, policy)| asks(*kind, policy) || records(*kind, policy))
-            .map(|(kind, _)| *kind),
+            .map(|(kind, _)| *kind)
+            .chain((native_asks || native_records).then_some(ArtifactKind::Agent)),
     ))
 }
 
 /// Every gated entry `lock` declares, each under the kind that declares it, with
 /// its kind's flag: the list the question shows beside its wording.
-fn prompt_entries(lock: &GrimoireLock, flags: &ExperimentalOptions) -> Vec<PromptEntry> {
-    GATED_KINDS
+fn prompt_entries(lock: &GrimoireLock, flags: &ExperimentalOptions, native: &[NativePackage]) -> Vec<PromptEntry> {
+    let mut entries: Vec<PromptEntry> = GATED_KINDS
         .into_iter()
         .flat_map(|kind| {
             let enabled = consent_flag_on(kind, flags);
@@ -338,21 +492,37 @@ fn prompt_entries(lock: &GrimoireLock, flags: &ExperimentalOptions) -> Vec<Promp
                 .filter(move |a| a.kind == kind)
                 .filter_map(move |a| {
                     let key = consent::consent_key_for(kind, &a.name, &a.source)?;
-                    Some(PromptEntry { kind, key, enabled })
+                    Some(PromptEntry {
+                        kind,
+                        key,
+                        enabled,
+                        detail: String::new(),
+                    })
                 })
         })
-        .collect()
+        .collect();
+    entries.extend(native.iter().filter_map(|package| {
+        Some(PromptEntry {
+            kind: package.kind,
+            key: package.entry.clone()?,
+            enabled: flags.native_keys_enabled(),
+            detail: package.describe(),
+        })
+    }));
+    entries
 }
 
 /// What the record misses, across both kinds, so the question can say *what
 /// changed* on a drift. "Something changed" is not an actionable sentence.
 fn drifted_keys(policies: &ConsentPolicies) -> Vec<String> {
     let drifted: BTreeSet<&String> = [
-        policies.hooks.consent(),
-        policies.settings.consent(),
-        policies.mods.consent(),
+        Some(policies.hooks.consent()),
+        Some(policies.settings.consent()),
+        Some(policies.mods.consent()),
+        policies.hooks.native().map(HookPolicy::consent),
     ]
     .into_iter()
+    .flatten()
     .filter_map(|answer| match answer {
         Consent::Drifted(entries) => Some(entries),
         Consent::Granted | Consent::Absent => None,
@@ -444,7 +614,17 @@ pub fn resolve_for_add(
 ) -> anyhow::Result<ConsentPolicies> {
     let lock = &*lock_to_consent(lock, &scope.roots.grim_home, &scope.workspace, scope.scope);
     let flags = &scope.options.experimental;
-    let declared = declared_keys(lock, flags);
+    let mut declared = declared_keys(lock, flags);
+    // A native entry is known from content, which the add's consent pass has
+    // already read; the keys it vetted are the ones this add declares.
+    if flags.native_keys_enabled() {
+        for kind in consent::NATIVE_KINDS {
+            let keys = consent::keys_of(consentable, kind);
+            if !keys.is_empty() {
+                declared.entry(kind).or_default().extend(keys);
+            }
+        }
+    }
     // The projection `lock` is only what this add installs; the hooks the
     // workspace already declares judge drift as `grim install` will.
     let mut workspace = declared.clone();
@@ -520,6 +700,11 @@ pub fn gesture(
         if !consent::keys_of(&consentable, ArtifactKind::Mod).is_empty() {
             policies.mods.adopt_consent(covered.clone());
         }
+        if !consent::native_keys_of(&consentable).is_empty()
+            && let Some(native) = policies.hooks.native_mut()
+        {
+            native.adopt_consent(covered.clone());
+        }
         policies.note_added(&consentable, &recorded);
     }
     let covered = written.unwrap_or(recorded);
@@ -581,6 +766,7 @@ fn noun_for(keys: &DeclaredKeys) -> ConsentNoun {
     ConsentNoun::of(
         GATED_KINDS
             .into_iter()
+            .chain(consent::NATIVE_KINDS)
             .filter(|kind| !consent::keys_of(keys, *kind).is_empty()),
     )
 }
@@ -690,7 +876,7 @@ fn scope_policies(
     let registries = policy_registries(
         ctx,
         scope,
-        flags.hooks_enabled() || flags.settings_enabled() || flags.mods_enabled(),
+        flags.hooks_enabled() || flags.settings_enabled() || flags.mods_enabled() || flags.native_keys_enabled(),
     )?;
     let inputs = ConsentInputs {
         flags,
@@ -713,7 +899,14 @@ fn policies_from_record(
     declared: &DeclaredKeys,
 ) -> ConsentPolicies {
     let record = consent::load(grim_home, inputs.workspace);
-    ConsentPolicies::new(inputs, record.as_ref(), declared)
+    let mut policies = ConsentPolicies::new(inputs, record.as_ref(), declared);
+    // The native lane has no write phase to refuse for it, so its verdicts do.
+    if let Err(refusal) = validate_grim_home(grim_home, inputs.workspace, inputs.scope)
+        && let Some(native) = policies.hooks.native_mut()
+    {
+        native.refuse_home(refusal);
+    }
+    policies
 }
 
 /// [`resolve_without_consent`] over already-loaded parts, for a caller that
@@ -1514,7 +1707,7 @@ mod tests {
                 registries: &[],
             };
             let declared = declared_keys(&lock, &flags);
-            prompt_noun(&ConsentPolicies::new(&inputs, record.as_ref(), &declared), &lock)
+            prompt_noun(&ConsentPolicies::new(&inputs, record.as_ref(), &declared), &lock, &[])
         };
         let ask = Interactivity::Interactive;
         let cannot_ask = Interactivity::NonInteractive;
@@ -1587,7 +1780,7 @@ mod tests {
                 registries: &insecure,
             };
             let declared = declared_keys(lock, &flags);
-            prompt_noun(&ConsentPolicies::new(&inputs, record.as_ref(), &declared), lock)
+            prompt_noun(&ConsentPolicies::new(&inputs, record.as_ref(), &declared), lock, &[])
         };
 
         let held_hook = lock_of(hook_at(PLAIN), Some(TLS));
@@ -1759,5 +1952,136 @@ mod tests {
         }
         resolve_without_consent(&ctx, &settings_only, None, &DeclaredKeys::new())
             .expect("`grim uninstall` attaches no settings policy, so this flag adds it no way to fail");
+    }
+
+    /// The plain-HTTP gate reads the global `insecure` hosts, so the native
+    /// flag alone reads that config as every other gated kind's flag does.
+    #[test]
+    fn the_native_flag_alone_reads_the_global_config() {
+        let home = tempfile::tempdir().unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("grimoire.toml"), MALFORMED_GLOBAL_CONFIG).unwrap();
+        let ctx = Context::hermetic(home.path().to_path_buf());
+        let lock = entry_free_lock();
+
+        let off = project_scope(ws.path(), home.path(), false);
+        resolve(&ctx, &off, &lock, None).expect("every flag off reads nothing");
+
+        let mut native = project_scope(ws.path(), home.path(), false);
+        native.options.experimental.native_keys = true;
+        let err = resolve(&ctx, &native, &lock, None).expect_err("a native package can need the insecure hosts");
+        assert_eq!(
+            crate::error::classify_error(&err),
+            crate::cli::exit_code::ExitCode::ConfigError,
+            "{err:#}"
+        );
+    }
+
+    /// A refused `GRIM_HOME` withholds native consent: the record under it may
+    /// be the repository's own.
+    #[test]
+    fn a_refused_home_refuses_every_native_verdict() {
+        use crate::install::hook_registrar::ArmRefusal;
+        let ws = tempfile::tempdir().unwrap();
+        let home = ws.path().join(".grim-home");
+        let flags = ExperimentalOptions {
+            native_keys: true,
+            ..Default::default()
+        };
+        let entry = "nk@ghcr.io/acme/nk#claude.hooks".to_string();
+        consent::record(&home, ConfigScope::Project, ws.path(), &BTreeSet::from([entry.clone()]))
+            .expect("the record lands");
+        let inputs = ConsentInputs {
+            flags: &flags,
+            flag: None,
+            interactivity: Interactivity::NonInteractive,
+            scope: ConfigScope::Project,
+            workspace: ws.path(),
+            registries: &[],
+        };
+        let declared = DeclaredKeys::from([(ArtifactKind::Agent, BTreeSet::from([entry.clone()]))]);
+        let native = |home: &Path| {
+            policies_from_record(home, &inputs, &declared)
+                .hooks
+                .native()
+                .cloned()
+                .expect("the native policy rides the hook policy")
+        };
+
+        assert_eq!(
+            native(&home).native_verdict(Some(&entry), None),
+            Arming::NotArmed(NotArmedReason::GrimHomeRefused(ArmRefusal::GrimHomeInWorkspace))
+        );
+        assert_eq!(
+            native(Path::new(".grim-home")).native_verdict(Some(&entry), None),
+            Arming::NotArmed(NotArmedReason::GrimHomeRefused(ArmRefusal::GrimHomeRelative))
+        );
+
+        // Positive control: the same record under a home outside the workspace consents.
+        let outside = tempfile::tempdir().unwrap();
+        consent::record(
+            outside.path(),
+            ConfigScope::Project,
+            ws.path(),
+            &BTreeSet::from([entry.clone()]),
+        )
+        .expect("the record lands");
+        assert!(matches!(
+            native(outside.path()).native_verdict(Some(&entry), None),
+            Arming::Armed(_)
+        ));
+    }
+
+    /// A published agent whose only gated content is a top-level `hooks` key
+    /// carries no `native-keys` token, yet the prescan must still name it.
+    #[tokio::test]
+    async fn a_tokenless_agent_with_a_verbatim_hooks_key_is_a_native_package() {
+        use crate::oci::access::OciAccess;
+        use crate::oci::manifest::{Descriptor, OciManifest};
+        use crate::oci::{Algorithm, Identifier};
+
+        let doc = b"---\nname: rev\ndescription: An agent.\nhooks:\n  PreToolUse: []\n---\nBody.\n";
+        let mut builder = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(doc.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder.append_data(&mut header, "rev.md", &doc[..]).unwrap();
+        let blob = builder.into_inner().unwrap();
+
+        let reg = crate::oci::access::memory_registry::MemoryRegistry::new();
+        let id = Identifier::new_registry("acme/rev", "localhost:5000");
+        let digest = reg.push_blob(&id, &blob).await.unwrap();
+        let manifest = OciManifest {
+            media_type: Some("application/vnd.oci.image.manifest.v1+json".to_string()),
+            artifact_type: Some("application/vnd.grimoire.agent.v1".to_string()),
+            config_media_type: Some("application/vnd.oci.empty.v1+json".to_string()),
+            layers: vec![Descriptor {
+                digest: Algorithm::Sha256.hash(&blob),
+                media_type: "application/vnd.grimoire.artifact.layer.v1.tar".to_string(),
+                size: blob.len() as u64,
+                annotations: None,
+            }],
+            annotations: std::collections::BTreeMap::new(),
+        };
+        assert_eq!(digest, manifest.layers[0].digest);
+        let manifest_digest = reg.push_manifest(&id, &manifest).await.unwrap();
+        let pinned = crate::oci::PinnedIdentifier::try_from(id.clone_with_digest(manifest_digest)).unwrap();
+        let mut lock = entry_free_lock();
+        lock.agents.push(crate::lock::locked_artifact::LockedArtifact::direct(
+            "rev".to_string(),
+            ArtifactKind::Agent,
+            pinned,
+        ));
+        let access: std::sync::Arc<dyn OciAccess> = std::sync::Arc::new(reg);
+
+        let found = native_packages(&access, &lock, Path::new(".")).await;
+
+        let [package] = found.as_slice() else {
+            panic!("the agent is not a native package: {found:?}");
+        };
+        assert_eq!(package.kind, ArtifactKind::Agent);
+        assert!(package.entry.is_some(), "{package:?}");
+        assert!(package.describe().contains("hooks"), "{}", package.describe());
     }
 }

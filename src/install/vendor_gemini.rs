@@ -37,6 +37,7 @@
 //! [`gemini_root`]). Note this is the **opposite** shape to `$CODEX_HOME` /
 //! `$KIRO_HOME`, which replace the vendor root directory itself.
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -382,7 +383,7 @@ impl Vendor for GeminiVendor {
         Some((format!("/mcpServers/{name}"), serde_json::Value::Object(entry)))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Vendor-aware renderer against an EMPTY registry: byte-identical to
         // the vendor-less universal render, so the shared `.agents/skills` file
         // stays vendor-independent (pinned by
@@ -391,7 +392,7 @@ impl Vendor for GeminiVendor {
         // returns `warnings: Vec::new()` unconditionally, so an unknown
         // `gemini.*` key would vanish with no diagnostic. Warnings never reach
         // disk.
-        render::render_skill_doc(doc, self)
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -399,12 +400,18 @@ impl Vendor for GeminiVendor {
         _parsed: &ParsedRule,
         _scope: ConfigScope,
         _pinned: &str,
+        _ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: rules are skipped at the `kind_support` gate.
         Ok(None)
     }
 
-    fn agent_index(&self, parsed: &ParsedAgent, pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Gemini agents are always a transform: `name` + `description` are
         // required (upstream), the common `tools` comma string becomes the
         // YAML sequence Gemini reads (Copilot pattern), and the `gemini.*`
@@ -413,7 +420,7 @@ impl Vendor for GeminiVendor {
         // kind (string). A `gemini.model` key overrides the projected common
         // `model` silently — the escape hatch. Emit order is deterministic:
         // name, description, model, tools, then the lifted registry keys.
-        let projection = render::project_agent(&parsed.frontmatter, self)?;
+        let projection = render::project_agent_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         let mut natives: Vec<(&'static str, serde_yaml::Value)> = vec![
@@ -427,16 +434,23 @@ impl Vendor for GeminiVendor {
             natives.push(("model", serde_yaml::Value::String(model.to_string())));
         }
         if let Some(tools) = &projection.cleaned.tools {
+            if !projection.lifted.iter().any(|(key, _)| *key == "tools") && !projection.native.sets_path(&["tools"]) {
+                warnings.push(render::tools_unverified_warning(
+                    projection.cleaned.name.as_str(),
+                    self.name(),
+                ));
+            }
             natives.push(("tools", render::comma_list_value(tools)));
         }
 
         let mut document = render::agent_frontmatter_block(
             natives,
             projection.lifted,
+            &projection.native,
             self.name(),
             GEMINI_AGENT_OVERRIDES,
             &mut warnings,
-        );
+        )?;
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
         Ok(Some(RenderedDoc { document, warnings }))
@@ -635,7 +649,10 @@ mod tests {
         // (int), model + kind (string). The common `tools` becomes a YAML
         // sequence; the body is byte-identical.
         let doc = "---\nname: rev\ndescription: Reviews.\ntools: Read, Grep\nmetadata:\n  gemini.model: gemini-2.5-pro\n  gemini.temperature: \"0.5\"\n  gemini.max-turns: \"10\"\n  gemini.timeout-mins: \"30\"\n  gemini.kind: code\n---\nYou review.\n";
-        let out = GeminiVendor.agent_index(&agent(doc), "r@sha256:d").unwrap().unwrap();
+        let out = GeminiVendor
+            .agent_index(&agent(doc), "r@sha256:d", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         let d = &out.document;
         assert!(d.contains("name: rev"), "required name: {d}");
         assert!(d.contains("description: Reviews."), "required description: {d}");
@@ -662,10 +679,29 @@ mod tests {
     }
 
     #[test]
+    fn a_native_tools_key_silences_the_tool_names_warning() {
+        let doc = "---\nname: a\ndescription: d\ntools: Read\nmetadata:\n  native.gemini.tools: '[Read]'\n---\nbody\n"
+            .to_string();
+        let ctx = RenderContext {
+            native_active: true,
+            ..RenderContext::default()
+        };
+        let out = GeminiVendor.agent_index(&agent(&doc), "pin", &ctx).unwrap().unwrap();
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+
+        // Positive control: without the native key the warning stays.
+        let doc = doc.replace("  native.gemini.tools: '[Read]'\n", "");
+        let out = GeminiVendor.agent_index(&agent(&doc), "pin", &ctx).unwrap().unwrap();
+        assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    }
+
+    #[test]
     fn agent_index_rejects_bad_gemini_float_literal() {
         let doc = "---\nname: rev\ndescription: d\nmetadata:\n  gemini.temperature: warm\n---\nbody\n";
         assert!(
-            GeminiVendor.agent_index(&agent(doc), "p").is_err(),
+            GeminiVendor
+                .agent_index(&agent(doc), "p", &RenderContext::default())
+                .is_err(),
             "non-float temperature must fail render"
         );
     }
@@ -673,8 +709,14 @@ mod tests {
     #[test]
     fn agent_index_is_deterministic() {
         let doc = "---\nname: rev\ndescription: d\nmetadata:\n  gemini.model: gemini-2.5-pro\n---\nbody\n";
-        let a = GeminiVendor.agent_index(&agent(doc), "p").unwrap().unwrap();
-        let b = GeminiVendor.agent_index(&agent(doc), "p").unwrap().unwrap();
+        let a = GeminiVendor
+            .agent_index(&agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
+        let b = GeminiVendor
+            .agent_index(&agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(a.document, b.document, "regeneration must be byte-identical");
     }
 

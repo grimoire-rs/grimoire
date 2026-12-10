@@ -666,6 +666,7 @@ fn classify_install(err: &InstallError) -> Classification {
         InstallErrorKind::BlobDigestMismatch { .. }
         | InstallErrorKind::OversizeLayer { .. }
         | InstallErrorKind::MaterializeFailed(_)
+        | InstallErrorKind::NativeKeyRefused { .. }
         | InstallErrorKind::SettingsUnparseable { .. }
         | InstallErrorKind::SettingsBecameUnparseable { .. }
         | InstallErrorKind::SettingsDocument(_) => Classification::new(ExitCode::DataError),

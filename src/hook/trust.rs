@@ -141,6 +141,11 @@ pub enum NotArmedReason {
     NoTtyToAsk,
     /// grim asked and the user declined. Arms nothing, writes nothing, exits 0.
     ConsentDeclined,
+    /// `GRIM_HOME` is one grim refuses to read consent from: a record there
+    /// could be repo-resident. Outranks every gate below the feature flag,
+    /// `--trust-workspace` included. Raised for native fields only; hooks,
+    /// settings and mods report the refusal as an [`crate::install::hook_registrar::ArmRefusal`].
+    GrimHomeRefused(crate::install::hook_registrar::ArmRefusal),
 }
 
 /// What granted the arming, once a hook *is* armed. Reported so the user can
@@ -327,6 +332,9 @@ pub struct PromptEntry {
     /// Whether `kind`'s feature flag is on; an entry of a kind whose flag is
     /// off is not recorded by an accepted answer.
     pub enabled: bool,
+    /// What the entry covers beyond its key, such as the native fields and
+    /// their classes; empty for a hook, settings or mod entry.
+    pub detail: String,
 }
 
 /// The words one kind puts into the question.
@@ -362,9 +370,17 @@ const fn kind_words(kind: ArtifactKind) -> Option<KindWords> {
             coverage: "mod",
             undone: "written",
         }),
-        ArtifactKind::Skill | ArtifactKind::Rule | ArtifactKind::Agent | ArtifactKind::Bundle | ArtifactKind::Mcp => {
-            None
-        }
+        // A skill, rule or agent package is gated only by the native fields it
+        // carries, so all three share one noun; `ConsentNoun::of` folds them
+        // onto `Agent`.
+        ArtifactKind::Agent => Some(KindWords {
+            inline: "native fields",
+            gloss: "A native field is a harness setting a package author wrote into a skill, rule or agent; \
+                    some of them make your AI client run commands.",
+            coverage: "package with native fields",
+            undone: "installed for the clients concerned",
+        }),
+        ArtifactKind::Skill | ArtifactKind::Rule | ArtifactKind::Bundle | ArtifactKind::Mcp => None,
     }
 }
 
@@ -398,7 +414,16 @@ struct NounWords {
 impl ConsentNoun {
     /// The noun for the gated kinds among `kinds`.
     pub fn of(kinds: impl IntoIterator<Item = ArtifactKind>) -> Self {
-        Self(kinds.into_iter().filter(|k| kind_words(*k).is_some()).collect())
+        Self(
+            kinds
+                .into_iter()
+                .map(|k| match k {
+                    ArtifactKind::Skill | ArtifactKind::Rule => ArtifactKind::Agent,
+                    other => other,
+                })
+                .filter(|k| kind_words(*k).is_some())
+                .collect(),
+        )
     }
 
     /// Whether hooks are the only kind named.
@@ -559,7 +584,7 @@ fn write_question(
     }
     // A hooks-only workspace reads as it always did; the list appears only when
     // the answer spans kinds or a declared kind is switched off.
-    if noun.0.len() > 1 || entries.iter().any(|e| !e.enabled) {
+    if noun.0.len() > 1 || entries.iter().any(|e| !e.enabled || !e.detail.is_empty()) {
         writeln!(out, "Declared here:")?;
         for entry in entries {
             let note = if entry.enabled {
@@ -567,7 +592,12 @@ fn write_question(
             } else {
                 " (feature off: not recorded by this answer)"
             };
-            writeln!(out, "  {}: {}{note}", entry.kind, entry.key.escape_debug())?;
+            let detail = if entry.detail.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", entry.detail.escape_debug())
+            };
+            writeln!(out, "  {}: {}{detail}{note}", entry.kind, entry.key.escape_debug())?;
         }
     }
     writeln!(
@@ -837,6 +867,33 @@ mod tests {
             kind,
             key: key.to_string(),
             enabled,
+            detail: String::new(),
+        }
+    }
+
+    #[test]
+    fn one_question_lists_a_native_package_beside_a_hook_with_its_fields() {
+        let noun = ConsentNoun::of([ArtifactKind::Hook, ArtifactKind::Agent]);
+        let mut native = entry(ArtifactKind::Agent, "nk@ghcr.io/acme/nk#claude.hooks", true);
+        native.detail = "claude.hooks: command-running".to_string();
+        let text = question_with(
+            &noun,
+            &[entry(ArtifactKind::Hook, "guard@ghcr.io/acme/guard", true), native],
+        );
+
+        assert!(text.contains("native fields"), "{text}");
+        assert!(text.contains("guard@ghcr.io/acme/guard"), "{text}");
+        assert!(text.contains("claude.hooks: command-running"), "{text}");
+        assert_eq!(text.matches("[y/N]").count(), 1, "one question: {text}");
+    }
+
+    #[test]
+    fn skills_and_rules_share_the_native_noun_with_agents() {
+        for kind in [ArtifactKind::Skill, ArtifactKind::Rule] {
+            assert_eq!(
+                ConsentNoun::of([kind]).words().opening,
+                ConsentNoun::of([ArtifactKind::Agent]).words().opening
+            );
         }
     }
 

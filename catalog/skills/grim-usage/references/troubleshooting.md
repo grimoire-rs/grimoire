@@ -12,6 +12,7 @@ Contents: [Exit Codes](#exit-codes) · [Exit 65](#exit-65-data-errors) ·
 [Kind Inference](#the-kind-inference-gotcha) ·
 [A Hook That Never Fires](#a-hook-that-never-fires) ·
 [Settings That Never Apply](#settings-that-never-apply) ·
+[A Client Skipped for Native Fields](#a-client-skipped-for-native-fields) ·
 [Marketplace and Plugin Export](#marketplace-and-plugin-export) ·
 [Offline Failures](#offline-failures) · [Auth Failures](#auth-failures)
 
@@ -262,6 +263,20 @@ a version without the entry or `grim uninstall skill <name>` removes it; `grim
 status` still reads `installed` (exit 0) and names the skill on stderr. The refusal also covers an installed record whose output sits under a client outside `--client`, and `grim install` and `grim update` refuse while a dev install (`grim install ./path`) carries the refused entry; `grim uninstall skill <name>` still succeeds. Publisher fix:
 ship it as a `mod`, ship the plugin through a marketplace, or list the entry in
 `.grimignore`. Link: `https://grimoire.rs/upgrading.html#skill-plugin-manifest`.
+
+## A Client Skipped for Native Fields
+
+A warning like `agent 'x' not installed for claude: ... needs [options.experimental] native_keys and workspace consent` is not a failure: the run exits `0` and installs the artifact for every other client. It means the artifact holds a native field (`native.<client>.<path>`, or a top-level `hooks:`/`mcpServers:` key on a Claude Code or Qoder agent) that runs commands or that grim has not classified. The install JSON names it in the row's `clients_skipped` array (`client`, `reason`, `fields`), and `grim status` reads `gated` when every selected client is skipped. Branch on `reason`, not on the text:
+
+| `reason` | Fix |
+|---|---|
+| `feature-flag-off` | `grim config set options.experimental.native_keys true` |
+| `workspace-not-consented` | `grim consent allow`, or `--trust-workspace` for one run |
+| `consent-drifted` | a new version added a gated field: review it, then `grim consent allow` again |
+| `native-value-invalid` | the publisher's value no longer converts for this client |
+| `grim-home-relative`, `grim-home-in-workspace` | grim refuses consent under that `GRIM_HOME`; set it to an absolute path outside the repository |
+
+Both the flag and consent are needed. Withdrawing either removes the file grim wrote for that client on the next install, unless you edited it. A publisher can instead remove the key and release again. Exit 65 at `grim build` for a `native.*` key (no field, empty segment, invalid YAML, a tag) is an authoring error, see [vendor-metadata.md](../../grim-authoring/references/vendor-metadata.md#native-keys).
 
 ## A Held-Back Request
 

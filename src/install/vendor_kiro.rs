@@ -40,6 +40,7 @@
 //! artifact twice, which the refcount/state model has no shape for.
 //! Project scope is unaffected — `KIRO_HOME` relocates the global root only.
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -336,9 +337,9 @@ impl Vendor for KiroVendor {
         Some((format!("/mcpServers/{name}"), serde_json::Value::Object(entry)))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Universal-shape render (registry empty; verbatim fast path for a plain skill).
-        render::render_skill_doc(doc, self)
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -346,12 +347,13 @@ impl Vendor for KiroVendor {
         parsed: &ParsedRule,
         scope: ConfigScope,
         pinned: &str,
+        ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Kiro has no rule registry — project only to strip any stray
         // metadata and surface a typo warning for an own-namespace `kiro.*`
         // rule key (foreign keys drop silently; empty registry ⇒ nothing
         // lifts). The steering frontmatter itself is grim-authored below.
-        let projection = render::project_rule(&parsed.frontmatter, self)?;
+        let projection = render::project_rule_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         // `paths` → `inclusion: fileMatch` + `fileMatchPattern` as a YAML
@@ -374,7 +376,14 @@ impl Vendor for KiroVendor {
             ]
         };
 
-        let mut document = render::agent_frontmatter_block(natives, projection.lifted, self.name(), &[], &mut warnings);
+        let mut document = render::agent_frontmatter_block(
+            natives,
+            projection.lifted,
+            &projection.native,
+            self.name(),
+            &[],
+            &mut warnings,
+        )?;
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
 
@@ -393,7 +402,12 @@ impl Vendor for KiroVendor {
         Ok(Some(RenderedDoc { document, warnings }))
     }
 
-    fn agent_index(&self, _parsed: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        _parsed: &ParsedAgent,
+        _pinned: &str,
+        _ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: agents are skipped at the installer's `kind_support`
         // gate. Defensive `None` (would install verbatim) keeps the trait total.
         Ok(None)
@@ -627,7 +641,7 @@ mod tests {
         // NOT a comma-joined string); `always`/`auto` never emitted.
         let doc = "---\npaths:\n  - \"src/**/*.rs\"\n  - \"Cargo.toml\"\n---\n# Rust\nbody\n";
         let out = KiroVendor
-            .rule_index(&rule(doc), ConfigScope::Project, "p")
+            .rule_index(&rule(doc), ConfigScope::Project, "p", &RenderContext::default())
             .unwrap()
             .unwrap();
         assert!(
@@ -672,7 +686,12 @@ mod tests {
         // Design choice pinned from the ADR §1 mapping table: unscoped →
         // `inclusion: always` (not fileMatch, never `auto`).
         let out = KiroVendor
-            .rule_index(&rule("# Rule\nguidance\n"), ConfigScope::Project, "p")
+            .rule_index(
+                &rule("# Rule\nguidance\n"),
+                ConfigScope::Project,
+                "p",
+                &RenderContext::default(),
+            )
             .unwrap()
             .unwrap();
         assert!(
@@ -696,11 +715,11 @@ mod tests {
     fn rule_index_is_deterministic() {
         let doc = "---\npaths: [\"a\"]\n---\nbody\n";
         let a = KiroVendor
-            .rule_index(&rule(doc), ConfigScope::Project, "p")
+            .rule_index(&rule(doc), ConfigScope::Project, "p", &RenderContext::default())
             .unwrap()
             .unwrap();
         let b = KiroVendor
-            .rule_index(&rule(doc), ConfigScope::Project, "p")
+            .rule_index(&rule(doc), ConfigScope::Project, "p", &RenderContext::default())
             .unwrap()
             .unwrap();
         assert_eq!(a.document, b.document, "regeneration must be byte-identical");
@@ -712,7 +731,12 @@ mod tests {
         // the shared frontmatter serializer quotes it, so it survives in the
         // `fileMatchPattern` array and the block parses back to the glob.
         let out = KiroVendor
-            .rule_index(&rule("---\npaths: [\"*.rs\"]\n---\nbody\n"), ConfigScope::Project, "p")
+            .rule_index(
+                &rule("---\npaths: [\"*.rs\"]\n---\nbody\n"),
+                ConfigScope::Project,
+                "p",
+                &RenderContext::default(),
+            )
             .unwrap()
             .unwrap();
         let inner = out.document.strip_prefix("---\n").expect("leading fence");

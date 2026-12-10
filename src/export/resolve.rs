@@ -885,6 +885,7 @@ mod tests {
             short_id_default: REG.to_string(),
             scope: ConfigScope::Project,
             warnings: Vec::new(),
+            vendors: std::collections::BTreeMap::new(),
         }
     }
 

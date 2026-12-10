@@ -984,6 +984,28 @@ and `grim status` are the same as without the warning. A run that changes a
 value reports it in the [change list][settings-changes], and
 `install --force` overwrites a [refused value][settings-force].
 
+A skill, rule or agent may hold [native fields](./vendor-metadata.md#native-gate)
+that run commands, or that grim has not classified. It installs for a client only
+with the `native_keys` flag and the workspace's consent.
+The same gate covers a [top-level key](./agents.md#verbatim-keys) of a Claude Code or Qoder
+agent. Without both, `install`, `update` and `add` skip that one client and
+install the artifact for the others. The exit stays `0`.
+
+One warning names the
+artifact, the client and the field, for example:
+
+<!-- doc-norun: a warning grim prints, not a command -->
+```text
+agent 'reviewer' not installed for claude: top-level key 'hooks' (command-running) needs [options.experimental] native_keys and workspace consent; run 'grim consent allow', or pass --trust-workspace for this run
+```
+<!-- /doc-norun -->
+
+A row whose clients all skipped reads `skipped`; a row where some installed keeps its `status`. Its [`clients_skipped`](./json-interface.md#clients-skipped)
+array names each skipped client and why, and `grim status` reads `gated` when
+every selected client was skipped. A run asks once, after staging, and
+shares the question with hooks, settings and mods. Withdrawing consent removes the
+unmodified file the earlier install wrote. A harmless field never asks.
+
 Before any of that, install checks that the lock still describes the config
 it was resolved from. `grimoire.lock` records a `declaration_hash` of the
 declarations it was built from; a hand-edited `grimoire.toml`, or a merge
@@ -2474,6 +2496,10 @@ the hooks, settings and mods a workspace declares."
 
 - **`grim consent allow [path]`**. Records this **workspace's** consent to
   the hooks, settings and mod packages its lock pins, whichever flags are on.
+  It also records each skill, rule and agent in the lock whose
+  [native fields](./vendor-metadata.md#native-gate) are gated, read from the local
+  store. A package the store lacks records nothing and is named in a warning, so
+  run `grim install` first, then `grim consent allow` again.
   Its help reads "Consent to the hooks and settings this workspace
   declares". The record lives at
   `$GRIM_HOME/consent/<workspace-key>.json`, machine-local and keyed
@@ -3082,6 +3108,11 @@ grim fetch skills/code-review --format json | jq '.files[].path'
 
 Plain output is the **raw content payload** — exact bytes, no table, no
 added trailing newline — so it pipes.
+
+A `--vendor` projection renders with the scope's
+[`[options.vendors.<name>]`](./configuration.md#options-vendors) table, as
+`grim install` does. With `derive_permission = false`, an OpenCode or Kilo
+agent previews with no derived `permission` block.
 
 An MCP server fetched with `--vendor copilot` at project scope previews one
 entry only: the VS Code `.vscode/mcp.json` one. `grim install` also writes
@@ -4536,6 +4567,39 @@ the same way. See [Rules ship one file][ref-publishing-md-rule-support-dir] and
 
 Since grim 0.17.0 `build` also refuses a skill whose root holds a `.claude-plugin` entry. See [Skills refuse a plugin manifest][ref-publishing-md-skill-plugin-manifest].
 
+### Native keys {#build-native-keys}
+
+`build` reads a skill, rule or agent's [native keys](./vendor-metadata.md#native-keys)
+and checks each one. It prints one line per native field on stderr, in plain
+output only:
+
+<!-- doc-norun: output grim prints, not a command -->
+```text
+native field opencode 'permission.question' (harmless) in agent 'reviewer'
+native field claude 'hooks' (command-running) in agent 'reviewer': consumers need [options.experimental] native_keys and workspace consent
+```
+<!-- /doc-norun -->
+
+A `command-running` or `unknown` field adds the consent note. Under `--format
+json` the lines are not printed, and the report's
+[`native_fields`](./json-interface.md#native-fields) array lists the same fields.
+`release` and `publish` print the lines and fill the array too, and `publish`
+checks every entry's native keys before its first push.
+
+`build` exits `65` for any of these native-key errors:
+
+- a key with no field, an empty path segment, or a `,` in a path segment,
+- a value that is not valid YAML, a YAML tag, a `<<` merge key or a non-string
+  mapping key,
+- a key that sets `name`, `metadata` or the provenance comment.
+
+Codex also refuses a value TOML cannot hold. Warnings never change the exit.
+They cover a typed-key collision, an unknown client, a value that parses to
+null, a field a client drops, and the
+[tool-limit warnings](./agents.md#tool-limits). A top-level key of a Claude Code
+or Qoder agent that runs commands draws a warning too, see
+[the verbatim keys](./agents.md#verbatim-keys). It is not in `native_fields`.
+
 ## grim release {#release}
 
 `grim release <path> <reference>` validates, packs, and pushes an artifact.
@@ -4869,7 +4933,7 @@ down when the client closes stdin (EOF).
 | `grim_status` | Install status of every declared artifact in the requested scope. `check` (optional, default `false`) re-checks the live catalog for deprecation/replacement and re-resolves update availability — same semantics as CLI `grim status --check` (network read; the report's `checked` field says whether it ran). Under `--allow-writes` it also records what it proves, as [`grim status`](#status-adoption) does. The proof reads the store alone, but `check: true` still reads the network. Args: `check?`, scope. Same shape as `grim status --format json` (not byte-identical — see [MCP parity][json-mcp-parity]). | always |
 | `grim_fetch` | Return an artifact's content in the tool result — no install. Canonical bytes by default; `vendor` (any supported client name — see the [client compatibility matrix][clients-matrix]) returns that client's projection; `path` fetches one support file (base64 with `encoding: "base64"` for a binary file); a `files` listing is always included. A [mod](./mods.md) answers with its `mod.toml` and file list, and `vendor` is refused for it. `description` fetches the repository's [description companion](./publishing.md#description-companion) instead (every member inline); `digest_only` resolves to `{ref, digest}` with no download and composes with `description` to probe the companion tag. Content caps at 256 KiB (truncated content carries a marker); layers over 32 MiB are refused before download, and a registry that streams more bytes than its declared layer size aborts mid-transfer into a data error rather than buffering an unbounded body. Args: `ref`, `vendor?`, `path?`, `description?`, `digest_only?`, scope. | always |
 | `grim_describe` | Report an artifact's manifest-level metadata — kind, curated annotations, tags, `has_description`, and the verbatim annotation map — without downloading its content. Same shape as `grim describe --format json`. Args: `ref`, scope. | always |
-| `grim_render` | Write an artifact's vendor-native files into an arbitrary `dest_dir` (created if absent) — no install state, no client-config edits. Skill → `<dest_dir>/<name>/`, rule/agent → `<dest_dir>/<name>.md`. Args: `ref`, `vendor`, `dest_dir`, scope. | `--allow-writes` |
+| `grim_render` | Write an artifact's vendor-native files into an arbitrary `dest_dir` (created if absent) — no install state, no client-config edits. Skill → `<dest_dir>/<name>/`, rule/agent → `<dest_dir>/<name>.md`. Renders with the scope's `[options.vendors.<name>]` table. Refuses, and writes nothing, for a package with a native field that runs commands or is unclassified, such as an agent `hooks:` or `mcpServers:` key. Those install only through `grim install` with `[options.experimental] native_keys` and workspace consent. Args: `ref`, `vendor`, `dest_dir`, scope. | `--allow-writes` |
 
 The scope arguments on each tool are `global` (boolean), `config` (explicit
 `grimoire.toml` path), and `workspace` (directory to start the config

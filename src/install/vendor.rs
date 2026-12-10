@@ -26,6 +26,7 @@
 //! location cannot be resolved (no `$HOME`) or does not exist for the
 //! artifact kind.
 
+use crate::install::native::RenderContext;
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -1353,7 +1354,10 @@ pub trait Vendor {
     ///
     /// [`RenderError`] when a known `<vendor>.<field>` metadata key
     /// carries an unconvertible literal.
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError>;
+    ///
+    /// `ctx` carries what native vendor keys need beyond the bytes (see
+    /// [`RenderContext`]).
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError>;
 
     /// Render the rule index document for this vendor, or `None` when the
     /// canonical bytes should install verbatim. A `Some` document is
@@ -1376,6 +1380,7 @@ pub trait Vendor {
         parsed: &ParsedRule,
         scope: ConfigScope,
         pinned: &str,
+        ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError>;
 
     /// Render the agent document for this vendor, or `None` when the
@@ -1388,7 +1393,12 @@ pub trait Vendor {
     ///
     /// [`RenderError`] when a known `<vendor>.<field>` metadata key
     /// carries an unconvertible literal.
-    fn agent_index(&self, parsed: &ParsedAgent, pinned: &str) -> Result<Option<RenderedDoc>, RenderError>;
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError>;
 
     /// [`Self::agent_index`] with the installed binding name (the file stem)
     /// known, for a vendor that must write a name its grammar accepts where
@@ -1403,9 +1413,10 @@ pub trait Vendor {
         parsed: &ParsedAgent,
         binding: &str,
         pinned: &str,
+        ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         let _ = binding;
-        self.agent_index(parsed, pinned)
+        self.agent_index(parsed, pinned, ctx)
     }
 
     /// Converge vendor-owned configuration on `state` after a command mutated it. Default: no-op.
@@ -2692,7 +2703,7 @@ mod tests {
             let vendor = client.vendor();
             let name = vendor.name();
             let doc = format!("---\nname: s\ndescription: d\nmetadata:\n  {name}.made-up-key: x\n---\n# body\n");
-            let Ok(Some(out)) = vendor.skill_index(&doc) else {
+            let Ok(Some(out)) = vendor.skill_index(&doc, &RenderContext::default()) else {
                 // Recorded, never skipped past. The key IS tool-namespaced for
                 // every client here, so `None` (verbatim install) or `Err` means
                 // this vendor answers the question some other way — which may be
@@ -2820,7 +2831,7 @@ mod tests {
         fn agent_path(&self, _w: &Path, _s: ConfigScope, _n: &str) -> PathBuf {
             PathBuf::new()
         }
-        fn skill_index(&self, _doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+        fn skill_index(&self, _doc: &str, _ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
             Ok(None)
         }
         fn rule_index(
@@ -2828,10 +2839,16 @@ mod tests {
             _parsed: &ParsedRule,
             _scope: ConfigScope,
             _pinned: &str,
+            _ctx: &RenderContext,
         ) -> Result<Option<RenderedDoc>, RenderError> {
             Ok(None)
         }
-        fn agent_index(&self, _p: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+        fn agent_index(
+            &self,
+            _p: &ParsedAgent,
+            _pinned: &str,
+            _ctx: &RenderContext,
+        ) -> Result<Option<RenderedDoc>, RenderError> {
             Ok(None)
         }
     }
@@ -2858,7 +2875,7 @@ mod tests {
         fn agent_path(&self, _w: &Path, _s: ConfigScope, _n: &str) -> PathBuf {
             PathBuf::new()
         }
-        fn skill_index(&self, _doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+        fn skill_index(&self, _doc: &str, _ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
             Ok(None)
         }
         fn rule_index(
@@ -2866,10 +2883,16 @@ mod tests {
             _parsed: &ParsedRule,
             _scope: ConfigScope,
             _pinned: &str,
+            _ctx: &RenderContext,
         ) -> Result<Option<RenderedDoc>, RenderError> {
             Ok(None)
         }
-        fn agent_index(&self, _p: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+        fn agent_index(
+            &self,
+            _p: &ParsedAgent,
+            _pinned: &str,
+            _ctx: &RenderContext,
+        ) -> Result<Option<RenderedDoc>, RenderError> {
             Ok(None)
         }
     }

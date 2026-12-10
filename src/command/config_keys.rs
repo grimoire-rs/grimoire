@@ -67,6 +67,7 @@ pub enum ConfigKey {
     ExperimentalSettings,
     TuiTheme,
     ExperimentalMods,
+    ExperimentalNativeKeys,
 }
 
 impl ConfigKey {
@@ -75,7 +76,7 @@ impl ConfigKey {
     /// `clients`, `show_deprecated`, then the `tui.*` keys, then
     /// `search_min_relevance`, then the `experimental.*` keys — **append
     /// only**: consumers of `grim config list --all` may index by position.
-    pub const ALL: [ConfigKey; 14] = [
+    pub const ALL: [ConfigKey; 15] = [
         ConfigKey::DefaultRegistry,
         ConfigKey::Clients,
         ConfigKey::ShowDeprecated,
@@ -90,6 +91,7 @@ impl ConfigKey {
         ConfigKey::ExperimentalSettings,
         ConfigKey::TuiTheme,
         ConfigKey::ExperimentalMods,
+        ConfigKey::ExperimentalNativeKeys,
     ];
 
     /// This key's static metadata.
@@ -262,6 +264,17 @@ impl ConfigKey {
             constraints: None,
             section: ConfigSection::Experimental,
         };
+        const EXPERIMENTAL_NATIVE_KEYS: KeySpec = KeySpec {
+            key: "options.experimental.native_keys",
+            value_type: ValueType::Bool { default: Some(false) },
+            title: "Experimental native keys",
+            description: "Controls whether `grim install` writes native vendor fields that make a client \
+                           run commands or that grim does not classify. When unset, a package carrying one \
+                           is skipped for that client; harmless fields install either way; no environment \
+                           variable overrides this.",
+            constraints: None,
+            section: ConfigSection::Experimental,
+        };
         const TUI_THEME: KeySpec = KeySpec {
             key: "options.tui.theme",
             value_type: ValueType::Enum {
@@ -288,6 +301,7 @@ impl ConfigKey {
             Self::ExperimentalSettings => &EXPERIMENTAL_SETTINGS,
             Self::TuiTheme => &TUI_THEME,
             Self::ExperimentalMods => &EXPERIMENTAL_MODS,
+            Self::ExperimentalNativeKeys => &EXPERIMENTAL_NATIVE_KEYS,
         }
     }
 
@@ -478,6 +492,24 @@ pub const VENDOR_PLUGIN_API: KeySpec = KeySpec {
     section: ConfigSection::Vendors,
 };
 
+/// The permission-derivation opt-out, `options.vendors.<name>.derive_permission`.
+///
+/// Dynamic like [`VENDOR_SHARED_SKILLS`]. The default is `None`: unset derives
+/// the block. Only `opencode` and `kilo` accept it.
+pub const VENDOR_DERIVE_PERMISSION: KeySpec = KeySpec {
+    key: "options.vendors.<name>.derive_permission",
+    value_type: ValueType::Bool { default: None },
+    title: "Derived permission block",
+    description: "Controls whether grim derives a `permission` block from an agent's `tools` for this \
+                   client. Unset derives it, and `false` keeps the agent without one. Only `opencode` \
+                   and `kilo` derive a block.",
+    constraints: None,
+    section: ConfigSection::Vendors,
+};
+
+/// The field name of [`VENDOR_DERIVE_PERMISSION`].
+pub const VENDOR_DERIVE_PERMISSION_FIELD_NAME: &str = "derive_permission";
+
 /// The field name of [`VENDOR_PLUGIN_API`].
 pub const VENDOR_PLUGIN_API_FIELD_NAME: &str = "plugin_api";
 
@@ -644,6 +676,7 @@ pub fn valid_keys() -> String {
         .chain(registry)
         .chain(std::iter::once(VENDOR_SHARED_SKILLS.key))
         .chain(std::iter::once(VENDOR_PLUGIN_API.key))
+        .chain(std::iter::once(VENDOR_DERIVE_PERMISSION.key))
         .chain(plugin)
         .collect::<Vec<_>>()
         .join(", ")
@@ -683,6 +716,7 @@ mod tests {
             .chain(RegistryField::ALL.iter().map(|f| f.spec()))
             .chain(std::iter::once(&VENDOR_SHARED_SKILLS))
             .chain(std::iter::once(&VENDOR_PLUGIN_API))
+            .chain(std::iter::once(&VENDOR_DERIVE_PERMISSION))
             .chain(PluginField::ALL.iter().map(|f| f.spec()));
         for spec in specs {
             let expected = [
@@ -886,6 +920,7 @@ mod tests {
                 hooks: true,
                 settings: true,
                 mods: true,
+                native_keys: true,
             },
             default_registry: Some("ghcr.io/acme".to_string()),
             clients: vec!["claude".to_string()],
@@ -905,6 +940,7 @@ mod tests {
                 VendorOptions {
                     shared_skills: Some(true),
                     plugin_api: Some("v2".to_string()),
+                    derive_permission: Some(false),
                 },
             )]
             .into_iter()
@@ -933,6 +969,7 @@ mod tests {
         assert_eq!(
             vendor_keys,
             BTreeSet::from([
+                "options.vendors.claude.derive_permission".to_string(),
                 "options.vendors.claude.plugin_api".to_string(),
                 "options.vendors.claude.shared_skills".to_string(),
             ]),
@@ -956,6 +993,7 @@ mod tests {
         let value = serde_json::to_value(VendorOptions {
             shared_skills: Some(true),
             plugin_api: Some("v2".to_string()),
+            derive_permission: Some(false),
         })
         .expect("VendorOptions must serialize");
         let fields: BTreeSet<String> = value
@@ -966,7 +1004,11 @@ mod tests {
             .collect();
         assert_eq!(
             fields,
-            BTreeSet::from([VENDOR_FIELD_NAME.to_string(), VENDOR_PLUGIN_API_FIELD_NAME.to_string()]),
+            BTreeSet::from([
+                VENDOR_FIELD_NAME.to_string(),
+                VENDOR_PLUGIN_API_FIELD_NAME.to_string(),
+                VENDOR_DERIVE_PERMISSION_FIELD_NAME.to_string(),
+            ]),
             "every VendorOptions field must have exactly one spec, and vice versa"
         );
         assert!(
@@ -1235,6 +1277,7 @@ mod tests {
                 ConfigKey::ExperimentalHooks => &experimental_options["properties"]["hooks"],
                 ConfigKey::ExperimentalSettings => &experimental_options["properties"]["settings"],
                 ConfigKey::ExperimentalMods => &experimental_options["properties"]["mods"],
+                ConfigKey::ExperimentalNativeKeys => &experimental_options["properties"]["native_keys"],
                 ConfigKey::TuiTheme => &tui_options["properties"]["theme"],
             };
             assert_description_prefix(node, spec.description, spec.key);
@@ -1288,6 +1331,18 @@ mod tests {
             VENDOR_PLUGIN_API.key,
         );
 
+        let derive_node = &vendor_options["properties"][VENDOR_DERIVE_PERMISSION_FIELD_NAME];
+        assert_description_prefix(
+            derive_node,
+            VENDOR_DERIVE_PERMISSION.description,
+            VENDOR_DERIVE_PERMISSION.key,
+        );
+        assert_schema_type_matches(
+            VENDOR_DERIVE_PERMISSION.value_type,
+            unwrap_nullable(&schema, derive_node),
+            VENDOR_DERIVE_PERMISSION.key,
+        );
+
         let plugin_meta = &schema["$defs"]["PluginMeta"];
         for field in PluginField::ALL {
             let spec = field.spec();
@@ -1304,7 +1359,7 @@ mod tests {
     /// is the design record's text verbatim.
     #[test]
     fn c153_experimental_hooks_is_the_appended_eleventh_row() {
-        assert_eq!(ConfigKey::ALL.len(), 14);
+        assert_eq!(ConfigKey::ALL.len(), 15);
         assert_eq!(ConfigKey::ALL[9], ConfigKey::SearchMinRelevance);
         assert_eq!(ConfigKey::ALL[10], ConfigKey::ExperimentalHooks);
         let spec = ConfigKey::ExperimentalHooks.spec();
@@ -1329,11 +1384,22 @@ mod tests {
         assert!(matches!(spec.value_type, ValueType::Bool { default: Some(false) }));
     }
 
+    /// Appended after the mods row, so `grim config list` gains one row at
+    /// the end and every existing row keeps its position.
+    #[test]
+    fn experimental_native_keys_is_the_appended_last_row() {
+        assert_eq!(ConfigKey::ALL[13], ConfigKey::ExperimentalMods);
+        assert_eq!(ConfigKey::ALL[14], ConfigKey::ExperimentalNativeKeys);
+        let spec = ConfigKey::ExperimentalNativeKeys.spec();
+        assert_eq!(spec.key, "options.experimental.native_keys");
+        assert!(matches!(spec.value_type, ValueType::Bool { default: Some(false) }));
+    }
+
     /// Appended after the hook row, so `grim config list` gains one row at
     /// the end of the fixed keys and every existing row keeps its position.
     #[test]
     fn experimental_settings_is_the_appended_twelfth_row() {
-        assert_eq!(ConfigKey::ALL.len(), 14);
+        assert_eq!(ConfigKey::ALL.len(), 15);
         assert_eq!(ConfigKey::ALL[10], ConfigKey::ExperimentalHooks);
         assert_eq!(ConfigKey::ALL[11], ConfigKey::ExperimentalSettings);
         let spec = ConfigKey::ExperimentalSettings.spec();

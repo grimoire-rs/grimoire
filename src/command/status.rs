@@ -519,6 +519,7 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
         None => None,
     };
 
+    let native_store = native_row_store(ctx, lock.as_ref(), &state);
     let prov = Provenance::new(&scope.set, lock.as_ref());
     let mut notes: Vec<String> = vec![clients_note(&target)];
     let mut entries = Vec::new();
@@ -695,6 +696,17 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
             arming = row.arming;
             serves = row.serves;
         }
+        let mut native_gated = Vec::new();
+        if let Some((verdicts, every_client)) =
+            native_arming_for_row(ctx, &scope, &target, native_store.as_ref(), decl.kind, locked).await?
+        {
+            warn_unarmed(decl.kind, &decl.name, &verdicts);
+            if every_client && let Some(state) = hook_row_state(&verdicts) {
+                entry_state = state;
+            }
+            native_gated = verdicts.iter().map(|v| v.client.clone()).collect();
+            arming = verdicts;
+        }
         // A registry-locked row is eligible for a fresh update re-resolution
         // (issue #43); path/dev rows carry no pin. Bundle rows and bundle
         // members schedule their own checks (above and below respectively) —
@@ -716,7 +728,7 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
                 held_edges.extend(held_candidates(l, &(decl.kind, decl.name.clone()), declared, p));
             }
         }
-        let outputs_pending = pending_outputs_for(record, decl.kind, &decl.name, &target, &scope.roots);
+        let outputs_pending = pending_outputs_for(record, decl.kind, &decl.name, &target, &scope.roots, &native_gated);
         let key: NodeKey = (decl.kind, decl.name.clone());
         notes.extend(prov.redundant_note(&key));
         let required_by = prov.required_by(&key);
@@ -749,7 +761,34 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
     // deliberately undeclared, so they appear after the declared rows.
     for record in state.iter_records().filter(|r| r.dev) {
         let outputs = record_outputs(Some(record), &active, &scope.roots);
-        let entry_state = derive_dev_state(record, &scope.roots, &active, scope.config_dir()).await;
+        let mut entry_state = derive_dev_state(record, &scope.roots, &active, scope.config_dir()).await;
+        let dev_locked = LockedArtifact {
+            name: record.name.clone(),
+            kind: record.kind,
+            source: record.source.clone(),
+            bundles: Vec::new(),
+            requires: Vec::new(),
+            clients: Vec::new(),
+        };
+        let mut dev_arming = Vec::new();
+        let mut native_gated = Vec::new();
+        if let Some((verdicts, every_client)) = native_arming_for_row(
+            ctx,
+            &scope,
+            &target,
+            native_store.as_ref(),
+            record.kind,
+            Some(&dev_locked),
+        )
+        .await?
+        {
+            warn_unarmed(record.kind, &record.name, &verdicts);
+            if every_client && let Some(state) = hook_row_state(&verdicts) {
+                entry_state = state;
+            }
+            native_gated = verdicts.iter().map(|v| v.client.clone()).collect();
+            dev_arming = verdicts;
+        }
         let source = match record.source.path() {
             Some(path) => format!("path: {path} (dev)"),
             None => "(dev)".to_string(),
@@ -757,7 +796,14 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
         // A dev install is materialized like any other artifact, so a client
         // it has never covered is genuine pending work — unlike the
         // config-diff fields below, which a dev row must abstain from.
-        let outputs_pending = pending_outputs_for(Some(record), record.kind, &record.name, &target, &scope.roots);
+        let outputs_pending = pending_outputs_for(
+            Some(record),
+            record.kind,
+            &record.name,
+            &target,
+            &scope.roots,
+            &native_gated,
+        );
         entries.push(StatusEntry {
             kind: record.kind,
             name: record.name.clone(),
@@ -782,8 +828,8 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
             // Structurally always empty: a hook or settings package is not
             // dev-installable from a path in v1 (`command::install`'s recorded
             // decision — a path source carries neither the registry consent
-            // names nor the digest the lock pins), so no dev record has either kind.
-            arming: Vec::new(),
+            // names nor the digest the lock pins), so only a gated native field fills it.
+            arming: dev_arming,
             direct: false,
             required_by: prov.required_by(&(record.kind, record.name.clone())),
             moved_nested_bundles: None,
@@ -851,7 +897,8 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
                 Some(member),
                 &scope,
             );
-            let outputs_pending = pending_outputs_for(record, member.kind, &member.name, &target, &scope.roots);
+            let mut outputs_pending =
+                pending_outputs_for(record, member.kind, &member.name, &target, &scope.roots, &[]);
             // A bundle-provided hook is a first-class member (`effective_set`
             // lists `(Hook, set.hooks)`), so its arming verdict is reported the
             // same way a directly-declared hook's is. Omitting it here would
@@ -881,6 +928,16 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
                 st = mod_row_state(st, &row);
                 arming = row.arming;
                 serves = row.serves;
+            }
+            if let Some((verdicts, every_client)) =
+                native_arming_for_row(ctx, &scope, &target, native_store.as_ref(), member.kind, Some(member)).await?
+            {
+                warn_unarmed(member.kind, &member.name, &verdicts);
+                if every_client && let Some(state) = hook_row_state(&verdicts) {
+                    st = state;
+                }
+                outputs_pending.retain(|o| verdicts.iter().all(|v| v.client != o.client));
+                arming = verdicts;
             }
             // A member's own reference can float independently of the bundle
             // that carries it (`stack:1.0.0` listing `code-review:stable`):
@@ -2939,6 +2996,8 @@ impl SettingsArmingInputs {
             Some(Arming::Armed(_)) => return None,
             Some(Arming::NotArmed(NotArmedReason::InsecureTransport)) => HookArmingCause::InsecureTransport,
             Some(Arming::NotArmed(NotArmedReason::ConsentDrifted)) => HookArmingCause::ConsentDrifted,
+            // Only a native policy refuses on the home; this one never does.
+            Some(Arming::NotArmed(NotArmedReason::GrimHomeRefused(refusal))) => cause_from_refusal(refusal),
             // Listed so a new reason fails to compile here instead of reading as
             // absent consent. With no flag and nobody asked, none of these but
             // the first can occur: a package with no record behind it.
@@ -3255,6 +3314,8 @@ impl ModArmingInputs {
             Some(Arming::Armed(_)) => return None,
             Some(Arming::NotArmed(NotArmedReason::InsecureTransport)) => HookArmingCause::InsecureTransport,
             Some(Arming::NotArmed(NotArmedReason::ConsentDrifted)) => HookArmingCause::ConsentDrifted,
+            // Only a native policy refuses on the home; this one never does.
+            Some(Arming::NotArmed(NotArmedReason::GrimHomeRefused(refusal))) => cause_from_refusal(refusal),
             Some(
                 Arming::NotArmed(NotArmedReason::NoTtyToAsk)
                 | Arming::ConsentRequired
@@ -3521,7 +3582,7 @@ fn launcher_occupied(ctx: &Context) -> Option<ArmRefusal> {
 /// The `ArmRefusal::LauncherPath` payload is deliberately dropped: it carries
 /// WP-I's own wording for the same condition, and one control character in a
 /// path has exactly one remedy regardless of which character it was.
-fn cause_from_refusal(refusal: ArmRefusal) -> HookArmingCause {
+pub(crate) fn cause_from_refusal(refusal: ArmRefusal) -> HookArmingCause {
     match refusal {
         ArmRefusal::GrimHomeRelative => HookArmingCause::GrimHomeRelative,
         ArmRefusal::GrimHomeInWorkspace => HookArmingCause::GrimHomeInWorkspace,
@@ -3679,6 +3740,115 @@ pub fn hook_row_state(arming: &[HookArming]) -> Option<ArtifactStatus> {
         .iter()
         .map(|a| a.cause.state())
         .min_by_key(|state| arming_severity(*state))
+}
+
+/// Open the local store for the native-field rows, only when the lock or a dev
+/// install holds a skill, rule or agent. A store that cannot be read leaves those rows as they
+/// are.
+fn native_row_store(
+    ctx: &Context,
+    lock: Option<&crate::lock::grimoire_lock::GrimoireLock>,
+    state: &InstallState,
+) -> Option<Arc<dyn OciAccess>> {
+    let locked = lock.is_some_and(|lock| lock.iter_artifacts().any(|a| consent::is_native_carrier(a.kind)));
+    let dev = state
+        .iter_records()
+        .any(|r| r.dev && consent::is_native_carrier(r.kind));
+    // Opening the store creates its directories under `$GRIM_HOME`, which a
+    // status run on a home that never fetched must not do; with no blobs no
+    // native field is readable anyway.
+    if (!locked && !dev) || !ctx.paths().blobs_dir().is_dir() {
+        return None;
+    }
+    match ctx.access_with_mode(crate::oci::access::AccessMode::Offline, Vec::new()) {
+        Ok(store) => Some(store),
+        Err(e) => {
+            tracing::debug!("local store not readable, so no native field is read: {e}");
+            None
+        }
+    }
+}
+
+/// The consent verdicts of one skill, rule or agent row whose content holds
+/// gated native fields, one per selected client the fields land for, and
+/// whether every selected client is among them. `None` for a row the store
+/// cannot decide (an unfetched package is never reported as gated) and for a
+/// package no field gates.
+async fn native_arming_for_row(
+    ctx: &Context,
+    scope: &scope_resolution::ResolvedScope,
+    target: &InstallTarget,
+    store: Option<&Arc<dyn OciAccess>>,
+    kind: ArtifactKind,
+    locked: Option<&LockedArtifact>,
+) -> anyhow::Result<Option<(Vec<HookArming>, bool)>> {
+    let (Some(store), Some(locked)) = (store, locked) else {
+        return Ok(None);
+    };
+    let Some(package) = crate::install::installer::scan_native_package(
+        locked,
+        kind,
+        store,
+        scope.config_dir(),
+        &crate::install::materializer::DefaultMaterializer,
+    )
+    .await
+    else {
+        return Ok(None);
+    };
+    let policy = super::hook_consent::native_policy_for_status(ctx, scope, &package)?;
+    let reason = match policy.native_verdict(package.entry.as_deref(), package.registry.as_deref()) {
+        Arming::Armed(_) => return Ok(None),
+        Arming::ConsentRequired => NotArmedReason::NoTtyToAsk,
+        Arming::NotArmed(reason) => reason,
+    };
+    let cause = match reason {
+        NotArmedReason::FeatureOff => HookArmingCause::FeatureFlagOff,
+        NotArmedReason::ConsentDrifted => HookArmingCause::ConsentDrifted,
+        NotArmedReason::InsecureTransport => HookArmingCause::InsecureTransport,
+        NotArmedReason::GrimHomeRefused(refusal) => cause_from_refusal(refusal),
+        NotArmedReason::NoTtyToAsk | NotArmedReason::FlagDenied | NotArmedReason::ConsentDeclined => {
+            HookArmingCause::WorkspaceNotConsented
+        }
+    };
+    let selected: Vec<ClientTarget> = target
+        .clients()
+        .iter()
+        .copied()
+        .filter(|client| client_supports_kind(*client, kind, &scope.workspace, scope.scope))
+        .collect();
+    let gated = crate::install::installer::gated_clients(
+        &package,
+        kind,
+        &locked.name,
+        target,
+        &selected,
+        &selected,
+        &scope.roots,
+    );
+    if gated.is_empty() {
+        return Ok(None);
+    }
+    let all = gated.len() == selected.len();
+    let path_source = package.entry.is_none();
+    let verdicts = gated
+        .into_iter()
+        .map(|(client, fields)| HookArming {
+            client: client.as_str().to_string(),
+            cause,
+            message: crate::hook::policy::native_skip_message(
+                kind,
+                &locked.name,
+                client.as_str(),
+                &fields,
+                reason,
+                path_source,
+                &scope.invocation,
+            ),
+            transient: false,
+        })
+        .collect();
+    Ok(Some((verdicts, all)))
 }
 
 /// Emit the distinguishing per-cause message on stderr, once per verdict.
@@ -3860,15 +4030,20 @@ fn record_outputs(record: Option<&InstallRecord>, active: &[ClientTarget], roots
 /// which is a different and answerable question from "which clients are
 /// detectable right now" (see this module's `footprint` doc for why the
 /// latter is not a sound oracle).
+///
+/// `gated` names the clients the native consent gate leaves out of an install:
+/// an install would not write them, so they are not pending.
 fn pending_outputs_for(
     record: Option<&InstallRecord>,
     kind: ArtifactKind,
     name: &str,
     target: &InstallTarget,
     roots: &AnchorRoots,
+    gated: &[String],
 ) -> Vec<StatusOutput> {
     crate::install::expected_outputs::pending_outputs(record, kind, name, target, roots, None)
         .into_iter()
+        .filter(|(client, _)| !gated.iter().any(|g| g == client.as_str()))
         .map(|(client, path)| StatusOutput {
             client: client.to_string(),
             path,

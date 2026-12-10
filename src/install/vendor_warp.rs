@@ -48,6 +48,7 @@
 //! `~/.warp/`. The OS-specific app-data and log dirs stay out, since upstream
 //! promises nothing about them.
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -346,11 +347,11 @@ impl Vendor for WarpVendor {
         Some((format!("/mcpServers/{name}"), serde_json::Value::Object(entry)))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Universal shape (registry empty; verbatim fast path for a plain
         // skill). The empty registry is what keeps it safe in the shared pool,
         // where its bytes must be identical to every other member's.
-        render::render_skill_doc(doc, self)
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -358,12 +359,18 @@ impl Vendor for WarpVendor {
         _parsed: &ParsedRule,
         _scope: ConfigScope,
         _pinned: &str,
+        _ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: rules are skipped at the `kind_support` gate.
         Ok(None)
     }
 
-    fn agent_index(&self, _parsed: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        _parsed: &ParsedAgent,
+        _pinned: &str,
+        _ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: agents are skipped at the `kind_support` gate.
         Ok(None)
     }

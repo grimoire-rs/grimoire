@@ -91,13 +91,14 @@ Under `--registry`, a config that fails to load falls back to the default
 
 The optional `[options.experimental]` sub-table gates features whose shape
 is not frozen yet (see [Unstable surfaces](./stability.md#unstable)). It
-holds three keys, `hooks`, `settings` and `mods`:
+holds four keys, `hooks`, `settings`, `mods` and `native_keys`:
 
 ```toml
 [options.experimental]
 hooks = true
 settings = true
 mods = true
+native_keys = true
 ```
 
 `hooks` (boolean, default `false`) turns on the [hook](./hooks.md) artifact
@@ -127,6 +128,20 @@ Clearing the flag leaves every written value in place. See
 for this scope. Set it with `grim config set options.experimental.mods true`,
 at project or global scope. It is config-only, and turning it on is not
 consent. A path value in the `[mods]` table is refused when the config parses.
+
+`native_keys` (boolean, default `false`) lets `grim install` write the
+[native fields](./vendor-metadata.md#native-keys) of a skill, rule or agent that
+make a client run commands, or that grim has not classified. Set it with
+`grim config set options.experimental.native_keys true`, at project or global
+scope. It is config-only: no environment variable can set it.
+
+Turning it on is not consent, and the flag is not the gate. Every such package still needs the workspace's
+[consent record](./hooks.md#consent), or `--trust-workspace` for one run. With
+the key unset, a package carrying one is skipped for that client with a warning,
+and harmless fields install either way. The same key gates a top-level agent
+key that runs commands on Claude Code and Qoder, see
+[the verbatim keys](./agents.md#verbatim-keys). Clearing the key acts at the next
+`grim install`, which removes the unmodified files it wrote for those clients.
 
 ### `[options.tui]` {#options-tui}
 
@@ -183,6 +198,21 @@ client refuses it when the config loads.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `plugin_api` | string | unset (V2) | The OpenCode plugin API line. Unset or `"v2"`, OpenCode hosts mods. `"v1"` opts out: OpenCode declines every mod with one warning. Only `v1` and `v2` are valid. |
+
+The `derive_permission` field is read for the `opencode` and `kilo` clients
+only. Any other client refuses it: exit 65 from `grim config set`, exit 78 when
+the value was hand-authored.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `derive_permission` | boolean | unset (derive) | Unset derives a `permission` block from an agent's `tools`, see [Derived OpenCode and Kilo permissions](./agents.md#derived-permission). `false` installs the agent without one, and `grim fetch --vendor` and the MCP `grim_render` tool show none. |
+
+Set it with `grim config set options.vendors.opencode.derive_permission false`.
+The opt-out acts at the next materialization of each agent, like the block
+itself. [Upgrading](./upgrading.md#upgrade-native-keys) shows how to trigger
+one. An older
+grim exits `78` on this key, so set it in the global config only once no older
+grim runs.
 
 Grim reads `plugin_api` from the resolved scope's own config, with no merge
 across scopes. Set it with
@@ -1458,11 +1488,11 @@ directory. The **global** config lives at `$GRIM_HOME/grimoire.toml` and is
 selected with `--global`. See [Concepts](./concepts.md#scopes) for when each
 applies.
 
-## Environment variables
+## Environment variables {#environment-variables}
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
-| `GRIM_HOME` | Root data directory (cache, global config, global install state at `$GRIM_HOME/state/global.json`). Project install state lives at `<workspace>/.grimoire/state.json`, not here. Project [settings records](#data-layout) do live here, at `$GRIM_HOME/settings/<workspace-key>.json`. | `~/.grimoire` |
+| `GRIM_HOME` | Root data directory (cache, global config, global install state at `$GRIM_HOME/state/global.json`). Project install state lives at `<workspace>/.grimoire/state.json`, not here. Project [settings records](#data-layout) do live here, at `$GRIM_HOME/settings/<workspace-key>.json`, and so do the [consent records](./hooks.md#consent), which cover [native fields](./vendor-metadata.md#native-gate) too. A relative `GRIM_HOME`, or one inside the workspace, makes grim refuse to record or apply that consent. | `~/.grimoire` |
 | `GRIM_DEFAULT_REGISTRY` | Default registry for short references. | unset |
 | `GRIM_OFFLINE` | Disable all network access (same as `--offline`). | `false` |
 | `GRIM_LOCKED` | Refuse a command that would write a lock when the lock no longer matches its manifest (same as [`--locked`](./commands.md#locked)). Truthy values: `1`, `true`, `yes`, `on`. It can only make a run stricter. | `false` |

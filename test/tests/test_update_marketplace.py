@@ -162,7 +162,9 @@ def test_s020_update_rolls_all_pins_and_installs_nothing(
     rows = json.loads(first.stdout)["items"]
     assert rows, "the initial resolve reports every pinned member"
     for row in rows:
-        assert list(row) == [*_PRE_C013_KEYS, "plugin"], f"C-013 key order: {row}"
+        assert list(row) == [*_PRE_C013_KEYS, "plugin", "clients_skipped"], (
+            f"C-013 key order: {row}"
+        )
         assert row["plugin"] == "team", row
     assert _pins(_lock(lock_path), "team") == {
         ("skill", "team-plan"): f"{registry}/{repo}:stable@{v1.digest}"
@@ -961,8 +963,8 @@ def test_s025_normal_update_rows_gain_only_a_null_plugin(
     rows = runner.json("update")["items"]
     assert len(rows) == 2, rows
     for row in rows:
-        assert list(row) == [*_PRE_C013_KEYS, "plugin"], (
-            f"previous keys unchanged, plugin last: {row}"
+        assert list(row) == [*_PRE_C013_KEYS, "plugin", "clients_skipped"], (
+            f"previous keys unchanged, plugin then clients_skipped last: {row}"
         )
         assert row["plugin"] is None, row
 

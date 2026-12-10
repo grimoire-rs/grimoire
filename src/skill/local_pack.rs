@@ -12,14 +12,113 @@
 //! JSON members layer), and MCP descriptors do not support path sources —
 //! neither reaches this function.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::install::client_target::ClientTarget;
+use crate::install::native::{self, NativeError, NativeField};
+use crate::install::native_verbatim::verbatim_warnings;
 use crate::oci::ArtifactKind;
 
 use super::skill_error::{SkillError, SkillErrorKind};
 use super::skill_package::{
     pack_agent_file, pack_rule_file, pack_skill_dir, validate_agent_file, validate_rule_file, validate_skill_dir,
 };
+
+/// The errors half of [`check_native_keys`]: the scan with its refusals raised
+/// and nothing logged, so a caller can check an artifact before it is built.
+fn refuse_native_keys(
+    path: &Path,
+    kind: ArtifactKind,
+    name: &str,
+    metadata: &BTreeMap<String, String>,
+) -> Result<native::NativeScan, SkillError> {
+    let refuse = |e: NativeError| SkillError::new(path, SkillErrorKind::MetadataInvalid(Box::new(e)));
+    let scan = native::scan(kind, name, metadata);
+    if let Some(e) = scan.errors.first() {
+        return Err(refuse(e.clone()));
+    }
+    // A Codex agent is TOML: the YAML values must convert (scan only parses them).
+    for field in scan
+        .fields
+        .iter()
+        .filter(|f| f.client == ClientTarget::Codex && f.kind == ArtifactKind::Agent)
+    {
+        if let Some(raw) = metadata.get(&field.key) {
+            let value = native::second_parse(&field.key, raw).map_err(refuse)?;
+            native::toml_representable(&field.key, &value).map_err(refuse)?;
+        }
+    }
+    Ok(scan)
+}
+
+/// Refuse a local skill, rule or agent whose native keys a build would refuse
+/// (`E1` to `E7`), without logging a warning or packing: the publish pass that
+/// must fail before any entry is pushed.
+///
+/// # Errors
+///
+/// As [`check_native_keys`]; a source that does not validate passes here.
+pub(crate) fn precheck_native_keys(kind: ArtifactKind, path: &Path) -> Result<(), SkillError> {
+    // A source that does not validate is left to its push-time error, so the
+    // batch report keeps the entries pushed before it.
+    match kind {
+        ArtifactKind::Skill => {
+            if let Ok(fm) = validate_skill_dir(path) {
+                refuse_native_keys(path, kind, fm.name.as_str(), &fm.metadata)?;
+            }
+        }
+        ArtifactKind::Rule => {
+            if let Ok(fm) = validate_rule_file(path) {
+                let name = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "rule".to_string());
+                refuse_native_keys(path, kind, &name, &fm.metadata)?;
+            }
+        }
+        ArtifactKind::Agent => {
+            if let Ok(fm) = validate_agent_file(path) {
+                refuse_native_keys(path, kind, fm.name.as_str(), &fm.metadata)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Scan one artifact's metadata for native keys, the shared build and path-source gate.
+///
+/// Logs the scan's warnings and, for an agent, the warnings of its verbatim
+/// frontmatter (`verbatim`) once each. Returns the native fields, sorted by key.
+///
+/// # Errors
+///
+/// [`SkillErrorKind::MetadataInvalid`] (exit 65) carrying the first refused key:
+/// a grammar, YAML, tag, reserved-field or TOML error.
+pub(crate) fn check_native_keys(
+    path: &Path,
+    kind: ArtifactKind,
+    name: &str,
+    metadata: &BTreeMap<String, String>,
+    verbatim: Option<&BTreeMap<String, serde_yaml::Value>>,
+) -> Result<Vec<NativeField>, SkillError> {
+    let scan = refuse_native_keys(path, kind, name, metadata)?;
+    let mut warnings = scan.warnings;
+    if let Some(extra) = verbatim {
+        for client in [ClientTarget::Claude, ClientTarget::Qoder] {
+            for w in verbatim_warnings(client, extra) {
+                if !warnings.contains(&w) {
+                    warnings.push(w);
+                }
+            }
+        }
+    }
+    for warning in warnings {
+        tracing::warn!("{}: {warning}", path.display());
+    }
+    Ok(scan.fields)
+}
 
 /// Validate the local artifact at `path` and pack it into the canonical
 /// uncompressed-tar layer. Returns the artifact's intrinsic name (skill
@@ -74,19 +173,21 @@ pub fn pack_local_artifact(kind: ArtifactKind, path: &Path) -> Result<(String, V
             for warning in warnings {
                 tracing::warn!("{}: {warning}", path.display());
             }
+            check_native_keys(path, kind, fm.name.as_str(), &fm.metadata, None)?;
             let tar = pack_skill_dir(path)?;
             Ok((fm.name.to_string(), tar))
         }
         ArtifactKind::Rule => {
             let fm = validate_rule_file(path)?;
-            let warnings = crate::install::render::validate_rule_metadata(&fm).map_err(metadata_invalid)?;
-            for warning in warnings {
-                tracing::warn!("{}: {warning}", path.display());
-            }
             let name = path
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "rule".to_string());
+            let warnings = crate::install::render::validate_rule_metadata(&fm, &name).map_err(metadata_invalid)?;
+            for warning in warnings {
+                tracing::warn!("{}: {warning}", path.display());
+            }
+            check_native_keys(path, kind, &name, &fm.metadata, None)?;
             let tar = pack_rule_file(path)?;
             Ok((name, tar))
         }
@@ -96,6 +197,7 @@ pub fn pack_local_artifact(kind: ArtifactKind, path: &Path) -> Result<(String, V
             for warning in warnings {
                 tracing::warn!("{}: {warning}", path.display());
             }
+            check_native_keys(path, kind, fm.name.as_str(), &fm.metadata, Some(&fm.extra))?;
             let tar = pack_agent_file(path)?;
             Ok((fm.name.to_string(), tar))
         }
@@ -155,6 +257,81 @@ mod tests {
         let (name, tar) = pack_local_artifact(ArtifactKind::Skill, &dir).expect("pack");
         assert_eq!(name, "code-review");
         assert!(!tar.is_empty());
+    }
+
+    fn skill_with(tmp: &Path, metadata: &str) -> PathBuf {
+        let dir = tmp.join("s");
+        write(
+            &dir.join("SKILL.md"),
+            &format!("---\nname: s\ndescription: d\nmetadata:\n{metadata}---\n"),
+        );
+        dir
+    }
+
+    #[test]
+    fn a_refused_native_key_exits_as_invalid_metadata_for_each_kind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bad = [
+            "  native.opencode: x\n",
+            "  native.opencode..x: x\n",
+            "  native.opencode.x: |\n    a: [\n",
+            "  native.opencode.x: |\n    !tag a\n",
+            "  native.claude.name: x\n",
+        ];
+        for metadata in bad {
+            let dir = skill_with(tmp.path(), metadata);
+            let err = pack_local_artifact(ArtifactKind::Skill, &dir).expect_err(metadata);
+            assert!(
+                matches!(err.kind, SkillErrorKind::MetadataInvalid(_)),
+                "{metadata}: {err:?}"
+            );
+        }
+        let rule = tmp.path().join("r.md");
+        write(&rule, "---\nmetadata:\n  native.opencode: x\n---\n# R\n");
+        let err = pack_local_artifact(ArtifactKind::Rule, &rule).expect_err("rule");
+        assert!(matches!(err.kind, SkillErrorKind::MetadataInvalid(_)), "{err:?}");
+        let agent = tmp.path().join("a.md");
+        write(
+            &agent,
+            "---\nname: a\ndescription: d\nmetadata:\n  native.opencode: x\n---\nbody\n",
+        );
+        let err = pack_local_artifact(ArtifactKind::Agent, &agent).expect_err("agent");
+        assert!(matches!(err.kind, SkillErrorKind::MetadataInvalid(_)), "{err:?}");
+    }
+
+    #[test]
+    fn a_codex_agent_value_toml_cannot_hold_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let agent = tmp.path().join("a.md");
+        write(
+            &agent,
+            "---\nname: a\ndescription: d\nmetadata:\n  native.codex.x: \"~\"\n---\nbody\n",
+        );
+        let err = pack_local_artifact(ArtifactKind::Agent, &agent).expect_err("null");
+        assert!(matches!(err.kind, SkillErrorKind::MetadataInvalid(_)), "{err:?}");
+        write(
+            &agent,
+            "---\nname: a\ndescription: d\nmetadata:\n  native.opencode.x: \"~\"\n---\nbody\n",
+        );
+        pack_local_artifact(ArtifactKind::Agent, &agent).expect("null is fine outside Codex");
+    }
+
+    #[test]
+    fn native_fields_come_back_sorted_by_key() {
+        let tmp = tempfile::tempdir().unwrap();
+        let metadata = BTreeMap::from([
+            ("native.opencode.permission".to_string(), "ask: allow".to_string()),
+            ("native.codex.sandbox_mode".to_string(), "read-only".to_string()),
+            ("keywords".to_string(), "a".to_string()),
+        ]);
+        let fields = check_native_keys(tmp.path(), ArtifactKind::Agent, "a", &metadata, None).unwrap();
+        let keys: Vec<&str> = fields.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(keys, ["native.codex.sandbox_mode", "native.opencode.permission"]);
+        assert!(
+            check_native_keys(tmp.path(), ArtifactKind::Agent, "a", &BTreeMap::new(), None)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

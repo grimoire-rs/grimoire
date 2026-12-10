@@ -1258,6 +1258,7 @@ fn companion_scope(ctx: &TuiContext) -> crate::fetch::FetchScope {
         short_id_default: ctx.primary_registry.clone(),
         scope: ctx.scope,
         warnings: Vec::new(),
+        vendors: std::collections::BTreeMap::new(),
     }
 }
 

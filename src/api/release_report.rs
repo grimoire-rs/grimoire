@@ -16,12 +16,17 @@
 //! is always present: `[{tag, version}]`, `[]` when no float stayed put.
 //! `floats_repaired` is always present: `[{tag, version}]`, `[]` when no
 //! float was moved onward to a higher release after the push.
+//! `native_fields` is always present: `[{client, kind, key, field, class}]`,
+//! `[]` when the artifact carries no native key; plain output adds one stderr
+//! line per field.
 
 use std::io::{self, Write};
 
 use serde::{Serialize, Serializer};
 
+use crate::api::build_report::print_native_field_lines;
 use crate::cli::printer::{Printable, print_table};
+use crate::install::native::NativeField;
 use crate::oci::layer::Compression;
 
 /// A cascade float the release left on a newer version.
@@ -107,6 +112,12 @@ pub struct ReleaseReport {
     /// below that version; such a float is not in `tags`. Additive
     /// always-present field, `[]` when none.
     pub floats_repaired: Vec<RepairedFloat>,
+    /// The native vendor fields the artifact carries; `[]` when none.
+    /// Additive always-present field.
+    pub native_fields: Vec<NativeField>,
+    /// The released artifact's name, which the native-field stderr lines name; never serialized.
+    #[serde(skip)]
+    pub artifact: String,
     /// The version released, which the kept-float stderr lines name; never serialized.
     #[serde(skip)]
     pub release: String,
@@ -125,6 +136,8 @@ impl ReleaseReport {
             compression: None,
             floats_kept: Vec::new(),
             floats_repaired: Vec::new(),
+            native_fields: Vec::new(),
+            artifact: String::new(),
             release: String::new(),
         }
     }
@@ -153,6 +166,14 @@ impl ReleaseReport {
     /// The stderr lines of a plain run, one per repaired float.
     pub fn repaired_lines(&self) -> Vec<String> {
         repaired_float_lines(&self.release, &self.floats_repaired)
+    }
+
+    /// Attach the native fields of the artifact `artifact` (consuming builder).
+    #[must_use]
+    pub fn with_native_fields(mut self, artifact: &str, native_fields: Vec<NativeField>) -> Self {
+        self.artifact = artifact.to_string();
+        self.native_fields = native_fields;
+        self
     }
 
     /// Attach the layer compression (consuming builder). Left `None` for
@@ -188,6 +209,7 @@ impl Printable for ReleaseReport {
         for line in self.kept_lines().into_iter().chain(self.repaired_lines()) {
             let _ = writeln!(io::stderr(), "{line}");
         }
+        print_native_field_lines(&self.native_fields, &self.artifact);
         Ok(())
     }
 

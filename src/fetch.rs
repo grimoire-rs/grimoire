@@ -28,6 +28,7 @@
 //! `grim_render` / `grim install` as the escape hatch (a truncated doc is
 //! still useful in-context).
 
+use crate::install::native::RenderContext;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -117,6 +118,8 @@ pub struct FetchScope {
     pub scope: ConfigScope,
     /// Warnings accumulated during scope resolution (e.g. degraded scope).
     pub warnings: Vec<String>,
+    /// The resolved scope's `[options.vendors]` table, which a preview renders under.
+    pub vendors: BTreeMap<String, crate::config::declaration::VendorOptions>,
 }
 
 /// What a fetched manifest turned out to be: a typed artifact kind, or a
@@ -156,6 +159,10 @@ pub struct FetchedArtifact {
     pub scope: ConfigScope,
     /// Warnings accumulated during resolution (e.g. degraded scope).
     pub warnings: Vec<String>,
+    /// Whether the manifest lists `native-keys`, so `native.<client>.*`
+    /// metadata is a native key in this artifact's renders. `false` for a
+    /// description companion.
+    pub native_active: bool,
 }
 
 /// One entry of the `files` listing.
@@ -344,6 +351,8 @@ pub async fn fetch_artifact(
     // tar layer like a skill, so it takes the generic size cap below via the
     // `_ => max_layer_size` arm rather than a real kind.
     let is_description = crate::oci::description::is_description_manifest(&manifest);
+    let native_active = !is_description
+        && crate::install::native::native_active_for(Some(&manifest.annotations), &std::collections::BTreeMap::new());
     let payload = match crate::oci::annotations::kind_from_manifest(&manifest) {
         Some(kind) => FetchedPayload::Artifact(kind),
         None if is_description => FetchedPayload::Description,
@@ -442,6 +451,7 @@ pub async fn fetch_artifact(
         blob,
         scope: scope.scope,
         warnings,
+        native_active,
     })
 }
 
@@ -582,7 +592,14 @@ pub async fn fetch_with_limit(
                     report.content = match vendor_client {
                         None => doc,
                         Some(client) => {
-                            let projected = project_index(kind, &doc, client, &fetched.pinned, &mut warnings)?;
+                            let projected = project_index(
+                                kind,
+                                &doc,
+                                client,
+                                &fetched.pinned,
+                                RenderContext::preview(fetched.native_active, &scope.vendors, client),
+                                &mut warnings,
+                            )?;
                             match projected {
                                 // `None` ⇒ the canonical bytes ARE the projection.
                                 None => doc,
@@ -1111,6 +1128,7 @@ fn project_index(
     doc: &str,
     client: ClientTarget,
     pinned: &PinnedIdentifier,
+    render: RenderContext,
     warnings: &mut Vec<String>,
 ) -> anyhow::Result<Option<String>> {
     let vendor = client.vendor();
@@ -1128,7 +1146,7 @@ fn project_index(
         // learn which kinds accept the flag.
         ArtifactKind::Hook => None,
         ArtifactKind::Skill => vendor
-            .skill_index(doc)
+            .skill_index(doc, &render)
             .map_err(|e| anyhow!("skill projection failed: {e}"))?,
         ArtifactKind::Rule => {
             let parsed =
@@ -1137,7 +1155,12 @@ fn project_index(
             vendor
                 // A fetch is a use-not-install preview (content returned, no
                 // install location), so the neutral project-scope render applies.
-                .rule_index(&parsed, crate::config::scope::ConfigScope::Project, &pinned_str)
+                .rule_index(
+                    &parsed,
+                    crate::config::scope::ConfigScope::Project,
+                    &pinned_str,
+                    &render,
+                )
                 .map_err(|e| anyhow!("rule projection failed: {e}"))?
         }
         ArtifactKind::Agent => {
@@ -1145,7 +1168,7 @@ fn project_index(
                 crate::skill::agent_frontmatter::AgentFrontmatter::parse_doc(doc, std::path::Path::new("agent.md"))
                     .map_err(|e| anyhow!("agent parse failed: {e}"))?;
             vendor
-                .agent_index(&parsed, &pinned_str)
+                .agent_index(&parsed, &pinned_str, &render)
                 .map_err(|e| anyhow!("agent projection failed: {e}"))?
         }
         ArtifactKind::Bundle | ArtifactKind::Mcp | ArtifactKind::Settings | ArtifactKind::Mod => {
@@ -1420,6 +1443,46 @@ mod tests {
         assert!(report.digest.starts_with("sha256:"));
         let files: Vec<&str> = report.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(files, vec!["demo/SKILL.md", "demo/scripts/run.sh"]);
+    }
+
+    #[tokio::test]
+    async fn vendor_fetch_follows_the_permission_opt_out() {
+        let reg = MemoryRegistry::new();
+        let doc = b"---\nname: rev\ndescription: d\ntools: Read\n---\nBody\n";
+        publish(
+            &reg,
+            "test.registry/acme/agents/rev:latest",
+            "agent",
+            &tar_of(&[("rev.md", doc)]),
+        )
+        .await;
+        let mut contents = Vec::new();
+        for config in ["", "[options.vendors.opencode]\nderive_permission = false\n"] {
+            let tmp = tempfile::tempdir().unwrap();
+            std::fs::write(tmp.path().join("grimoire.toml"), config).unwrap();
+            let (scope, access) = scope_and_access(&reg, tmp.path(), tmp.path());
+            let report = fetch_with_limit(
+                &scope,
+                &access,
+                "test.registry/acme/agents/rev:latest",
+                Some("opencode"),
+                None,
+                FETCH_DOC_SIZE_LIMIT,
+            )
+            .await
+            .expect("fetch");
+            contents.push(report.content);
+        }
+        assert!(
+            contents[0].contains("permission:"),
+            "derives by default: {}",
+            contents[0]
+        );
+        assert!(
+            !contents[1].contains("permission"),
+            "opt-out kept a block: {}",
+            contents[1]
+        );
     }
 
     #[tokio::test]

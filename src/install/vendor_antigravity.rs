@@ -68,6 +68,7 @@
 //! credentials and move nothing). Recorded as "not found on the pages
 //! checked", never "does not exist" — see the vendor capability watchlist.
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -409,7 +410,7 @@ impl Vendor for AntigravityVendor {
         cli_settings_path(scope, antigravity_cli_root(home_dir()))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Project-scope skills land in the shared `.agents/skills` pool with
         // every other pool member — ONE physical file. The vendor-aware
         // renderer against an EMPTY registry is byte-identical to the
@@ -419,7 +420,7 @@ impl Vendor for AntigravityVendor {
         // contract). What the universal renderer cannot do is warn: it returns
         // `warnings: Vec::new()` unconditionally, so an unknown `antigravity.*`
         // key would vanish with no diagnostic. Warnings never reach disk.
-        render::render_skill_doc(doc, self)
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -427,6 +428,7 @@ impl Vendor for AntigravityVendor {
         parsed: &ParsedRule,
         _scope: ConfigScope,
         pinned: &str,
+        ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Always a transform: a `rules/*.md` file without a valid `trigger`
         // is silently discarded upstream. Non-empty `paths` → `trigger: glob`
@@ -436,7 +438,7 @@ impl Vendor for AntigravityVendor {
         // whenever the body yields one. Grim rules have no `description` key,
         // so the catalog's own derivation is the single source. The registry
         // is empty; nothing is lifted.
-        let projection = render::project_rule(&parsed.frontmatter, self)?;
+        let projection = render::project_rule_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         // Antigravity reads `globs` as "comma-separated file glob patterns" —
@@ -455,19 +457,31 @@ impl Vendor for AntigravityVendor {
             natives.push(("description", serde_yaml::Value::String(d)));
         }
 
-        let mut document = render::agent_frontmatter_block(natives, projection.lifted, self.name(), &[], &mut warnings);
+        let mut document = render::agent_frontmatter_block(
+            natives,
+            projection.lifted,
+            &projection.native,
+            self.name(),
+            &[],
+            &mut warnings,
+        )?;
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
         Ok(Some(RenderedDoc { document, warnings }))
     }
 
-    fn agent_index(&self, parsed: &ParsedAgent, pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Always a transform: upstream types `tools` as `string[]`, so the
         // canonical comma string must become a YAML sequence or Antigravity
         // reads a single tool named "a, b". `name` and `description` are both
         // required upstream. The registry is empty, so nothing is lifted and
         // no key can override a common field.
-        let projection = render::project_agent(&parsed.frontmatter, self)?;
+        let projection = render::project_agent_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         let mut natives: Vec<(&'static str, serde_yaml::Value)> = vec![
@@ -481,10 +495,23 @@ impl Vendor for AntigravityVendor {
             natives.push(("model", serde_yaml::Value::String(model.to_string())));
         }
         if let Some(tools) = &projection.cleaned.tools {
+            if !projection.native.sets_path(&["tools"]) {
+                warnings.push(render::tools_unverified_warning(
+                    projection.cleaned.name.as_str(),
+                    self.name(),
+                ));
+            }
             natives.push(("tools", render::comma_list_value(tools)));
         }
 
-        let mut document = render::agent_frontmatter_block(natives, projection.lifted, self.name(), &[], &mut warnings);
+        let mut document = render::agent_frontmatter_block(
+            natives,
+            projection.lifted,
+            &projection.native,
+            self.name(),
+            &[],
+            &mut warnings,
+        )?;
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
         Ok(Some(RenderedDoc { document, warnings }))
@@ -611,6 +638,7 @@ mod tests {
                 &rule("---\npaths:\n  - \"src/**/*.rs\"\n  - \"*.toml\"\n---\n# Rust Style\nUse 4 spaces.\n"),
                 ConfigScope::Project,
                 "pin",
+                &RenderContext::default(),
             )
             .unwrap()
             .expect("rules always transform: frontmatter is required upstream");
@@ -635,7 +663,12 @@ mod tests {
     #[test]
     fn unscoped_rule_renders_trigger_always_on_without_globs() {
         let out = AntigravityVendor
-            .rule_index(&rule("guidance\n"), ConfigScope::Global, "pin")
+            .rule_index(
+                &rule("guidance\n"),
+                ConfigScope::Global,
+                "pin",
+                &RenderContext::default(),
+            )
             .unwrap()
             .expect("a bare rule still needs frontmatter upstream");
         let fm = frontmatter(&out.document);
@@ -647,7 +680,12 @@ mod tests {
     #[test]
     fn rule_with_no_text_omits_description() {
         let out = AntigravityVendor
-            .rule_index(&rule("---\npaths: [\"a\"]\n---\n"), ConfigScope::Project, "p")
+            .rule_index(
+                &rule("---\npaths: [\"a\"]\n---\n"),
+                ConfigScope::Project,
+                "p",
+                &RenderContext::default(),
+            )
             .unwrap()
             .unwrap();
         assert!(
@@ -664,6 +702,7 @@ mod tests {
                 &rule("---\npaths: [\"src/*.{rs,toml}\"]\n---\nb\n"),
                 ConfigScope::Project,
                 "p",
+                &RenderContext::default(),
             )
             .unwrap()
             .unwrap();
@@ -675,8 +714,12 @@ mod tests {
     #[test]
     fn rule_index_is_deterministic() {
         let r = rule("---\npaths: [\"*.rs\"]\n---\nbody\n");
-        let a = AntigravityVendor.rule_index(&r, ConfigScope::Project, "p").unwrap();
-        let b = AntigravityVendor.rule_index(&r, ConfigScope::Project, "p").unwrap();
+        let a = AntigravityVendor
+            .rule_index(&r, ConfigScope::Project, "p", &RenderContext::default())
+            .unwrap();
+        let b = AntigravityVendor
+            .rule_index(&r, ConfigScope::Project, "p", &RenderContext::default())
+            .unwrap();
         assert_eq!(a, b, "regeneration must be byte-identical");
     }
 
@@ -839,18 +882,18 @@ mod tests {
         // Codex, and both bodies moved together when the pool members switched
         // to the vendor-aware renderer.
         let mine = AntigravityVendor
-            .skill_index(doc)
+            .skill_index(doc, &RenderContext::default())
             .expect("no registry ⇒ no render error");
         assert_eq!(
             mine,
             super::super::vendor_codex::CodexVendor
-                .skill_index(doc)
+                .skill_index(doc, &RenderContext::default())
                 .expect("no render error"),
             "pool members share one physical file — their bytes must be identical"
         );
         assert_eq!(
             mine.as_ref().map(|d| d.document.as_str()),
-            super::super::render::render_universal_skill_doc(doc)
+            super::super::render::render_universal_skill_doc(doc, &RenderContext::default())
                 .as_ref()
                 .map(|d| d.document.as_str()),
             "an empty registry must render the universal pool bytes exactly"
@@ -865,6 +908,38 @@ mod tests {
     // ── agents ──
 
     #[test]
+    fn a_native_tools_key_silences_the_tool_names_warning() {
+        let doc =
+            "---\nname: a\ndescription: d\ntools: Read\nmetadata:\n  native.antigravity.tools: '[Read]'\n---\nbody\n"
+                .to_string();
+        let ctx = RenderContext {
+            native_active: true,
+            ..RenderContext::default()
+        };
+        let out = AntigravityVendor
+            .agent_index(
+                &AgentFrontmatter::parse_doc(&doc, Path::new("a.md")).unwrap(),
+                "pin",
+                &ctx,
+            )
+            .unwrap()
+            .unwrap();
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+
+        // Positive control: without the native key the warning stays.
+        let doc = doc.replace("  native.antigravity.tools: '[Read]'\n", "");
+        let out = AntigravityVendor
+            .agent_index(
+                &AgentFrontmatter::parse_doc(&doc, Path::new("a.md")).unwrap(),
+                "pin",
+                &ctx,
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    }
+
+    #[test]
     fn agent_index_emits_tools_as_a_yaml_sequence() {
         // Upstream types `tools` as `string[]`; emitting the canonical comma
         // string verbatim would read as one tool named "view_file, grep".
@@ -874,7 +949,7 @@ mod tests {
         )
         .unwrap();
         let rendered = AntigravityVendor
-            .agent_index(&agent, "pin")
+            .agent_index(&agent, "pin", &RenderContext::default())
             .expect("render")
             .expect("agents always transform");
         assert!(
@@ -897,8 +972,12 @@ mod tests {
     fn agent_index_is_deterministic() {
         let agent =
             AgentFrontmatter::parse_doc("---\nname: a\ndescription: d\n---\nbody\n", Path::new("a.md")).unwrap();
-        let a = AntigravityVendor.agent_index(&agent, "pin").unwrap();
-        let b = AntigravityVendor.agent_index(&agent, "pin").unwrap();
+        let a = AntigravityVendor
+            .agent_index(&agent, "pin", &RenderContext::default())
+            .unwrap();
+        let b = AntigravityVendor
+            .agent_index(&agent, "pin", &RenderContext::default())
+            .unwrap();
         assert_eq!(a, b, "regeneration must be byte-identical");
     }
 

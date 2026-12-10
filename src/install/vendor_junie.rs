@@ -55,6 +55,7 @@
 //! `JUNIE_HOME` **is** honored: it replaces `~/.junie` outright for every
 //! global path ([`junie_root`]); project scope is unaffected.
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -271,9 +272,9 @@ impl Vendor for JunieVendor {
         Some((format!("/mcpServers/{name}"), serde_json::Value::Object(entry)))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Universal-shape render (registry empty; verbatim fast path for a plain skill).
-        render::render_skill_doc(doc, self)
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -281,12 +282,13 @@ impl Vendor for JunieVendor {
         parsed: &ParsedRule,
         _scope: ConfigScope,
         pinned: &str,
+        ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Junie concatenates every `*.md` in `.junie/rules/` verbatim, so
         // frontmatter is not read — always rewrite to provenance + body. The
         // projection still runs for its typo-guard warnings (a `junie.*` rule
         // key is unknown by definition; the registry is empty).
-        let projection = render::project_rule(&parsed.frontmatter, self)?;
+        let projection = render::project_rule_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         // Degraded, not declined: the file installs and loads, but `paths`
@@ -308,13 +310,18 @@ impl Vendor for JunieVendor {
         Ok(Some(RenderedDoc { document, warnings }))
     }
 
-    fn agent_index(&self, parsed: &ParsedAgent, pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Always a transform: the common `tools` comma string becomes the
         // YAML list Junie reads, and the `junie.*` registry lifts typed
         // camelCase keys. None of them shadows a common field, so there is
         // no override set. Emit order: name, description, model, tools, then
         // the lifted keys in registry order.
-        let projection = render::project_agent(&parsed.frontmatter, self)?;
+        let projection = render::project_agent_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         // The installer gates the binding name (the file name), but the
@@ -360,7 +367,8 @@ impl Vendor for JunieVendor {
             })
             .collect();
 
-        let mut document = render::agent_frontmatter_block(natives, lifted, self.name(), &[], &mut warnings);
+        let mut document =
+            render::agent_frontmatter_block(natives, lifted, &projection.native, self.name(), &[], &mut warnings)?;
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
         Ok(Some(RenderedDoc { document, warnings }))
@@ -450,7 +458,10 @@ mod tests {
     #[test]
     fn agent_index_maps_common_fields_and_lifts_the_junie_registry() {
         let doc = "---\nname: rev\ndescription: Reviews.\nmodel: gpt-5\ntools: Read, Grep\nmetadata:\n  junie.permission-mode: acceptEdits\n  junie.reasoning-level: high\n  junie.max-turns: \"12\"\n---\nYou review.\n";
-        let out = JunieVendor.agent_index(&agent(doc), "r@sha256:d").unwrap().unwrap();
+        let out = JunieVendor
+            .agent_index(&agent(doc), "r@sha256:d", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         let d = &out.document;
         assert_eq!(
             d,
@@ -470,7 +481,9 @@ mod tests {
         ] {
             let doc = format!("---\nname: rev\ndescription: d\nmetadata:\n  {bad}\n---\nbody\n");
             assert!(
-                JunieVendor.agent_index(&agent(&doc), "p").is_err(),
+                JunieVendor
+                    .agent_index(&agent(&doc), "p", &RenderContext::default())
+                    .is_err(),
                 "{bad} must fail render"
             );
         }
@@ -480,7 +493,10 @@ mod tests {
     fn agent_index_drops_non_positive_max_turns_with_warning() {
         for turns in ["0", "-3"] {
             let doc = format!("---\nname: rev\ndescription: d\nmetadata:\n  junie.max-turns: \"{turns}\"\n---\nbody\n");
-            let out = JunieVendor.agent_index(&agent(&doc), "p").unwrap().unwrap();
+            let out = JunieVendor
+                .agent_index(&agent(&doc), "p", &RenderContext::default())
+                .unwrap()
+                .unwrap();
             assert!(!out.document.contains("maxTurns"), "{turns}: {}", out.document);
             assert_eq!(out.warnings.len(), 1, "{turns}: {:?}", out.warnings);
             assert!(out.warnings[0].contains("max-turns"), "{turns}: {:?}", out.warnings);
@@ -494,7 +510,10 @@ mod tests {
         // names the agent after the file instead of rejecting it.
         let doc = "---\nname: 2fa-review\ndescription: d\n---\nbody\n";
         let parsed = crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("2fa-review.md")).unwrap();
-        let out = JunieVendor.agent_index(&parsed, "p").unwrap().unwrap();
+        let out = JunieVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(out.document.starts_with("---\ndescription: d\n"), "{}", out.document);
         assert!(!out.document.contains("name:"), "{}", out.document);
         assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
@@ -504,8 +523,12 @@ mod tests {
     #[test]
     fn agent_index_is_deterministic() {
         let doc = "---\nname: rev\ndescription: d\ntools: Read\n---\nbody\n";
-        let a = JunieVendor.agent_index(&agent(doc), "p").unwrap();
-        let b = JunieVendor.agent_index(&agent(doc), "p").unwrap();
+        let a = JunieVendor
+            .agent_index(&agent(doc), "p", &RenderContext::default())
+            .unwrap();
+        let b = JunieVendor
+            .agent_index(&agent(doc), "p", &RenderContext::default())
+            .unwrap();
         assert_eq!(a, b, "regeneration must be byte-identical");
     }
 
@@ -570,7 +593,7 @@ mod tests {
         let doc = "---\npaths: [\"**/*.rs\"]\n---\n# Rust Style\nbody\n";
         let parsed = RuleFrontmatter::parse_doc(doc, Path::new("r.md")).unwrap();
         let out = JunieVendor
-            .rule_index(&parsed, ConfigScope::Project, "r@sha256:d")
+            .rule_index(&parsed, ConfigScope::Project, "r@sha256:d", &RenderContext::default())
             .unwrap()
             .unwrap();
         // The dropped scope is restated as prose — the whole rules directory
@@ -595,7 +618,7 @@ mod tests {
         // Nothing is dropped when there is no `paths:` — no warning.
         let parsed = RuleFrontmatter::parse_doc("# Rule\nguidance\n", Path::new("r.md")).unwrap();
         let out = JunieVendor
-            .rule_index(&parsed, ConfigScope::Project, "p")
+            .rule_index(&parsed, ConfigScope::Project, "p", &RenderContext::default())
             .unwrap()
             .unwrap();
         assert!(
@@ -613,8 +636,12 @@ mod tests {
     #[test]
     fn rule_index_is_deterministic() {
         let parsed = RuleFrontmatter::parse_doc("---\npaths: [\"a\"]\n---\nbody\n", Path::new("r.md")).unwrap();
-        let a = JunieVendor.rule_index(&parsed, ConfigScope::Project, "p").unwrap();
-        let b = JunieVendor.rule_index(&parsed, ConfigScope::Project, "p").unwrap();
+        let a = JunieVendor
+            .rule_index(&parsed, ConfigScope::Project, "p", &RenderContext::default())
+            .unwrap();
+        let b = JunieVendor
+            .rule_index(&parsed, ConfigScope::Project, "p", &RenderContext::default())
+            .unwrap();
         assert_eq!(a, b, "regeneration must be byte-identical");
     }
 

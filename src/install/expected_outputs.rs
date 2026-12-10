@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use crate::install::client_target::ClientTarget;
 use crate::install::install_state::{ClientOutput, InstallRecord};
 use crate::install::installer::client_hosts;
+use crate::install::native::RenderContext;
 use crate::install::path_anchor::{AnchorRoots, AnchoredPath};
 use crate::install::target::InstallTarget;
 use crate::oci::ArtifactKind;
@@ -353,6 +354,29 @@ pub(crate) fn destination_among(
         }
     }
     target.path_for(client, kind, name)
+}
+
+/// Log the render warnings of a skill client whose destination an earlier
+/// client already wrote this pass (the shared pool).
+///
+/// The install writes the pool once, from the first client's render, so a
+/// client that joined it never renders and its warnings (a dropped native
+/// field, a tool limit it cannot apply) would never print. Nothing is written.
+pub(crate) fn warn_pool_sibling(client: ClientTarget, name: &str, artifact_root: &Path, render: &RenderContext) {
+    let Ok(bytes) = std::fs::read(artifact_root.join("SKILL.md")) else {
+        return;
+    };
+    let doc = String::from_utf8_lossy(&bytes);
+    let rebound = crate::install::render::rebind_skill_name(&doc, name);
+    match client.vendor().skill_index(rebound.as_deref().unwrap_or(&doc), render) {
+        Ok(Some(rendered)) => {
+            for warning in &rendered.warnings {
+                tracing::warn!("{warning}");
+            }
+        }
+        Ok(None) => {}
+        Err(error) => tracing::debug!("skill render for {client} sharing the pool failed: {error}"),
+    }
 }
 
 /// Whether a recorded file output still sits at the path the CURRENT

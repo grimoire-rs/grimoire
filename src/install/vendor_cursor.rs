@@ -24,6 +24,7 @@
 //! as the location of the CLI's own `cli-config.json` (re-verified 2026-09-27 —
 //! watchlisted); every other path hardcodes the documented `~/.cursor` default.
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -327,10 +328,10 @@ impl Vendor for CursorVendor {
         Some((format!("/mcpServers/{name}"), value))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Universal-shape render (registry empty in wave 1 — a future `cursor.*`
         // skill registry is watchlisted; verbatim fast path for a plain skill).
-        render::render_skill_doc(doc, self)
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -338,11 +339,12 @@ impl Vendor for CursorVendor {
         parsed: &ParsedRule,
         _scope: ConfigScope,
         pinned: &str,
+        ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Cursor has no rule registry — project only to strip any stray
         // metadata and surface a typo warning for an own-namespace `cursor.*`
         // rule key (foreign keys drop silently). Nothing is lifted.
-        let projection = render::project_rule(&parsed.frontmatter, self)?;
+        let projection = render::project_rule_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         // Cursor splits the single `globs:` string on EVERY comma — including
@@ -365,13 +367,25 @@ impl Vendor for CursorVendor {
             ]
         };
 
-        let mut document = render::agent_frontmatter_block(natives, projection.lifted, self.name(), &[], &mut warnings);
+        let mut document = render::agent_frontmatter_block(
+            natives,
+            projection.lifted,
+            &projection.native,
+            self.name(),
+            &[],
+            &mut warnings,
+        )?;
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
         Ok(Some(RenderedDoc { document, warnings }))
     }
 
-    fn agent_index(&self, parsed: &ParsedAgent, pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Cursor agents are always a transform: `name` + `description` +
         // `model` emit natively (a `cursor.model` key overrides the projected
         // common `model` silently — the escape hatch), and the `cursor.*`
@@ -379,13 +393,13 @@ impl Vendor for CursorVendor {
         // order is deterministic: name, description, model, then the lifted
         // registry keys (registry order). `tools` has no Cursor equivalent —
         // dropped with a warning.
-        let projection = render::project_agent(&parsed.frontmatter, self)?;
+        let projection = render::project_agent_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         if projection.cleaned.tools.is_some() {
-            warnings.push(format!(
-                "agent field 'tools' has no Cursor equivalent; dropped for agent '{}'",
-                projection.cleaned.name
+            warnings.push(render::tools_cannot_limit_warning(
+                projection.cleaned.name.as_str(),
+                self.name(),
             ));
         }
 
@@ -403,10 +417,11 @@ impl Vendor for CursorVendor {
         let mut document = render::agent_frontmatter_block(
             natives,
             projection.lifted,
+            &projection.native,
             self.name(),
             CURSOR_AGENT_OVERRIDES,
             &mut warnings,
-        );
+        )?;
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
         Ok(Some(RenderedDoc { document, warnings }))
@@ -565,7 +580,12 @@ mod tests {
         // `alwaysApply: false`; the canonical `paths:` must not leak.
         let doc = "---\npaths:\n  - \"src/**/*.rs\"\n  - \"Cargo.toml\"\n---\n# Rust Style\nUse 4 spaces.\n";
         let out = CursorVendor
-            .rule_index(&rule(doc), ConfigScope::Project, "ghcr.io/acme/rust@sha256:d")
+            .rule_index(
+                &rule(doc),
+                ConfigScope::Project,
+                "ghcr.io/acme/rust@sha256:d",
+                &RenderContext::default(),
+            )
             .unwrap()
             .unwrap();
         assert!(out.document.contains("globs:"), "globs key present: {}", out.document);
@@ -595,7 +615,12 @@ mod tests {
     fn rule_index_unscoped_emits_always_apply_true_and_no_globs() {
         // No `paths:` → `alwaysApply: true`, no `globs` key at all.
         let out = CursorVendor
-            .rule_index(&rule("# Rule\nguidance\n"), ConfigScope::Project, "p")
+            .rule_index(
+                &rule("# Rule\nguidance\n"),
+                ConfigScope::Project,
+                "p",
+                &RenderContext::default(),
+            )
             .unwrap()
             .unwrap();
         assert!(
@@ -618,7 +643,12 @@ mod tests {
         // rather than a literal quote style (mirrors
         // `rule_index_embedded_quote_glob_round_trips`).
         let out = CursorVendor
-            .rule_index(&rule("---\npaths: [\"*.rs\"]\n---\nbody\n"), ConfigScope::Project, "p")
+            .rule_index(
+                &rule("---\npaths: [\"*.rs\"]\n---\nbody\n"),
+                ConfigScope::Project,
+                "p",
+                &RenderContext::default(),
+            )
             .unwrap()
             .unwrap();
         let inner = out.document.strip_prefix("---\n").expect("leading fence");
@@ -636,11 +666,11 @@ mod tests {
     fn rule_index_is_deterministic() {
         let doc = "---\npaths: [\"a\"]\n---\nbody\n";
         let a = CursorVendor
-            .rule_index(&rule(doc), ConfigScope::Project, "p")
+            .rule_index(&rule(doc), ConfigScope::Project, "p", &RenderContext::default())
             .unwrap()
             .unwrap();
         let b = CursorVendor
-            .rule_index(&rule(doc), ConfigScope::Project, "p")
+            .rule_index(&rule(doc), ConfigScope::Project, "p", &RenderContext::default())
             .unwrap()
             .unwrap();
         assert_eq!(a.document, b.document, "regeneration must be byte-identical");
@@ -656,6 +686,7 @@ mod tests {
                 &rule("---\npaths: ['weird\"name/**']\n---\nbody\n"),
                 ConfigScope::Project,
                 "p",
+                &RenderContext::default(),
             )
             .unwrap()
             .unwrap();
@@ -680,6 +711,7 @@ mod tests {
                 &rule("---\npaths: [\"src/**/*.{rs,toml}\"]\n---\nbody\n"),
                 ConfigScope::Project,
                 "p",
+                &RenderContext::default(),
             )
             .unwrap()
             .unwrap();
@@ -700,7 +732,10 @@ mod tests {
         // native `is_background` key uses an underscore; `readonly`/`is-background`
         // are native bools (not the string "true"). Body is byte-identical.
         let doc = "---\nname: code-reviewer\ndescription: Reviews diffs.\nmodel: gpt-5\nmetadata:\n  cursor.readonly: \"true\"\n  cursor.is-background: \"false\"\n---\nYou review.\n";
-        let out = CursorVendor.agent_index(&agent(doc), "r@sha256:d").unwrap().unwrap();
+        let out = CursorVendor
+            .agent_index(&agent(doc), "r@sha256:d", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         let doc_out = &out.document;
         for needle in ["name: code-reviewer", "description: Reviews diffs.", "model: gpt-5"] {
             assert!(doc_out.contains(needle), "missing {needle:?}: {doc_out}");
@@ -735,14 +770,19 @@ mod tests {
         // Cursor's native subagent format has no `tools` field — dropped with
         // a warning (Codex precedent), never emitted.
         let doc = "---\nname: rev\ndescription: d\ntools: Read,Grep\n---\nbody\n";
-        let out = CursorVendor.agent_index(&agent(doc), "p").unwrap().unwrap();
+        let out = CursorVendor
+            .agent_index(&agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(
             !out.document.contains("tools"),
             "tools has no Cursor equivalent: {}",
             out.document
         );
-        assert_eq!(out.warnings.len(), 1, "the drop is surfaced: {:?}", out.warnings);
-        assert!(out.warnings[0].contains("tools"), "{:?}", out.warnings);
+        assert_eq!(
+            out.warnings,
+            vec!["agent 'rev' for cursor: cannot limit tools; installed with every tool"]
+        );
     }
 
     #[test]
@@ -751,7 +791,10 @@ mod tests {
         // unknown own key warns + drops (typo guard); a foreign vendor key
         // drops silently.
         let doc = "---\nname: rev\ndescription: d\nmodel: gpt-5\nmetadata:\n  cursor.model: gpt-5-cursor\n  cursor.bogus: x\n  copilot.model: gpt-4\n---\nbody\n";
-        let out = CursorVendor.agent_index(&agent(doc), "p").unwrap().unwrap();
+        let out = CursorVendor
+            .agent_index(&agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(
             out.document.contains("model: gpt-5-cursor"),
             "cursor.model overrides: {}",
@@ -781,7 +824,9 @@ mod tests {
         // cursor.readonly is a native bool — a non-bool literal is a hard error.
         let doc = "---\nname: rev\ndescription: d\nmetadata:\n  cursor.readonly: maybe\n---\nbody\n";
         assert!(
-            CursorVendor.agent_index(&agent(doc), "p").is_err(),
+            CursorVendor
+                .agent_index(&agent(doc), "p", &RenderContext::default())
+                .is_err(),
             "invalid bool literal must fail render"
         );
     }
@@ -789,8 +834,14 @@ mod tests {
     #[test]
     fn agent_index_is_deterministic() {
         let doc = "---\nname: rev\ndescription: d\nmodel: gpt-5\n---\nbody\n";
-        let a = CursorVendor.agent_index(&agent(doc), "p").unwrap().unwrap();
-        let b = CursorVendor.agent_index(&agent(doc), "p").unwrap().unwrap();
+        let a = CursorVendor
+            .agent_index(&agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
+        let b = CursorVendor
+            .agent_index(&agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(a.document, b.document, "regeneration must be byte-identical");
     }
 
@@ -801,7 +852,10 @@ mod tests {
         // Cursor's skill registry is empty in wave 1 ⇒ universal render: a
         // foreign namespaced key is dropped, no cursor.* is lifted.
         let doc = "---\nname: s\ndescription: d\nmetadata:\n  keywords: a,b\n  claude.model: opus\n---\n# body\n";
-        let out = CursorVendor.skill_index(doc).unwrap().unwrap();
+        let out = CursorVendor
+            .skill_index(doc, &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(
             !out.document.contains("claude."),
             "foreign key stripped: {}",
@@ -815,7 +869,7 @@ mod tests {
         // A plain skill installs verbatim (identity fast path).
         assert!(
             CursorVendor
-                .skill_index("---\nname: s\ndescription: d\n---\nbody\n")
+                .skill_index("---\nname: s\ndescription: d\n---\nbody\n", &RenderContext::default())
                 .unwrap()
                 .is_none()
         );

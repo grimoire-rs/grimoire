@@ -39,6 +39,7 @@
 //! The Qoder IDE sharing `.qoder/` with the CLI is inferred, not stated
 //! upstream (watchlisted).
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -271,8 +272,8 @@ impl Vendor for QoderVendor {
         }
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
-        render::render_skill_doc(doc, self)
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -280,15 +281,21 @@ impl Vendor for QoderVendor {
         parsed: &ParsedRule,
         _scope: ConfigScope,
         _pinned: &str,
+        ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // `paths:` is native — a plain rule installs verbatim; tool-namespaced
         // metadata re-renders to the cleaned canonical shape.
-        render::render_rule_canonical(parsed, self)
+        render::render_rule_canonical(parsed, self, ctx)
     }
 
-    fn agent_index(&self, parsed: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        _pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Claude-shaped subagent frontmatter: a plain agent installs verbatim.
-        render::render_agent_canonical(parsed, self, &[])
+        render::render_agent_canonical(parsed, self, &[], ctx)
     }
 }
 
@@ -414,7 +421,7 @@ mod tests {
             .unwrap();
         assert!(
             QoderVendor
-                .rule_index(&rule, ConfigScope::Project, "p")
+                .rule_index(&rule, ConfigScope::Project, "p", &RenderContext::default())
                 .unwrap()
                 .is_none()
         );
@@ -423,7 +430,12 @@ mod tests {
             Path::new("a.md"),
         )
         .unwrap();
-        assert!(QoderVendor.agent_index(&agent, "p").unwrap().is_none());
+        assert!(
+            QoderVendor
+                .agent_index(&agent, "p", &RenderContext::default())
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

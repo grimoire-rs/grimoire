@@ -83,7 +83,8 @@ Config worth sharing across repositories belongs in a package manager,
 not copy-paste — versioning, provenance, and an update path matter as
 much for config as for code. This skill itself is distributed as an OCI
 artifact via [grim][grimoire]. To package and publish your artifact with
-grim — frontmatter schemas, validation, vendor metadata — read the
+grim — frontmatter schemas, validation, vendor metadata, and native keys for
+harness fields grim does not type — read the
 companion skill `grim-authoring` at
 [`../grim-authoring/SKILL.md`](../grim-authoring/SKILL.md); both ship
 together in the `grim-essentials` bundle. If that file is missing, install

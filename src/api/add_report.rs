@@ -71,6 +71,8 @@ pub struct AddReport {
     /// whose shape is frozen.
     #[serde(skip)]
     grim: Invocation,
+    /// Clients whose copy was skipped; always present, `[]` when none.
+    pub clients_skipped: Vec<super::install_report::ClientSkipped>,
 }
 
 fn serialize_kind<S: serde::Serializer>(kind: &ArtifactKind, s: S) -> Result<S::Ok, S::Error> {
@@ -85,6 +87,7 @@ impl AddReport {
             name,
             pinned,
             status: AddStatus::Added,
+            clients_skipped: Vec::new(),
             pulled_in: Vec::new(),
             moved: Vec::new(),
             dropped: Vec::new(),
@@ -127,6 +130,12 @@ impl AddReport {
     /// Name the entries the install half left in the user's config files.
     pub fn with_abandoned_entries(mut self, abandoned_entries: Vec<AbandonedEntry>) -> Self {
         self.abandoned_entries = abandoned_entries;
+        self
+    }
+
+    /// Name the clients the install half skipped for the declared artifact.
+    pub fn with_clients_skipped(mut self, clients_skipped: Vec<super::install_report::ClientSkipped>) -> Self {
+        self.clients_skipped = clients_skipped;
         self
     }
 
@@ -408,6 +417,7 @@ mod tests {
             keys,
             [
                 "abandoned_entries",
+                "clients_skipped",
                 "dropped",
                 "kind",
                 "moved",
@@ -442,7 +452,7 @@ mod tests {
         let r = AddReport::new(ArtifactKind::Settings, "team".to_string(), "r@sha256:e".to_string());
         let empty = serde_json::to_string(&r).unwrap();
         assert!(
-            empty.ends_with(r#","pulled_in":[],"moved":[],"dropped":[],"settings_changes":[],"abandoned_entries":[]}"#),
+            empty.ends_with(r#","pulled_in":[],"moved":[],"dropped":[],"settings_changes":[],"abandoned_entries":[],"clients_skipped":[]}"#),
             "{empty}"
         );
 

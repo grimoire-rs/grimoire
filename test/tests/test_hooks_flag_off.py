@@ -350,6 +350,8 @@ DEPENDENCY_ADD_KEYS = {"dropped", "moved", "pulled_in"}
 SETTINGS_ADD_KEYS = {"settings_changes"}
 # The entries a run left in a user-owned config file, always present and `[]` normally.
 ABANDONED_ADD_KEYS = {"abandoned_entries"}
+# The native-keys release's per-client skip list, always present and `[]` normally.
+NATIVE_ROW_KEYS = {"clients_skipped"}
 
 
 def _tree(*roots: Path) -> dict[str, bytes]:
@@ -382,7 +384,11 @@ def test_hook_free_upgrade_is_unchanged(grim_at, project_dir: Path) -> None:
     added = runner.json("add", "./skills/demo")
     assert (
         set(added)
-        == MAIN_ADD_KEYS | DEPENDENCY_ADD_KEYS | SETTINGS_ADD_KEYS | ABANDONED_ADD_KEYS
+        == MAIN_ADD_KEYS
+        | DEPENDENCY_ADD_KEYS
+        | SETTINGS_ADD_KEYS
+        | ABANDONED_ADD_KEYS
+        | NATIVE_ROW_KEYS
     ), sorted(added)
     assert added["settings_changes"] == []
     assert added["abandoned_entries"] == []
@@ -398,11 +404,13 @@ def test_hook_free_upgrade_is_unchanged(grim_at, project_dir: Path) -> None:
 
     for row in rows:
         assert row["armed"] is None, row
-        assert set(row) == MAIN_INSTALL_ROW_KEYS | {"armed"}, sorted(row)
+        assert set(row) == MAIN_INSTALL_ROW_KEYS | {"armed"} | NATIVE_ROW_KEYS, sorted(
+            row
+        )
     updated = runner.json("update")["items"]
     assert updated, "update emitted no rows to check"
     for row in updated:
-        assert set(row) == MAIN_UPDATE_ROW_KEYS, sorted(row)
+        assert set(row) == MAIN_UPDATE_ROW_KEYS | NATIVE_ROW_KEYS, sorted(row)
     items = runner.json("status")["items"]
     assert items
     for item in items:

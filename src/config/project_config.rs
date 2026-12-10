@@ -694,6 +694,31 @@ pub(crate) fn check_plugin_api(name: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The clients that derive a `permission` block from an agent's `tools`.
+const DERIVE_PERMISSION_CLIENTS: &[&str] = &["opencode", "kilo"];
+
+/// Validate a `derive_permission` declaration: only under a client that
+/// derives a block. Shared by `config set` (exit 65) and load time
+/// ([`validate_vendors`], exit 78), like [`check_plugin_api`].
+///
+/// # Errors
+///
+/// The reason, ready to render after `invalid options.vendors: `.
+pub(crate) fn check_derive_permission(name: &str) -> Result<(), String> {
+    if DERIVE_PERMISSION_CLIENTS.contains(&name) {
+        return Ok(());
+    }
+    Err(format!(
+        "derive_permission is only valid under {}, not '{}'",
+        DERIVE_PERMISSION_CLIENTS
+            .iter()
+            .map(|c| format!("'{c}'"))
+            .collect::<Vec<_>>()
+            .join(" or "),
+        name.escape_debug()
+    ))
+}
+
 /// Refuse `shared_skills = true` on a client that does not read the shared
 /// `$HOME/.agents/skills` pool.
 ///
@@ -773,6 +798,10 @@ fn validate_vendors(vendors: &BTreeMap<String, VendorOptions>, path: &Path) -> R
         }
         if let Some(api) = &opts.plugin_api {
             check_plugin_api(name, api)
+                .map_err(|detail| ConfigError::new(path.to_path_buf(), ConfigErrorKind::VendorsInvalid { detail }))?;
+        }
+        if opts.derive_permission.is_some() {
+            check_derive_permission(name)
                 .map_err(|detail| ConfigError::new(path.to_path_buf(), ConfigErrorKind::VendorsInvalid { detail }))?;
         }
     }

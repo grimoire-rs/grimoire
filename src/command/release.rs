@@ -338,7 +338,8 @@ pub(crate) async fn run_with(
     {
         let report = ReleaseReport::new(id.to_string(), existing.to_string(), Vec::new(), false)
             .with_pushed_to(pushed_to)
-            .with_compression(args.compression);
+            .with_compression(args.compression)
+            .with_native_fields(&packed.name, packed.native_fields.clone());
         return Ok((report, ExitCode::Success));
     }
 
@@ -400,6 +401,7 @@ pub(crate) async fn run_with(
         let report = ReleaseReport::new(id.to_string(), preview.to_string(), tags, false)
             .with_pushed_to(pushed_to)
             .with_compression(args.compression)
+            .with_native_fields(&packed.name, packed.native_fields.clone())
             .with_floats_kept(&version, kept);
         return Ok((report, ExitCode::Success));
     }
@@ -437,6 +439,7 @@ pub(crate) async fn run_with(
     let report = ReleaseReport::new(id.to_string(), target.to_string(), tags, true)
         .with_pushed_to(pushed_to)
         .with_compression(compression)
+        .with_native_fields(&packed.name, packed.native_fields)
         .with_floats_kept(&version, kept)
         .with_floats_repaired(repaired);
     Ok((report, ExitCode::Success))

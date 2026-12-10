@@ -186,6 +186,7 @@ pub async fn run(ctx: &Context, args: &AddArgs) -> anyhow::Result<(AddReport, Ex
         short_id_default,
         scope: scope.scope,
         warnings: Vec::new(),
+        vendors: std::collections::BTreeMap::new(),
     };
 
     // The seam builds the access handle only once the reference has
@@ -264,7 +265,7 @@ pub async fn run(ctx: &Context, args: &AddArgs) -> anyhow::Result<(AddReport, Ex
     // the acted-on entry reaches (itself, or a bundle's members, plus their
     // dependencies) is projected out and installed, so the rest of a shared
     // lock stays for `grim install`.
-    let (settings_changes, abandoned_entries) = if args.install.enabled() {
+    let (settings_changes, abandoned_entries, clients_skipped) = if args.install.enabled() {
         install_added(ctx, &scope, &added, new_lock, previous.as_ref(), &access, args, &global).await?
     } else {
         consent_without_install(ctx, &scope, &added, &access, args).await;
@@ -323,6 +324,7 @@ pub async fn run(ctx: &Context, args: &AddArgs) -> anyhow::Result<(AddReport, Ex
             .with_dropped(dropped_pins(&target))
             .with_settings_changes(settings_changes)
             .with_abandoned_entries(abandoned_entries)
+            .with_clients_skipped(clients_skipped)
             .naming(scope.invocation.clone()),
         ExitCode::Success,
     ))
@@ -639,6 +641,7 @@ async fn add_path_source(
         short_id_default: String::new(),
         scope: scope.scope,
         warnings: Vec::new(),
+        vendors: std::collections::BTreeMap::new(),
     };
     let no_access = || -> anyhow::Result<Arc<dyn OciAccess>> { super::access_seam(ctx) };
     let Declared {
@@ -703,7 +706,7 @@ async fn add_path_source(
     let new_lock = &target.lock;
     let added = Added::new(&scope.set, previous.as_ref(), new_lock, kind, &name);
 
-    let (settings_changes, abandoned_entries) = if args.install.enabled() {
+    let (settings_changes, abandoned_entries, clients_skipped) = if args.install.enabled() {
         install_added(ctx, scope, &added, new_lock, previous.as_ref(), &access, args, &global).await?
     } else {
         consent_without_install(ctx, scope, &added, &access, args).await;
@@ -732,6 +735,7 @@ async fn add_path_source(
             .with_dropped(dropped_pins(&target))
             .with_settings_changes(settings_changes)
             .with_abandoned_entries(abandoned_entries)
+            .with_clients_skipped(clients_skipped)
             .naming(scope.invocation.clone()),
         ExitCode::Success,
     ))
@@ -1347,6 +1351,7 @@ async fn install_added(
 ) -> anyhow::Result<(
     Vec<crate::api::settings_report::SettingsChange>,
     Vec<crate::install::uninstall::AbandonedEntry>,
+    Vec<crate::api::install_report::ClientSkipped>,
 )> {
     let single = match &added.projection {
         Some(single) => single,
@@ -1411,9 +1416,13 @@ async fn install_added(
     )?;
 
     let refused_dependencies = refused_dependencies_context(&run.items, &added.force, &scope.invocation);
-    // Only the change and left-behind lists survive: the add report names what was declared.
+    // The add report names what was declared: the change and left-behind lists, and the target's skipped clients.
     super::install::finish(run, &Default::default())
-        .map(|(report, _)| report.into_left_behind())
+        .map(|(report, _)| {
+            let skipped = report.clients_skipped_for(added.target.0, &added.target.1);
+            let (changes, abandoned) = report.into_left_behind();
+            (changes, abandoned, skipped)
+        })
         .map_err(|e| match refused_dependencies {
             Some(context) => e.context(context),
             None => e,
@@ -1548,13 +1557,27 @@ async fn consentable_keys(
         added.reach.nodes(|_| true)
     };
     let mut keys = DeclaredKeys::new();
+    // A skill, rule or agent is gated by the native fields its content holds,
+    // so only its staged content names the entry. A path source has none.
+    let native = if site.flags.native_keys_enabled() {
+        super::hook_consent::native_packages(access, single, std::path::Path::new(".")).await
+    } else {
+        Vec::new()
+    };
     for artifact in single.iter_artifacts() {
         let node = (artifact.kind, artifact.name.clone());
         if !added.consents_to(&node, &reached) {
             continue;
         }
         // `None` for every kind consent does not gate.
-        let Some(key) = crate::hook::consent::consent_key_for(artifact.kind, &artifact.name, &artifact.source) else {
+        let Some(key) =
+            crate::hook::consent::consent_key_for(artifact.kind, &artifact.name, &artifact.source).or_else(|| {
+                native
+                    .iter()
+                    .find(|p| p.kind == artifact.kind && p.name == artifact.name)
+                    .and_then(|p| p.entry.clone())
+            })
+        else {
             continue;
         };
         let held_to_its_repository = added.target_carried
@@ -2401,13 +2424,21 @@ fn render_config(
         if let Some(api) = &vendor.plugin_api {
             let _ = writeln!(out, "plugin_api = {}", toml::Value::String(api.clone()));
         }
+        if let Some(derive) = vendor.derive_permission {
+            let _ = writeln!(out, "derive_permission = {derive}");
+        }
         out.push('\n');
     }
     // `[options.experimental]`, last of the `[options]` sub-tables, matching
     // the field's position in `ConfigOptions`. Destructured without `..` for
     // the `[options.tui]` reason: a new field fails to compile here.
     if has_experimental_options {
-        let crate::config::declaration::ExperimentalOptions { hooks, settings, mods } = &options.experimental;
+        let crate::config::declaration::ExperimentalOptions {
+            hooks,
+            settings,
+            mods,
+            native_keys,
+        } = &options.experimental;
         out.push_str("[options.experimental]\n");
         if *hooks {
             let _ = writeln!(out, "hooks = true");
@@ -2417,6 +2448,9 @@ fn render_config(
         }
         if *mods {
             let _ = writeln!(out, "mods = true");
+        }
+        if *native_keys {
+            let _ = writeln!(out, "native_keys = true");
         }
         out.push('\n');
     }
@@ -5380,6 +5414,7 @@ style = \"ghcr.io/acme/rules/style:1\"
                 short_id_default: "localhost:5000".to_string(),
                 scope: crate::config::scope::ConfigScope::Project,
                 warnings: Vec::new(),
+                vendors: std::collections::BTreeMap::new(),
             }
         }
 

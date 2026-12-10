@@ -461,7 +461,7 @@ agent frontmatter is **required**: every client needs at least a
 | `name` | yes | string | Must equal the file stem; see [Names](#names) |
 | `description` | yes | string | When a client should delegate to this agent |
 | `model` | no | string | Passed through verbatim, no alias translation; override per vendor via `<vendor>.model` |
-| `tools` | no | string | Comma-separated allowlist, projected per client (string vs. list) |
+| `tools` | no | string | Comma-separated allowlist, projected per client (string vs. list). OpenCode and Kilo get a [derived `permission` block](./agents.md#derived-permission), and some clients [cannot limit tools](./agents.md#tool-limits) |
 | `metadata` | no | string→string map | Catalog keys (`summary`, `keywords`, `license`) + vendor extensions |
 | *(any other key)* | no | any YAML | Preserved verbatim (forward compatibility) |
 
@@ -831,6 +831,25 @@ your own namespace (a typo like `claude.efort`) warns and drops. A key in a
 serves several clients
 ([publish-time validation](./vendor-metadata.md#publish-validation)).
 
+### Native keys {#native-keys}
+
+A harness field with no typed key, or one whose value is an object, is authored
+as `native.<client>.<path>` in the same `metadata` map. The value is YAML, and
+the key works in skills, rules and agents:
+
+```yaml
+metadata:
+  native.opencode.permission.question: deny
+```
+
+The build stamps the `native-keys` feature token, so a grim that predates the
+lane refuses the package instead of installing it without the field. A field
+that makes the client run commands, or that grim cannot classify, installs only
+with `[options.experimental] native_keys` and workspace consent. The grammar,
+the merge rule and the consent classes are in
+[Native keys](./vendor-metadata.md#native-keys). `grim build` lists each field
+in the report's [`native_fields`](./json-interface.md#native-fields).
+
 ## Layer encoding {#layers}
 
 A skill, rule, agent or hook publishes as one content layer holding a tar
@@ -914,7 +933,7 @@ grim meets a two-layer artifact.
 
 A manifest may also list the features a reader must understand in the
 `com.grimoire.requires-features` annotation, a comma-separated list. This grim
-understands `dependencies` and `mods`. It refuses an artifact that names any other feature,
+understands `dependencies`, `mods`, `mod-claude-manifest` and `native-keys`. It refuses an artifact that names any other feature,
 with the same exit and reason. It refuses a malformed value the same way: over
 1024 bytes, more than 32 features, or a name outside lowercase letters, digits
 and hyphens.
@@ -924,6 +943,11 @@ a mod. A mod whose own `requires` name a mod carries it too. A manifest that onl
 carries it. For every other dependency, grim reads the annotation but does not
 write it, because a dependent artifact is recognized by its layout alone. The key is reserved so that a later
 format can turn readers that predate it away cleanly.
+
+A skill, rule or agent carries `native-keys` when at least one `metadata` key
+matches the [native key grammar](./vendor-metadata.md#native-grammar). Without
+the token the same keys stay plain metadata. A package with no such key is byte
+for byte what an earlier grim published.
 
 ## Catalog annotations {#annotations}
 

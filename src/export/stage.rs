@@ -1560,12 +1560,22 @@ pub(crate) fn render_members(
             },
             (MemberContent::Tree(staged), ArtifactKind::Skill) => {
                 let dest = contained(root, &Path::new("skills").join(name))?;
-                materialize(client, kind, name, &staged.canonical, &dest, &pinned)?;
+                warn_native_fields(client, kind, name, staged);
+                materialize(
+                    client,
+                    kind,
+                    name,
+                    &staged.canonical,
+                    &dest,
+                    &pinned,
+                    staged.native_active,
+                )?;
             }
             (MemberContent::Tree(staged), ArtifactKind::Agent) => {
                 let dest = contained(root, &Path::new("agents").join(format!("{name}.md")))?;
                 let source = rebound_agent(staged, &member.locked.name, name)?;
-                materialize(client, kind, name, &source, &dest, &pinned)?;
+                warn_native_fields(client, kind, name, staged);
+                materialize(client, kind, name, &source, &dest, &pinned, staged.native_active)?;
             }
             (MemberContent::Mod(validated), ArtifactKind::Mod) => {
                 let Some(rendered) = crate::install::mod_render::render_claude(validated, name) else {
@@ -1625,6 +1635,71 @@ pub(crate) fn render_members(
     }))
 }
 
+/// Report the native fields `client` receives in the export, one line each.
+/// Command-running and unknown fields travel with the package, so they warn
+/// that the receiving harness's plugin trust applies.
+fn warn_native_fields(client: ClientTarget, kind: ArtifactKind, name: &str, staged: &StagedArtifact) {
+    for (is_warning, line) in native_field_lines(client, kind, name, staged) {
+        if is_warning {
+            tracing::warn!("{line}");
+        } else {
+            tracing::info!("{line}");
+        }
+    }
+}
+
+/// One `(is_warning, line)` per native field of `client` in the staged
+/// artifact; harmless fields are informational.
+fn native_field_lines(
+    client: ClientTarget,
+    kind: ArtifactKind,
+    name: &str,
+    staged: &StagedArtifact,
+) -> Vec<(bool, String)> {
+    if !staged.native_active {
+        return Vec::new();
+    }
+    let Some(metadata) = staged_metadata(kind, &staged.canonical) else {
+        return Vec::new();
+    };
+    let scan = crate::install::native::scan(kind, name, &metadata);
+    scan.fields
+        .iter()
+        .filter(|f| f.client == client)
+        .map(|field| {
+            let (kind_word, class) = (field.kind, field.class.as_str());
+            let line = format!(
+                "{kind_word} '{name}' for {client}: native field '{}' ({class}) is included in the export",
+                field.field
+            );
+            if field.class == crate::install::native::NativeClass::Harmless {
+                (false, line)
+            } else {
+                (true, format!("{line}; {client}'s plugin trust applies"))
+            }
+        })
+        .collect()
+}
+
+/// The frontmatter `metadata` of a staged artifact, best effort.
+fn staged_metadata(kind: ArtifactKind, canonical: &Path) -> Option<std::collections::BTreeMap<String, String>> {
+    match kind {
+        ArtifactKind::Skill => {
+            let doc = crate::store::read_regular_to_string(&canonical.join("SKILL.md")).ok()?;
+            crate::skill::skill_frontmatter::SkillFrontmatter::parse_doc(&doc, canonical)
+                .ok()
+                .map(|fm| fm.metadata)
+        }
+        ArtifactKind::Agent => {
+            let doc = crate::store::read_regular_to_string(canonical).ok()?;
+            crate::skill::agent_frontmatter::AgentFrontmatter::parse_doc(&doc, canonical)
+                .ok()
+                .map(|p| p.frontmatter.metadata)
+        }
+        _ => None,
+    }
+}
+
 /// `ClientTarget::materialize` at global scope (C-018): scope reaches only
 /// rules, which are never exported.
 #[allow(clippy::result_large_err, reason = "as render_members")]
@@ -1635,6 +1710,7 @@ fn materialize(
     artifact_root: &Path,
     dest: &Path,
     pinned: &str,
+    native_active: bool,
 ) -> Result<(), crate::error::Error> {
     client.materialize(MaterializeRequest {
         kind,
@@ -1644,6 +1720,10 @@ fn materialize(
         scope: ConfigScope::Global,
         pinned,
         support_dir: None,
+        render: crate::install::native::RenderContext {
+            native_active,
+            ..crate::install::native::RenderContext::default()
+        },
     })?;
     Ok(())
 }
@@ -3400,6 +3480,7 @@ mod tests {
             canonical,
             support_dir: None,
             entries: vec![PathBuf::from(name).join("SKILL.md")],
+            native_active: false,
         }
     }
 
@@ -3416,7 +3497,43 @@ mod tests {
             canonical,
             support_dir: None,
             entries: vec![PathBuf::from(format!("{name}.md"))],
+            native_active: false,
         }
+    }
+
+    #[test]
+    fn a_command_running_native_field_warns_of_plugin_trust() {
+        let dir = tempfile::tempdir().unwrap();
+        let canonical = dir.path().join("a.md");
+        std::fs::write(
+            &canonical,
+            "---\nname: a\ndescription: d\nmetadata:\n  native.claude.hooks: '{}'\n  native.claude.color: blue\n---\nBody\n",
+        )
+        .unwrap();
+        let staged = StagedArtifact {
+            dir,
+            canonical,
+            support_dir: None,
+            entries: vec![PathBuf::from("a.md")],
+            native_active: true,
+        };
+        let lines = native_field_lines(ClientTarget::Claude, ArtifactKind::Agent, "a", &staged);
+        assert!(
+            lines.contains(&(
+                true,
+                "agent 'a' for claude: native field 'hooks' (command-running) is included in the export; claude's plugin trust applies"
+                    .to_string()
+            )),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(&(
+                false,
+                "agent 'a' for claude: native field 'color' (harmless) is included in the export".to_string()
+            )),
+            "{lines:?}"
+        );
+        assert!(native_field_lines(ClientTarget::Codex, ArtifactKind::Agent, "a", &staged).is_empty());
     }
 
     fn omissions(r: &RenderedPlugin) -> Vec<(ArtifactKind, String, OmitReason)> {
@@ -4613,6 +4730,7 @@ mod tests {
             short_id_default: "ghcr.io/grimoire-rs".to_string(),
             scope: ConfigScope::Project,
             warnings: Vec::new(),
+            vendors: std::collections::BTreeMap::new(),
         }
     }
 

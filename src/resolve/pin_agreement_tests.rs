@@ -3323,6 +3323,7 @@ impl World {
             short_id_default: "ghcr.io/acme".to_string(),
             scope: ConfigScope::Project,
             warnings: Vec::new(),
+            vendors: std::collections::BTreeMap::new(),
         };
         let manifest = self.manifest();
         let capture = LogCapture::start();

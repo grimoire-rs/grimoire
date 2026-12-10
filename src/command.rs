@@ -568,12 +568,14 @@ pub fn resolve_fetch_scope(
     workspace: Option<&std::path::Path>,
 ) -> anyhow::Result<crate::fetch::FetchScope> {
     let mut warnings = Vec::new();
+    let mut vendors = std::collections::BTreeMap::new();
     let (registries, short_id_default, scope) = match scope_resolution::resolve_in(ctx, global, config, workspace) {
         Ok(scope) => {
             // One global-config load for both, not two — see
             // [`registries_and_short_id_default`]. This path is also the MCP
             // `grim_fetch` / `grim_render` tools.
             let (registries, short_id_default) = registries_and_short_id_default(ctx, &scope)?;
+            vendors = scope.options.vendors.clone();
             (registries, short_id_default, scope.scope)
         }
         Err(e) => {
@@ -592,6 +594,7 @@ pub fn resolve_fetch_scope(
         short_id_default,
         scope,
         warnings,
+        vendors,
     })
 }
 

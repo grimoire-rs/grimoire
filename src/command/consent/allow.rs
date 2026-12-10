@@ -14,9 +14,9 @@
 //!
 //! ## What it records, and how that differs from `grim add`
 //!
-//! This records the **whole declared set** for the resolved workspace, hooks and
-//! settings packages alike and whatever the feature flags say, replacing whatever
-//! the record held. That is correct precisely because it is the reviewing
+//! This records the **whole declared set** for the resolved workspace, hooks,
+//! settings packages and the native fields of skills, rules and agents alike,
+//! whatever the feature flags say, replacing whatever the record held. That is correct precisely because it is the reviewing
 //! gesture: the user is shown the workspace and answers for all of it, and a flag
 //! turned on later has nothing new to ask. `grim add` unions instead, recording
 //! only what the added reference brought in — see
@@ -83,13 +83,46 @@ pub async fn run(ctx: &Context, args: &AllowArgs) -> anyhow::Result<(HookConsent
         Err(e) if e.is_not_found() => None,
         Err(e) => return Err(crate::error::Error::from(e).into()),
     };
-    let declared = lock
+    let mut declared = lock
         .as_ref()
         .map(hook_consent::reviewed_consent_keys)
         .unwrap_or_default();
+    // A skill, rule or agent is gated by the native fields its content holds,
+    // read from the store alone: a package the store lacks records nothing and
+    // asks on its install.
+    // Opening the store creates its directories, which a home that never
+    // fetched must not get: with no blobs no package is readable anyway.
+    if let Some(lock) = lock.as_ref().filter(|lock| {
+        scope.scope != crate::config::scope::ConfigScope::Global
+            && lock.iter_artifacts().any(|a| consent::is_native_carrier(a.kind))
+    }) {
+        let (packages, unreadable) = if ctx.paths().blobs_dir().is_dir() {
+            let store = crate::command::map_access_io(
+                ctx,
+                ctx.access_with_mode(crate::oci::access::AccessMode::Offline, Vec::new()),
+            )?;
+            hook_consent::scan_native_packages(&store, lock, scope.config_dir()).await
+        } else {
+            (Vec::new(), registry_native_names(lock))
+        };
+        if !unreadable.is_empty() {
+            tracing::warn!(
+                "not in the local store, so their native fields are not recorded: {}; \
+                 run `{} install` to fetch them first, then `consent allow` again",
+                unreadable.join(", "),
+                scope.invocation
+            );
+        }
+        for package in packages {
+            if let Some(entry) = package.entry {
+                declared.entry(package.kind).or_default().insert(entry);
+            }
+        }
+    }
     let keys = consent::all_keys(&declared);
     let has_settings = !consent::keys_of(&declared, ArtifactKind::Settings).is_empty()
-        || !consent::keys_of(&declared, ArtifactKind::Mod).is_empty();
+        || !consent::keys_of(&declared, ArtifactKind::Mod).is_empty()
+        || !consent::native_keys_of(&declared).is_empty();
 
     // Replace, not union: this is the reviewing gesture, so the set the user was
     // shown is the set that lands. An artifact that dropped out of the declaration
@@ -123,11 +156,20 @@ pub async fn run(ctx: &Context, args: &AllowArgs) -> anyhow::Result<(HookConsent
     }
 }
 
+/// The `kind 'name'` of every registry skill, rule and agent `lock` declares.
+fn registry_native_names(lock: &crate::lock::GrimoireLock) -> Vec<String> {
+    lock.iter_artifacts()
+        .filter(|a| consent::is_native_carrier(a.kind) && a.source.pinned().is_some())
+        .map(|a| format!("{} '{}'", a.kind, crate::oci::text::registry_text(&a.name)))
+        .collect()
+}
+
 /// The refusal for a scope that carries no record. A scope with no settings
 /// keeps its shipped sentence, which also reaches the JSON error document.
 fn global_refusal(declared: &consent::DeclaredKeys) -> &'static str {
     if consent::keys_of(declared, ArtifactKind::Settings).is_empty()
         && consent::keys_of(declared, ArtifactKind::Mod).is_empty()
+        && consent::native_keys_of(declared).is_empty()
     {
         "the global scope is always consented for hooks and carries no consent record; \
          run `grim consent allow` inside a workspace instead"

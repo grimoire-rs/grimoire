@@ -66,6 +66,22 @@ pub struct InstallEntry {
     /// `Some([])` means the artifact installed and armed nowhere. `None` for
     /// every other kind — the question does not apply.
     pub armed: Option<Vec<ArmedEntry>>,
+    /// Clients whose copy of this artifact was skipped, with why and which
+    /// native fields. Always present, `[]` when none.
+    pub clients_skipped: Vec<ClientSkipped>,
+}
+
+/// One client an install skipped for an artifact.
+///
+/// JSON: `{"client": str, "reason": str, "fields": [str]}`. These names are frozen.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ClientSkipped {
+    /// grim's name for the skipped client.
+    pub client: String,
+    /// Why the client was skipped, a closed kebab-case set.
+    pub reason: String,
+    /// The gated `client.field` paths behind the skip.
+    pub fields: Vec<String>,
 }
 
 /// One `(client, tier)` pair a hook is armed for after this install.
@@ -132,6 +148,15 @@ impl InstallReport {
     pub fn with_settings_changes(mut self, settings_changes: Vec<SettingsChange>) -> Self {
         self.settings_changes = settings_changes;
         self
+    }
+
+    /// The clients skipped for one artifact, `[]` when it has no row.
+    pub fn clients_skipped_for(&self, kind: ArtifactKind, name: &str) -> Vec<ClientSkipped> {
+        self.items
+            .iter()
+            .find(|e| e.kind == kind && e.name == name)
+            .map(|e| e.clients_skipped.clone())
+            .unwrap_or_default()
     }
 
     /// The change and left-behind lists, for a caller that discards the rest of the report.
@@ -211,6 +236,7 @@ mod tests {
             target: Some(PathBuf::from("/w/.claude/skills/code-review")),
             status: InstallStatus::Installed,
             armed: None,
+            clients_skipped: Vec::new(),
         }]);
         let mut buf = Vec::new();
         r.print_plain(&mut buf).unwrap();
@@ -230,6 +256,7 @@ mod tests {
             target: Some(PathBuf::from("/w/.claude/skills/code-review")),
             status: InstallStatus::Installed,
             armed: None,
+            clients_skipped: Vec::new(),
         };
         let plain = |r: InstallReport| {
             let mut buf = Vec::new();
@@ -269,6 +296,7 @@ mod tests {
             target: Some(PathBuf::from("/w/.claude/rules/rust-style.md")),
             status: InstallStatus::Refused,
             armed: None,
+            clients_skipped: Vec::new(),
         }]);
         let mut buf = Vec::new();
         r.print_json(&mut buf).unwrap();
@@ -289,6 +317,7 @@ mod tests {
             target: None,
             status: InstallStatus::Skipped,
             armed: None,
+            clients_skipped: Vec::new(),
         }]);
         let mut plain = Vec::new();
         r.print_plain(&mut plain).unwrap();

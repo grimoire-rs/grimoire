@@ -254,6 +254,56 @@ impl<A: OciAccess> OciAccess for CachedAccess<A> {
         // the registry rather than serve a stale just-written pin.
         self.inner.put_tag(repo, tag, manifest_digest).await
     }
+
+    fn store_only(&self) -> Option<std::sync::Arc<dyn OciAccess>> {
+        Some(std::sync::Arc::new(CachedAccess::new(
+            Sourceless,
+            self.tags.clone(),
+            self.blobs.clone(),
+            AccessMode::Offline,
+        )))
+    }
+}
+
+/// The source behind [`OciAccess::store_only`]: it holds nothing, so every
+/// call that gets past the store is a miss.
+struct Sourceless;
+
+fn no_source() -> AccessError {
+    AccessError::without_identifier(AccessErrorKind::OfflineMiss)
+}
+
+#[async_trait]
+impl OciAccess for Sourceless {
+    async fn resolve_digest(&self, _id: &Identifier, _op: Operation) -> Result<Option<Digest>, AccessError> {
+        Err(no_source())
+    }
+    async fn fetch_manifest(&self, _id: &PinnedIdentifier) -> Result<Option<OciManifest>, AccessError> {
+        Err(no_source())
+    }
+    async fn fetch_blob(
+        &self,
+        _repo: &Identifier,
+        _digest: &Digest,
+        _max: u64,
+    ) -> Result<Option<Vec<u8>>, AccessError> {
+        Err(no_source())
+    }
+    async fn list_tags(&self, _id: &Identifier) -> Result<Option<Vec<String>>, AccessError> {
+        Err(no_source())
+    }
+    async fn list_catalog(&self, _registry: &str) -> Result<crate::oci::access::CatalogListing, AccessError> {
+        Err(no_source())
+    }
+    async fn push_blob(&self, _repo: &Identifier, _bytes: &[u8]) -> Result<Digest, AccessError> {
+        Err(no_source())
+    }
+    async fn push_manifest(&self, _repo: &Identifier, _manifest: &OciManifest) -> Result<Digest, AccessError> {
+        Err(no_source())
+    }
+    async fn put_tag(&self, _repo: &Identifier, _tag: &str, _digest: &Digest) -> Result<(), AccessError> {
+        Err(no_source())
+    }
 }
 
 #[cfg(test)]
@@ -695,5 +745,31 @@ mod tests {
             .await
             .expect_err("cold offline blob must fail");
         assert!(matches!(err.kind, AccessErrorKind::OfflineMiss));
+    }
+
+    #[tokio::test]
+    async fn the_store_only_view_serves_the_store_and_misses_without_the_network() {
+        let (_d, tags, blobs) = paths();
+        let payload = b"artifact tar".to_vec();
+        let stored = Algorithm::Sha256.hash(&payload);
+        blobs.put(&stored, &payload).unwrap();
+        let absent = Algorithm::Sha256.hash(b"never fetched");
+        let calls = Arc::new(Mutex::new(0));
+        let inner = CountingInner {
+            digest: stored.clone(),
+            calls: calls.clone(),
+            blob: payload.clone(),
+        };
+        let view = CachedAccess::new(inner, tags, blobs, AccessMode::Online)
+            .store_only()
+            .expect("a cached access keeps a store");
+
+        assert_eq!(view.fetch_blob(&id(), &stored, u64::MAX).await.unwrap(), Some(payload));
+        let err = view
+            .fetch_blob(&id(), &absent, u64::MAX)
+            .await
+            .expect_err("a blob the store lacks is a miss, never a fetch");
+        assert!(matches!(err.kind, AccessErrorKind::OfflineMiss));
+        assert_eq!(*calls.lock().unwrap(), 0, "the source must not be contacted");
     }
 }
