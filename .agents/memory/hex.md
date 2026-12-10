@@ -45,7 +45,7 @@ preferences, not copies. Team-shared — commit it.
   Contract detail: `docs/src/content/docs/stability.md`,
   `.agents/adr/adr_render_layout_stability.md`.
 - Discussions: `.agents/discussions/` (hex default) — `/hex-discuss`
-  artifacts; `State: active` there arms the hex-state no-edit rule. Most recently drained: `index-audience-views.md` (→ architect, 2026-12-03).
+  artifacts; `State: active` there arms the hex-state no-edit rule. Most recently drained: `agent-opencode-permission.md` (→ loop, 2026-12-09).
 - Worktrees: agent worktrees at the hex default `.agents/worktrees/`
   (gitignored); human feature worktrees are siblings `../grimoire-wt-<topic>`
   (`AGENTS.md` › "Workflow"). Whoever creates one removes it.
@@ -105,6 +105,16 @@ research-axes:
   `nox-review` has no model flag and inherits that global default.
 
 ## Memory
+
+- **Active plan (2026-12-09, hex-plan xhigh, from the discussion below):** `.agents/plans/plan_native_vendor_keys.md`, state `plan-approved`, branch `hex/agent-opencode-permission`, next: `/hex-execute .agents/plans/plan_native_vendor_keys.md`. Design: `.agents/adr/adr_native_vendor_keys.md` (Proposed, D1 to D23, supersedes `adr_structured_vendor_metadata.md`) and `.agents/specs/design_native_vendor_keys.md`. Waves 1 to 3 (P0 proofs, RS, contract wave, NK1, RN, CG, BT) need no owner act; wave 4 (VG) and wave 5 (DOC, REC) wait on owner gate OD-1 (Constitution Deviation CD-1: gate the Claude and Qoder verbatim path). Discover anchors: `.agents/research/research_native_vendor_keys_plan_discover_20261209.md`.
+  - Note for the next `/hex-init`: the configured adversary `codex:rescue` is not installed as a skill on this host (2026-12-09); the plan review called `codex exec -m gpt-6.1-sol --sandbox read-only` directly. The four `models.overrides` rows name `deep-reasoning`, which the vocabulary rejects, so they are ignored.
+- **Discussion drained (2026-12-09, → loop):**
+  `.agents/discussions/agent-opencode-permission.md`, planned as `plan_native_vendor_keys.md` (above), branch `hex/agent-opencode-permission`. Uncommitted on `duo` with its seven research artifacts (`.agents/research/research_agent_opencode_permission_*_20261209.md`, `research_agent_vendor_passthrough_*_20261209.md`, `research_tool_restriction_cross_client_audit_20261209.md`). From [#464](https://github.com/grimoire-rs/grimoire/issues/464): harness fields grim does not type are authored as `metadata` keys `native.<client>.<path>`, parsed a second time as YAML, for agents, skills and rules; it supersedes the Proposed `.agents/adr/adr_structured_vendor_metadata.md`.
+  - Owner rule: no per-key allowlist; a new upstream field must not wait for a grim release. Unmarked unknown `<client>.<field>` keys keep the typo warning and drop.
+  - Owner rule: precedence for every client is generated or common value, then typed key, then native key; each native key replaces exactly the node its path names. `native.<client>` with no field is refused (exit 65).
+  - Owner rule: native fields grim lists as harmless pass; command-running and unknown fields need workspace consent. The same gate covers today's ungated Claude and Qoder verbatim path for unknown top-level agent keys.
+  - Owner rule: grim derives an OpenCode (and Kilo) `permission` block from `tools` by default, in the V1 form; where a harness has no target, grim keeps installing and warns at build and install.
+  - Two issues not yet opened, both out of this work: moving the OpenCode agent render to V2; a render-revision stamp so `grim status` sees an output written by an older renderer.
 
 - **Active plan (2026-12-03, hex-plan xhigh, from the Proposed ADR):** `.agents/plans/plan_index_views.md`, state `plan-approved`, branch `hex/adr-index-views`, next: `/hex-execute .agents/plans/plan_index_views.md` for grim pipelines GP1 to GP3 only. GP4 waits on gate F1 (pilot recorded, rulings accepted); every indexer pipeline (CW-I, IP1 to IP7) needs a run with an indexer grant. Planner rulings R1 to R3 (OQ1 reading A with mark (d), OQ2 no grim `namespace` field, OQ3 assume paths encode the org tree) are the planner's, not owner decisions. Discover anchors: `.agents/research/research_index_views_plan_discover.md`.
   **Pitfall:** the indexer's pinned conformance check reads only `test/data/conformance`; the grim-owned case file needs a second pinned path there, never a place inside grim's indexer-generated tree.
