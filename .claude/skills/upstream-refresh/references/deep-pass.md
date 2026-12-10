@@ -17,12 +17,14 @@ the stale watchlist rows. The researcher lists, from primary sources:
 | MCP options (transports, env refs, oauth, headers) | the vendor's MCP projection and `docs/src/content/docs/mcp-servers.md` |
 | Config paths per scope | the renderer's roots and `.claude/rules/subsystem-vendor-paths.md` (index: `subsystem-file-structure.md`) |
 | Env vars (config roots, overrides) | the AGENTS.md env table and the env-var rows of `.agents/upstream-watchlist.md` |
+| Native fields of agents, skills and rules (every frontmatter or config key the vendor documents for them) | the row for that client and kind in `src/install/native_classes.rs`; classify each missing field per researcher-brief.md › Handling (`harmless`, `command-running`, or `unknown`, with the widening values and the "no descendant executes" check for object-valued fields) |
 | Settings keys (the thirteen `settings` harnesses: `claude`, `codex`, `copilot`, `cursor`, `opencode`, `qoder`, `antigravity`, `amp`, `droid`, `kilo`, `kiro`, `gemini`, `warp`; for the six without rows, the re-check trigger in domains.md) | every row of `settings_fields()` in `src/install/vendor_<harness>.rs` (pointer, value type, merge class, scopes), the file `settings_config_path()` picks, `docs/src/content/docs/settings.md#fields`, and the watchlist's Settings keys rows |
 | Hooks | finding only — the hooks artifact kind ([PR #98](https://github.com/grimoire-rs/grimoire/pull/98)) is unmerged and out of scope for the renderer |
 
 Every difference becomes a claim in the researcher's table and is routed
 like any other (SKILL.md › Routing). A new kind, key or path is at most
-class (b); a moved path is class (c).
+class (b); a moved path is class (c). A new native field is class (b) when
+`harmless` and class (c) when `command-running`.
 
 ## 2. Live CLI check
 

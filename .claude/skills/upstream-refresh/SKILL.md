@@ -82,13 +82,18 @@ Dead simple, one sitting (1–2 hours):
    unchanged with a note.
 4. **Collect.** Findings into `## Claims`; drop any without a URL and a
    verbatim quote (list it under `## Friction`).
-5. **Write** class (a) fixes (Routing): ledger dates with evidence, doc and
+5. **Classify** every newly found agent, skill or rule field of a harness
+   as `harmless` or `command-running` (ADR D5, D19) and add its row to
+   `src/install/native_classes.rs`. A field the run cannot judge is named
+   in the report as `unknown`. Procedure:
+   [researcher-brief.md](references/researcher-brief.md) › Handling.
+6. **Write** class (a) fixes (Routing): ledger dates with evidence, doc and
    matrix date fixes. Update each completed target's ledger row —
    `Last check` = today, `Depth`, `Feed cursor` (the feed's newest tag),
    `Notes`. A target that did not complete keeps its row and stays stale.
-6. **Report** code-driving findings (renderer, metadata, validation) in the
+7. **Report** code-driving findings (renderer, metadata, validation) in the
    run report and the artifact's `## Routing` — they do not block the run.
-7. **Refine and commit** (Refinement, Commits).
+8. **Refine and commit** (Refinement, Commits).
 
 No per-target opus gate, no per-target verify, no ordering of research —
 only the ledger writes and code changes after collection serialize.
@@ -123,8 +128,8 @@ settings check.
 | Class | What | How it lands |
 |---|---|---|
 | **(a)** | Ledger dates, docs text, matrix rows | Fixed directly, `chore:` or `docs:` commit |
-| **(b)** | Additive renderer or metadata support | One commit: renderer + docs page + parity test + watchlist row, with tests |
-| **(c)** | Compatibility; config-path or install-layout moves; new vendors; class-3 requests | Issue draft — never code |
+| **(b)** | Additive renderer or metadata support; a `harmless` native field row | One commit: renderer + docs page + parity test + watchlist row, with tests |
+| **(c)** | Compatibility; config-path or install-layout moves; new vendors; class-3 requests; a `command-running` native field row | Issue draft — never code |
 | **(c) security** | Any security-relevant finding | `(c) security — <file:line> · <class>` in `## Routing` only — no draft, no detail |
 
 **(b) rules** (Principle 9, `docs/src/content/docs/stability.md`): additive
