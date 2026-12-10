@@ -11,7 +11,7 @@
 - [x] Decision follows Golden Path in `.claude/rules/product-tech-strategy.md` (no new dependency; documents existing behavior)
 **Domain Tags:** security
 **Supersedes:** N/A
-**Superseded By:** N/A (decision 2 amended 2026-11-19 by [`adr_mod_artifact_kind.md`](./adr_mod_artifact_kind.md) D15 — one owner-authorised refusal on a shipped kind, see the AMENDED line after decision 2; decision 2 amended 2026-08-28 by [`adr_hook_workspace_consent.md`](./adr_hook_workspace_consent.md) — one scoped exception — and 2026-11-04 by [`adr_settings_artifact_kind.md`](./adr_settings_artifact_kind.md) — a second scoped exception — and 2026-11-19 by [`adr_mod_artifact_kind.md`](./adr_mod_artifact_kind.md) — a third, the mods; see the boxes under Decision. A narrowing of decision 1 for hook and settings consent is proposed, awaiting the owner; see the block under decision 1)
+**Superseded By:** N/A (decision 2 amended 2026-11-19 by [`adr_mod_artifact_kind.md`](./adr_mod_artifact_kind.md) D15 — one owner-authorised refusal on a shipped kind, see the AMENDED line after decision 2; decision 2 amended 2026-08-28 by [`adr_hook_workspace_consent.md`](./adr_hook_workspace_consent.md) — one scoped exception — and 2026-11-04 by [`adr_settings_artifact_kind.md`](./adr_settings_artifact_kind.md) — a second scoped exception — and 2026-11-19 by [`adr_mod_artifact_kind.md`](./adr_mod_artifact_kind.md) — a third, the mods — and 2026-12-09 by [`adr_native_vendor_keys.md`](./adr_native_vendor_keys.md) — a fourth, native vendor keys; see the boxes under Decision. A narrowing of decision 1 for hook and settings consent is proposed, awaiting the owner; see the block under decision 1)
 
 ## Context
 
@@ -89,7 +89,7 @@ click-through and stops nothing.
 >
 > The consequence, stated so it is not mistaken for a licence: **this is not
 > an invitation to gate the next kind.** A gate on a shipped kind stays
-> prohibited, except the refusal of `adr_mod_artifact_kind.md` D15. The record's format is deliberately **kind-agnostic** — it
+> prohibited, except the refusal of `adr_mod_artifact_kind.md` D15 and the verbatim-path gate of `adr_native_vendor_keys.md` (option A, shipped on queue record `d01M9EABY0642FVM9VHKA0BZZKV`; owner confirmation pending at merge). The record's format is deliberately **kind-agnostic** — it
 > stores `<binding>@<registry>/<repository>` entries with no kind field — so
 > if the boundary is ever widened (most plausibly when signatures arrive and
 > § *When signatures arrive* is revisited), the exception widens without a
@@ -113,7 +113,9 @@ click-through and stops nothing.
 > a script. The honest statement is the same one: **this kind has never
 > shipped**, so it can ship gated and break nothing under Principle 9. **A gate
 > on a shipped kind stays prohibited, except the refusal of
-> `adr_mod_artifact_kind.md` D15.**
+> `adr_mod_artifact_kind.md` D15 and the verbatim-path gate of
+> `adr_native_vendor_keys.md` (option A, shipped on queue record
+> `d01M9EABY0642FVM9VHKA0BZZKV`; owner confirmation pending at merge).**
 >
 > The exception widened the way the box above predicted. The record stayed
 > kind-agnostic: settings bindings sit in it with no format change. There is one
@@ -131,6 +133,25 @@ click-through and stops nothing.
 > answer; global scope is consented. The hook box's "it stores
 > `<binding>@<registry>/<repository>` entries with no kind field" stays
 > (option B).
+
+> ### ⛔ AMENDED 2026-12-09 — decision 2 carries a fourth scoped exception: **native vendor keys**
+>
+> `adr_native_vendor_keys.md` gates the `command-running` and `unknown`
+> native fields of skills, rules and agents on the one workspace consent
+> record and on `[options.experimental] native_keys`. The owner ratified the
+> gate in `.agents/discussions/agent-opencode-permission.md` on 2026-12-09.
+> The reason is not that these kinds are dangerous; it is that the native
+> lane is new and never shipped, so a gate on it breaks no shipped artifact
+> (the `native-keys` token keeps every published `native.*` key plain
+> metadata). One record, one prompt, one answer; global scope is consented.
+> Decision 1 still holds in full. The same gate on the Claude and Qoder
+> verbatim path (`command-running` and unknown top-level agent keys; a known
+> harmless key passes) departs from Principle 9, as D15 of the mod ADR does.
+> It was ratified in the discussion and shipped on the recommended option A
+> through queue record `d01M9EABY0642FVM9VHKA0BZZKV`; owner confirmation is
+> pending at merge. The two "stays
+> prohibited" statements name it. Native consent is refused under a relative,
+> in-workspace or shared `GRIM_HOME`, as hook and settings consent are.
 
 **3. Until signatures exist, an artifact is treated as if signed by a
 trusted authority.** The trust anchors grim actually has are registry
@@ -206,3 +227,4 @@ above holds.
 | 2026-11-06 | Claude (/hex-execute RF5) | Decision 1 and the settings box restored to the owner's accepted text. The narrowing moved to a block under decision 1 marked Proposed, awaiting the owner (goal-loop decisions RD-3, RD3-6 and RB-4). The shipped code follows the block |
 | 2026-11-19 | Claude (owner ruling, via `adr_mod_artifact_kind.md` D15) | Decision 2 gains one owner-authorised exception: a shipped kind refuses content that reaches client-loaded code, at build, publish and install. The owner ruled "refuse, at publish and consume" and authorised the Principle 9 exception on 2026-11-19. The two "stays prohibited" statements and the Consequences line carry the matching clause |
 | 2026-11-19 | Claude (/hex-execute) | Decision 2 gains the mods box, the third scoped exception, on the owner ruling of 2026-11-18 (consent option B, one record for every gated kind); `adr_mod_artifact_kind.md` D6 |
+| 2026-12-10 | Claude (/hex-execute REC, OD-1 option A on queue record `d01M9EABY0642FVM9VHKA0BZZKV`) | Decision 2 gains the native vendor keys box, the fourth scoped exception, with the Claude and Qoder verbatim-path gate as a Principle 9 departure, owner confirmation pending at merge; the two "stays prohibited" statements name it |

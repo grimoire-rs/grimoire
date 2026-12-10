@@ -2,7 +2,7 @@
 
 ## Metadata
 
-**Status:** Proposed
+**Status:** Superseded
 **Date:** 2026-07-17
 **Deciders:** Michael Herwig (maintainer)
 **Beads Issue:** N/A
@@ -13,6 +13,7 @@
       engine's parser, both parses and re-serializes the inline value)
 **Domain Tags:** integration, api
 **Supersedes:** N/A
+**Superseded by:** adr_native_vendor_keys.md
 
 ## Context
 
@@ -290,3 +291,4 @@ that cycle are:
 | Date | Author | Change |
 |------|--------|--------|
 | 2026-07-17 | Michael Herwig | Initial draft, proposed |
+| 2026-12-10 | Claude (/hex-execute REC) | Superseded by `adr_native_vendor_keys.md` (D16); never accepted |
