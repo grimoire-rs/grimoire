@@ -1192,6 +1192,15 @@ pub async fn run(ctx: &Context, args: &PublishArgs) -> anyhow::Result<(PublishRe
         }
     }
 
+    // A native key the build refuses (exit 65) must fail here, not after the
+    // entries before it are live.
+    for planned in &entries {
+        super::grim(crate::skill::local_pack::precheck_native_keys(
+            planned.kind,
+            &planned.path,
+        ))?;
+    }
+
     // Resolve the description companions before any push: an explicit companion
     // path that does not exist is a data error (65) surfaced here, not partway
     // through the batch. Conventional-probe misses stay silent.
@@ -1441,6 +1450,8 @@ async fn release_entries(batch: &EntryBatch<'_>, dry_run: bool) -> (Vec<PublishE
                     floats_kept: Vec::new(),
                     floats_repaired: Vec::new(),
                     release: String::new(),
+                    native_fields: Vec::new(),
+                    artifact: String::new(),
                 });
                 return (report_entries, Some(classify_error(&err)));
             }
@@ -2735,6 +2746,8 @@ fn publish_entry_from_release(
         floats_kept: report.floats_kept.clone(),
         floats_repaired: report.floats_repaired.clone(),
         release: report.release.clone(),
+        native_fields: report.native_fields.clone(),
+        artifact: report.artifact.clone(),
     }
 }
 

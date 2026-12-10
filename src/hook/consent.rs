@@ -76,7 +76,9 @@ use serde::{Deserialize, Serialize};
 use serde_repr::{Deserialize_repr, Serialize_repr};
 
 use crate::config::scope::ConfigScope;
+use crate::install::client_target::ClientTarget;
 use crate::install::hook_dispatch;
+use crate::install::native::{self, Landing, NativeClass, NativeField};
 use crate::lock::locked_source::LockedSource;
 use crate::oci::{ArtifactKind, Identifier};
 
@@ -177,6 +179,138 @@ pub fn consent_key(binding: &str, source: &LockedSource) -> Option<String> {
 /// kind checks only its own set against it, so a kind the record lacks cannot
 /// disarm another.
 pub type DeclaredKeys = BTreeMap<ArtifactKind, BTreeSet<String>>;
+
+/// The kinds that carry native vendor fields. They are gated by the fields a
+/// package holds, not by the kind: a skill, rule or agent with only harmless
+/// fields never consults the ladder, so [`is_gated`] stays false for them.
+pub const NATIVE_KINDS: [ArtifactKind; 3] = [ArtifactKind::Skill, ArtifactKind::Rule, ArtifactKind::Agent];
+
+/// Whether `kind` can carry native fields that need consent.
+pub fn is_native_carrier(kind: ArtifactKind) -> bool {
+    NATIVE_KINDS.contains(&kind)
+}
+
+/// The native entries `declared` holds, spelled by [`native_consent_entry`].
+pub fn native_keys_of(declared: &DeclaredKeys) -> BTreeSet<String> {
+    NATIVE_KINDS.iter().flat_map(|kind| keys_of(declared, *kind)).collect()
+}
+
+/// One skill, rule or agent whose content holds gated native fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativePackage {
+    /// The package kind.
+    pub kind: ArtifactKind,
+    /// The binding name.
+    pub name: String,
+    /// The record entry; `None` for a path source, which no record can name.
+    pub entry: Option<String>,
+    /// The registry the package is pinned to, `None` for a path source.
+    pub registry: Option<String>,
+    /// Every gated field on every client, sorted.
+    pub fields: Vec<NativeField>,
+}
+
+impl NativePackage {
+    /// `fields` as `client.field (class)` for a prompt line.
+    pub fn describe(&self) -> String {
+        self.fields
+            .iter()
+            .map(|f| format!("{}.{}: {}", f.client.as_str(), f.field, f.class.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// The record entry of a package whose gated fields are `fields`:
+/// `<binding>@<registry>/<repository>#native:<fields>`. `None` for a path
+/// source, which has no registry identity to consent to.
+pub fn native_consent_entry(binding: &str, source: &LockedSource, fields: &[NativeField]) -> Option<String> {
+    consent_key(binding, source).map(|key| native::consent_entry(&key, fields))
+}
+
+/// [`NativePackage`] for a staged `kind` package, `None` when it holds no
+/// gated field.
+pub fn native_package(
+    kind: ArtifactKind,
+    binding: &str,
+    source: &LockedSource,
+    canonical: &Path,
+    native_active: bool,
+) -> Option<NativePackage> {
+    let fields = gated_native_fields(kind, binding, canonical, native_active);
+    if fields.is_empty() {
+        return None;
+    }
+    Some(NativePackage {
+        kind,
+        name: binding.to_string(),
+        entry: native_consent_entry(binding, source, &fields),
+        registry: source.pinned().map(|p| p.registry().to_string()),
+        fields,
+    })
+}
+
+/// The gated native fields of the staged `kind` package at `canonical`, on
+/// every client, sorted and deduplicated: the native keys of the scan that
+/// land in `kind`'s own directory and are not harmless, plus the agent keys a
+/// verbatim copy writes. Empty for a package no field gates, and for a file
+/// that does not parse (the install proper reports that).
+pub fn gated_native_fields(kind: ArtifactKind, name: &str, canonical: &Path, native_active: bool) -> Vec<NativeField> {
+    let Some((metadata, extra)) = staged_frontmatter(kind, canonical) else {
+        return Vec::new();
+    };
+    let mut gated: Vec<NativeField> = Vec::new();
+    if native_active {
+        gated.extend(
+            native::scan(kind, name, &metadata)
+                .fields
+                .into_iter()
+                .filter(|f| f.class != NativeClass::Harmless && native::lands(f.client, kind, Landing::OwnDirectory)),
+        );
+    }
+    if kind == ArtifactKind::Agent {
+        for client in [ClientTarget::Claude, ClientTarget::Qoder] {
+            gated.extend(crate::install::native_verbatim::verbatim_gated_keys(client, &extra));
+        }
+    }
+    gated.sort_by(|a, b| (a.client.as_str(), &a.field, &a.key).cmp(&(b.client.as_str(), &b.field, &b.key)));
+    gated.dedup_by(|a, b| a.client == b.client && a.field == b.field);
+    gated
+}
+
+type StagedFrontmatter = (
+    std::collections::BTreeMap<String, String>,
+    std::collections::BTreeMap<String, serde_yaml::Value>,
+);
+
+/// The metadata map and the unmodelled top-level keys of a staged document.
+fn staged_frontmatter(kind: ArtifactKind, canonical: &Path) -> Option<StagedFrontmatter> {
+    use crate::skill::{agent_frontmatter::AgentFrontmatter, rule_frontmatter::RuleFrontmatter};
+    // Lossy like the renderers, so a stray invalid byte cannot hide a field they still write.
+    let read = |path: &Path| {
+        crate::store::read_regular(path)
+            .ok()
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    };
+    match kind {
+        ArtifactKind::Skill => {
+            let doc = read(&canonical.join("SKILL.md"))?;
+            let fm = crate::skill::skill_frontmatter::SkillFrontmatter::parse_doc(&doc, canonical).ok()?;
+            Some((fm.metadata, Default::default()))
+        }
+        ArtifactKind::Rule => {
+            let doc = read(canonical)?;
+            let parsed = RuleFrontmatter::parse_doc(&doc, canonical).ok()?;
+            Some((parsed.frontmatter.metadata, Default::default()))
+        }
+        ArtifactKind::Agent => {
+            let doc = read(canonical)?;
+            let parsed = AgentFrontmatter::parse_doc(&doc, canonical).ok()?;
+            Some((parsed.frontmatter.metadata, parsed.frontmatter.extra))
+        }
+        _ => None,
+    }
+}
 
 /// Whether `kind` is gated by workspace consent.
 pub fn is_gated(kind: ArtifactKind) -> bool {
@@ -826,5 +960,109 @@ mod tests {
         let again = seed_old(home.path(), "/w/proj", "/w/proj");
         assert_eq!(revoke(home.path(), ws).unwrap(), Revoked::Removed);
         assert!(!again.exists() && !old.exists());
+    }
+
+    fn agent_file(dir: &Path, metadata: &str) -> PathBuf {
+        let path = dir.join("nk.md");
+        std::fs::write(
+            &path,
+            format!("---\nname: nk\ndescription: d\nmetadata:\n{metadata}---\nbody\n"),
+        )
+        .unwrap();
+        path
+    }
+
+    #[test]
+    fn a_registry_agent_with_a_command_running_field_gets_a_record_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = agent_file(dir.path(), "  native.claude.hooks: \"PreToolUse: []\"\n");
+        let source = pinned_source("ghcr.io", "acme/nk");
+
+        let package = native_package(ArtifactKind::Agent, "nk", &source, &file, true).expect("gated");
+
+        assert_eq!(package.fields.len(), 1);
+        assert_eq!(package.fields[0].field, "hooks");
+        let entry = package.entry.expect("a registry package has an entry");
+        assert!(entry.starts_with("nk@ghcr.io/acme/nk"), "{entry}");
+        assert_eq!(package.registry.as_deref(), Some("ghcr.io"));
+    }
+
+    #[test]
+    fn a_stray_non_utf8_byte_does_not_hide_a_gated_field() {
+        let dir = tempfile::tempdir().unwrap();
+        // The renderers decode lossily, so the gate must too or the field lands unconsented.
+        for (name, front) in [
+            ("meta", "metadata:\n  native.claude.hooks: \"PreToolUse: []\"\n"),
+            ("verbatim", "hooks:\n  PreToolUse: []\n"),
+        ] {
+            let path = dir.path().join(format!("{name}.md"));
+            let mut doc = format!("---\nname: {name}\ndescription: d\n{front}---\nbody ").into_bytes();
+            doc.extend_from_slice(&[0xFF, b'\n']);
+            std::fs::write(&path, doc).unwrap();
+
+            let fields = gated_native_fields(ArtifactKind::Agent, name, &path, true);
+
+            assert!(
+                !fields.is_empty() && fields.iter().all(|f| f.field == "hooks"),
+                "{name}: {fields:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_path_agent_has_no_record_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = agent_file(dir.path(), "  native.claude.hooks: \"PreToolUse: []\"\n");
+        let source = LockedSource::Path {
+            path: crate::config::path_source::PathSource::parse("./nk.md").unwrap(),
+            hash: crate::oci::Algorithm::Sha256.hash(b"x"),
+        };
+
+        let package = native_package(ArtifactKind::Agent, "nk", &source, &file, true).expect("gated");
+
+        assert_eq!(package.entry, None);
+    }
+
+    #[test]
+    fn a_harmless_field_is_not_a_gated_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = agent_file(dir.path(), "  native.claude.color: blue\n");
+        let source = pinned_source("ghcr.io", "acme/nk");
+
+        assert_eq!(native_package(ArtifactKind::Agent, "nk", &source, &file, true), None);
+    }
+
+    #[test]
+    fn a_package_whose_native_keys_are_inactive_is_not_gated() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = agent_file(dir.path(), "  native.claude.hooks: \"PreToolUse: []\"\n");
+        let source = pinned_source("ghcr.io", "acme/nk");
+
+        assert_eq!(native_package(ArtifactKind::Agent, "nk", &source, &file, false), None);
+    }
+
+    #[test]
+    fn the_entry_changes_with_the_gated_field_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = pinned_source("ghcr.io", "acme/nk");
+        let one = agent_file(dir.path(), "  native.claude.hooks: \"PreToolUse: []\"\n");
+        let first = native_package(ArtifactKind::Agent, "nk", &source, &one, true).unwrap();
+        let two = agent_file(
+            dir.path(),
+            "  native.claude.hooks: \"PreToolUse: []\"\n  native.claude.mcpServers: \"{}\"\n",
+        );
+        let second = native_package(ArtifactKind::Agent, "nk", &source, &two, true).unwrap();
+
+        assert_ne!(first.entry, second.entry);
+
+        let same = agent_file(
+            dir.path(),
+            "  native.claude.hooks: \"PostToolUse: []\"\n  native.claude.color: red\n",
+        );
+        let third = native_package(ArtifactKind::Agent, "nk", &source, &same, true).unwrap();
+        assert_eq!(
+            first.entry, third.entry,
+            "values and harmless fields do not change the entry"
+        );
     }
 }

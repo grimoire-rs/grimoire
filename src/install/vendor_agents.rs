@@ -29,6 +29,7 @@
 //! [`AgentsVendor::detect`] returns `false` at **both** scopes, deliberately —
 //! see its own comment.
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -108,11 +109,11 @@ impl Vendor for AgentsVendor {
     // vendor-neutral MCP config file exists, which is the same fact
     // `kind_support` reports for `Mcp`.
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Shared-pool skills are vendor-independent: route through the
         // vendor-less universal renderer so no per-vendor field can leak into
         // the shared file (the shared-pool path).
-        Ok(render::render_universal_skill_doc(doc))
+        Ok(render::render_universal_skill_doc(doc, ctx))
     }
 
     fn rule_index(
@@ -120,12 +121,18 @@ impl Vendor for AgentsVendor {
         _parsed: &ParsedRule,
         _scope: ConfigScope,
         _pinned: &str,
+        _ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: rules are skipped at the `kind_support` gate.
         Ok(None)
     }
 
-    fn agent_index(&self, _parsed: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        _parsed: &ParsedAgent,
+        _pinned: &str,
+        _ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: agents are skipped at the `kind_support` gate.
         Ok(None)
     }
@@ -209,7 +216,7 @@ mod tests {
         let rule = RuleFrontmatter::parse_doc("---\nname: r\ndescription: d\n---\nbody\n", Path::new("r.md")).unwrap();
         assert!(
             AgentsVendor
-                .rule_index(&rule, ConfigScope::Project, "pin")
+                .rule_index(&rule, ConfigScope::Project, "pin", &RenderContext::default())
                 .expect("no registry ⇒ no render error")
                 .is_none()
         );
@@ -217,7 +224,7 @@ mod tests {
             AgentFrontmatter::parse_doc("---\nname: a\ndescription: d\n---\nbody\n", Path::new("a.md")).unwrap();
         assert!(
             AgentsVendor
-                .agent_index(&agent, "pin")
+                .agent_index(&agent, "pin", &RenderContext::default())
                 .expect("no registry ⇒ no render error")
                 .is_none()
         );
@@ -249,8 +256,10 @@ mod tests {
         // one physical file, so any divergence would be a write conflict.
         let doc = "---\nname: s\ndescription: d\nmetadata:\n  keywords: a,b\n  claude.model: opus\n---\n# body\n";
         assert_eq!(
-            AgentsVendor.skill_index(doc).expect("no registry ⇒ no render error"),
-            render::render_universal_skill_doc(doc),
+            AgentsVendor
+                .skill_index(doc, &RenderContext::default())
+                .expect("no registry ⇒ no render error"),
+            render::render_universal_skill_doc(doc, &RenderContext::default()),
             "the generic client must emit exactly the universal pool bytes"
         );
     }

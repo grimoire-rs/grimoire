@@ -738,6 +738,9 @@ fn matched_footprint(
         scope: node.scope(),
         pinned: &node.pin,
         support_dir: staged.support_dir.as_deref(),
+        render: node
+            .target
+            .render_context(spot.client, kind, node.name(), &spot.dest, staged.native_active),
     };
     let would = preview_footprint(spot.client, request, preview).map_err(|_| Unproven::RenderFailed)?;
     let current = footprint_hash_for_kind(kind, &spot.dest, support).map_err(|_| Unproven::Unreadable)?;

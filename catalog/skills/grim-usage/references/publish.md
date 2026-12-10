@@ -75,6 +75,18 @@ rule's frontmatter (`grim.requires.skills.<name>`), and name it in the rule
 body. Keep the support skill model-invocable (see the `ai-config-authoring`
 skill's `skill-design.md`).
 
+### Native keys at build {#native-keys-build}
+
+`grim build` prints one stderr line per native field
+(`native field claude 'hooks' (command-running) in agent 'x'`) and lists them in the
+report's `native_fields` array (`client`, `kind`, `key`, `field`, `class`).
+`release` and `publish` do the same, and `publish` checks every entry before its
+first push. A `command-running` or `unknown` field tells you consumers will need
+`[options.experimental] native_keys` and workspace consent. A package with a native
+key carries the `native-keys` feature token, so a grim that predates the feature refuses it
+with "update grim". A top-level key on a Claude Code or Qoder agent that runs
+commands draws a build warning but no token and no `native_fields` entry.
+
 ## Cascade Tags
 
 Releasing a full semver version moves the floating tags consumers track.

@@ -77,6 +77,7 @@
 //! docs. It appears in neither the raw manual nor the community README. Do not
 //! cite it as evidence.
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -236,7 +237,7 @@ impl Vendor for AmpVendor {
         global_settings_path(scope, amp_root(xdg_config_dir()))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Vendor-aware renderer against an EMPTY registry: byte-identical to
         // the vendor-less universal render, so the shared `.agents/skills` file
         // stays vendor-independent (pinned by
@@ -244,7 +245,7 @@ impl Vendor for AmpVendor {
         // `.document`). What the universal renderer cannot do is warn: it
         // returns `warnings: Vec::new()` unconditionally, so an unknown `amp.*`
         // key would vanish with no diagnostic. Warnings never reach disk.
-        render::render_skill_doc(doc, self)
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -252,12 +253,18 @@ impl Vendor for AmpVendor {
         _parsed: &ParsedRule,
         _scope: ConfigScope,
         _pinned: &str,
+        _ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: rules are skipped at the `kind_support` gate.
         Ok(None)
     }
 
-    fn agent_index(&self, _parsed: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        _parsed: &ParsedAgent,
+        _pinned: &str,
+        _ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: agents are skipped at the `kind_support` gate.
         Ok(None)
     }

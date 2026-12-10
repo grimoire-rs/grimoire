@@ -19,8 +19,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::api::install_report::ClientSkipped;
 use crate::api::settings_report::{RefusedPiece, SettingsChange};
 use crate::config::scope::ConfigScope;
+use crate::hook::consent::{self, NativePackage};
+use crate::hook::trust::{Arming, NotArmedReason};
 use crate::install::mod_phase::{self, ModReach};
 use crate::lock::effective_set::NodeKey;
 use crate::lock::grimoire_lock::GrimoireLock;
@@ -33,13 +36,15 @@ use crate::oci::reference::ArtifactRef;
 use crate::oci::settings::SETTINGS_LAYER_SIZE_LIMIT;
 use crate::oci::{ArtifactKind, Digest, Identifier};
 
+use super::client_target::ClientTarget;
 #[cfg(test)]
 use super::content_hash::footprint_hash;
 use super::content_hash::{footprint_hash_for_kind, footprint_hash_for_record};
 use super::expected_outputs::{destination_among, effective_clients, expected_clients, pending_outputs, writes_output};
 use super::install_error::{InstallError, InstallErrorKind};
-use super::install_state::{ClientOutput, Exempt, InstallRecord, InstallState, PersistError, SettingsStore};
+use super::install_state::{ClientOutput, Exempt, InstallRecord, InstallState, PersistError, Presence, SettingsStore};
 use super::materializer::ArtifactMaterializer;
+use super::native::{Landing, NativeField};
 use super::path_anchor::{AnchorError, AnchorRoots, Containment, PathAnchor};
 use super::progress::{InstallProgress, SilentProgress};
 use super::settings_phase::{self, Abandoned, SettingsInput};
@@ -255,6 +260,9 @@ pub struct InstallRun {
     /// Settings packages whose record kept a value for an armed package outside
     /// a named run's closure; their warning already names `grim install`.
     pub(crate) kept_beside: BTreeSet<String>,
+    /// Clients left out of an artifact's install for its gated native fields,
+    /// each with the kind and name of the artifact.
+    pub(crate) clients_skipped: Vec<(ArtifactKind, String, Vec<ClientSkipped>)>,
 }
 
 /// Install every locked artifact, in skills-then-rules-then-agents order.
@@ -426,6 +434,7 @@ async fn install_pass<M: ArtifactMaterializer>(
                     retained: Vec::new(),
                     halted: true,
                     kept_beside: BTreeSet::new(),
+                    clients_skipped: Vec::new(),
                 };
             }
         }
@@ -446,6 +455,7 @@ async fn install_pass<M: ArtifactMaterializer>(
             retained: Vec::new(),
             halted: true,
             kept_beside: BTreeSet::new(),
+            clients_skipped: Vec::new(),
         };
     }
 
@@ -457,6 +467,7 @@ async fn install_pass<M: ArtifactMaterializer>(
     let mut results = Vec::with_capacity(work.len());
     let mut abandoned = Vec::new();
     let mut retained = Vec::new();
+    let mut native_skipped: Vec<(ArtifactKind, String, Vec<ClientSkipped>)> = Vec::new();
     for (index, (artifact, kind)) in work.into_iter().enumerate() {
         progress.advance(index + 1, &format!("{kind} {}", artifact.name));
         let reference = ArtifactRef {
@@ -509,6 +520,7 @@ async fn install_pass<M: ArtifactMaterializer>(
             .map(|c| destination_among(target, *c, kind, &artifact.name, &effective, roots));
         let mut left = Vec::new();
         let mut kept = Vec::new();
+        let mut skipped_here = Vec::new();
         let result = install_one(
             artifact,
             kind,
@@ -522,9 +534,13 @@ async fn install_pass<M: ArtifactMaterializer>(
             intent,
             &mut left,
             &mut kept,
+            &mut skipped_here,
         )
         .await
         .map_err(|e| e.naming(target.grim()));
+        if !skipped_here.is_empty() {
+            native_skipped.push((kind, artifact.name.clone(), skipped_here));
+        }
         retained.extend(kept.into_iter().map(|path| (kind, artifact.name.clone(), path)));
         abandoned.extend(left.into_iter().map(|entry| {
             let package = artifact.name.clone();
@@ -575,6 +591,7 @@ async fn install_pass<M: ArtifactMaterializer>(
         retained,
         halted: false,
         kept_beside,
+        clients_skipped: native_skipped,
     }
 }
 
@@ -1028,6 +1045,7 @@ async fn install_one<M: ArtifactMaterializer>(
     intent: InstallIntent,
     abandoned: &mut Vec<super::uninstall::AbandonedEntry>,
     retained: &mut Vec<PathBuf>,
+    native_skipped: &mut Vec<ClientSkipped>,
 ) -> Result<InstallOutcome, crate::error::Error> {
     use crate::install::install_state::ClientOutput;
 
@@ -1051,8 +1069,45 @@ async fn install_one<M: ArtifactMaterializer>(
     // declined-kind record has zero outputs, so `covers_targets` is false for
     // any client that could support the kind, which never masks a later
     // supported install (F-1).
-    let (gate, recorded) = gate_after_proof(artifact, access, target, state, roots, anchor, force).await?;
+    let (mut gate, recorded) = gate_after_proof(artifact, access, target, state, roots, anchor, force).await?;
+    // A hand edit on a client the consent gate withdraws is not a refusal: that
+    // client's output stays, and only the clients still installed are judged.
+    if matches!(gate, Some(InstallOutcome::Refused { .. }))
+        && let Some(rec) = &recorded
+        && let Some(package) = rescan_installed(artifact, kind, access, anchor, materializer).await
+    {
+        let peers = effective_clients(target, kind, &artifact.name, Some(rec), roots);
+        let skips = native_skips(&package, kind, &artifact.name, target, &peers, &peers, roots);
+        if !skips.is_empty() {
+            let gone: Vec<ClientTarget> = skips.iter().map(|skip| skip.client).collect();
+            let rest = InstallRecord {
+                outputs: retained_outputs(rec, &gone, &[]),
+                ..rec.clone()
+            };
+            gate = integrity_gate(Some(&rest), &artifact.source, target, roots, force, None)?;
+        }
+    }
     if let Some(outcome) = gate {
+        // An intact install is not past the consent gate: consent that ended
+        // since (a revoke, the flag, a drifted field set) withdraws the output.
+        if matches!(outcome, InstallOutcome::AlreadyInstalled)
+            && let Some(rec) = &recorded
+            && let Some(withdrawn) = native_withdrawal(
+                artifact,
+                kind,
+                access,
+                materializer,
+                target,
+                state,
+                roots,
+                anchor,
+                rec,
+                native_skipped,
+            )
+            .await
+        {
+            return Ok(withdrawn);
+        }
         return Ok(outcome);
     }
 
@@ -1088,6 +1143,7 @@ async fn install_one<M: ArtifactMaterializer>(
         dir: staging,
         canonical,
         support_dir: staged_support,
+        native_active,
         ..
     } = stage_locked_artifact(artifact, kind, access, anchor, materializer, &std::env::temp_dir()).await?;
     // A rebound multi-file rule installs its support dir under the BINDING
@@ -1204,6 +1260,49 @@ async fn install_one<M: ArtifactMaterializer>(
         }
         fits
     });
+
+    // The consent gate for gated native fields, evaluated on the staged
+    // content before any write: a gated client is left out, and what an earlier
+    // install wrote there under consent that has since ended is withdrawn.
+    let mut native_kept: Vec<ClientOutput> = Vec::new();
+    let mut native_gone: Vec<ClientTarget> = Vec::new();
+    if let Some(package) = consent::native_package(kind, &artifact.name, &artifact.source, &canonical, native_active) {
+        let skips = native_skips(&package, kind, &artifact.name, target, &materialize_set, &peers, roots);
+        if !skips.is_empty() {
+            native_gone = skips.iter().map(|skip| skip.client).collect();
+            native_kept = report_and_withdraw(
+                &skips,
+                &package,
+                kind,
+                &artifact.name,
+                target,
+                recorded.as_ref(),
+                roots,
+                native_skipped,
+            );
+            materialize_set.retain(|client| !native_gone.contains(client));
+        }
+    }
+    if !native_gone.is_empty()
+        && !pin_changed
+        && !materialize_set.is_empty()
+        && let Some(rec) = &recorded
+        && materialize_set
+            .iter()
+            .all(|client| client_output_is_current(rec, *client, kind, &artifact.name, target, &peers, roots))
+    {
+        // What is left is intact and covers every client this pass writes,
+        // so the pass is the no-op it would be without the skipped client.
+        let outputs = retained_outputs(rec, &native_gone, &native_kept);
+        state.record(InstallRecord {
+            kind,
+            name: artifact.name.clone(),
+            source: rec.source.clone(),
+            dev: rec.dev,
+            outputs,
+        });
+        return Ok(InstallOutcome::AlreadyInstalled);
+    }
 
     // Untracked-clobber gate: a destination that exists on disk with no
     // recorded output for its client was not written by grim, so
@@ -1331,13 +1430,23 @@ async fn install_one<M: ArtifactMaterializer>(
                 scope: target.scope(),
                 pinned: &pinned_str,
                 support_dir: staged_support.as_deref(),
+                render: target.render_context(*client, kind, &artifact.name, &dest, native_active),
             };
-            if !super::adoption::preview_footprint_matches(
+            let matches = match super::adoption::preview_footprint_matches(
                 *client,
                 request,
                 existing_support.as_deref(),
                 staging.path(),
-            )? {
+            ) {
+                Ok(matches) => matches,
+                // The write below skips this client, so nothing is clobbered.
+                Err(InstallError {
+                    kind: InstallErrorKind::NativeKeyRefused { .. },
+                    ..
+                }) => continue,
+                Err(e) => return Err(e.into()),
+            };
+            if !matches {
                 return Ok(InstallOutcome::RefusedUntracked {
                     client: client.to_string(),
                     path: dest,
@@ -1385,6 +1494,9 @@ async fn install_one<M: ArtifactMaterializer>(
         Option<PathBuf>,
     );
     let mut in_flight: Option<InFlight> = None;
+    // Clients whose native value the client's format cannot hold: left out of
+    // this pass like a gated client, with their own report reason.
+    let mut value_refused: Vec<ClientTarget> = Vec::new();
     // Closure, not a bare loop: a hard failure on one client must not throw
     // away the clients that already replaced their destinations. Their files
     // are on disk, so the record has to describe them before the error
@@ -1447,6 +1559,14 @@ async fn install_one<M: ArtifactMaterializer>(
             // Reuse a sibling pool client's footprint hash when this exact dest was
             // already materialized this pass; otherwise do the stage + swap + hash.
             let installed_hash = if let Some((_, hash)) = materialized.iter().find(|(d, _)| *d == dest) {
+                if kind == ArtifactKind::Skill {
+                    crate::install::expected_outputs::warn_pool_sibling(
+                        *client,
+                        &artifact.name,
+                        &canonical,
+                        &target.render_context(*client, kind, &artifact.name, &dest, native_active),
+                    );
+                }
                 hash.clone()
             } else {
                 // C-009 / S-007: render the whole footprint into a sibling temp
@@ -1494,17 +1614,38 @@ async fn install_one<M: ArtifactMaterializer>(
                 // publishes the whole thing.
                 let swap_dest = swap.path().join(dest_file_name(&dest)?);
                 let swap_support = support_dest.as_ref().map(|_| swap.path().join(&artifact.name));
-                client
-                    .materialize(crate::install::client_target::MaterializeRequest {
-                        kind,
-                        name: &artifact.name,
-                        artifact_root: &canonical,
-                        dest: &swap_dest,
-                        scope: target.scope(),
-                        pinned: &pinned_str,
-                        support_dir: staged_support.as_deref(),
-                    })
-                    .map_err(crate::error::Error::from)?;
+                let materialized_swap = client.materialize(crate::install::client_target::MaterializeRequest {
+                    kind,
+                    name: &artifact.name,
+                    artifact_root: &canonical,
+                    dest: &swap_dest,
+                    scope: target.scope(),
+                    pinned: &pinned_str,
+                    support_dir: staged_support.as_deref(),
+                    render: target.render_context(*client, kind, &artifact.name, &dest, native_active),
+                });
+                match materialized_swap {
+                    Ok(_) => {}
+                    // The swap directory held the only write, so skipping this
+                    // client leaves its destination as it was.
+                    Err(InstallError {
+                        kind: InstallErrorKind::NativeKeyRefused { key, message },
+                        ..
+                    }) => {
+                        tracing::warn!("{message}");
+                        native_skipped.push(ClientSkipped {
+                            client: client.to_string(),
+                            reason: "native-value-invalid".to_string(),
+                            fields: key
+                                .split(',')
+                                .map(|k| k.strip_prefix("native.").unwrap_or(k).to_string())
+                                .collect(),
+                        });
+                        value_refused.push(*client);
+                        continue;
+                    }
+                    Err(e) => return Err(crate::error::Error::from(e)),
+                }
                 fsync_tree(&swap_dest).map_err(|e| target_io(&swap_dest, e))?;
                 if let Some(ss) = &swap_support {
                     fsync_tree(ss).map_err(|e| target_io(ss, e))?;
@@ -1669,9 +1810,21 @@ async fn install_one<M: ArtifactMaterializer>(
     // (e.g. Codex-only rule) wrote no new file even when the record still
     // carries a prior client's output, and must report `Skipped`.
     let nothing_installed = client_records.is_empty();
+    materialize_set.retain(|client| !value_refused.contains(client));
     let mut outputs = client_records;
     if let Some(rec) = &recorded {
         for out in &rec.outputs {
+            // A client the consent gate left out keeps only the output it
+            // could not withdraw: a copy edited locally.
+            if native_gone.iter().any(|c| out.client == c.as_str()) {
+                if native_kept
+                    .iter()
+                    .any(|kept| kept.client == out.client && kept.target == out.target)
+                {
+                    outputs.push(out.clone());
+                }
+                continue;
+            }
             if pin_changed && !preserved.iter().any(|c| out.client == c.as_str()) {
                 continue;
             }
@@ -1721,9 +1874,14 @@ async fn install_one<M: ArtifactMaterializer>(
     });
 
     Ok(if nothing_installed {
-        // Every selected client declined the kind: the artifact is declared
-        // and recorded (zero outputs) but nothing was written to disk.
-        InstallOutcome::Skipped(skipped_reason(target, kind, &artifact.name))
+        // Every selected client declined the kind, or the consent gate left
+        // each one out: the artifact is declared and recorded (zero outputs)
+        // but nothing was written to disk.
+        InstallOutcome::Skipped(if native_gone.is_empty() && value_refused.is_empty() {
+            skipped_reason(target, kind, &artifact.name)
+        } else {
+            native_skipped_reason(kind, &artifact.name)
+        })
     } else if recorded.is_some() {
         InstallOutcome::Updated
     } else if adopted > 0 && adopted == materialize_set.len() {
@@ -2125,6 +2283,385 @@ pub(crate) fn installed_plugin_manifest(rec: &InstallRecord, roots: &AnchorRoots
             .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
             .collect::<Vec<_>>();
         crate::skill::skill_package::skill_plugin_manifest_entry(names.iter().map(String::as_str)).map(str::to_string)
+    })
+}
+
+/// One client the consent gate leaves out of an artifact's install.
+struct NativeSkip {
+    client: ClientTarget,
+    /// The gated fields that landed for `client`.
+    fields: Vec<NativeField>,
+    reason: NotArmedReason,
+}
+
+/// What a native scan found.
+pub(crate) enum NativeScan {
+    /// The package holds gated native fields.
+    Found(NativePackage),
+    /// It holds none, or cannot hold any.
+    Clean,
+    /// The manifest or the content could not be read, so nothing is known.
+    Unreadable,
+}
+
+/// Whether `artifact` can carry native fields: a path source always can, an
+/// agent always can (its verbatim keys carry no token, so a build stamps none),
+/// any other registry one only when its manifest lists the `native-keys`
+/// token. `None` when the manifest cannot be read.
+async fn native_candidate(artifact: &LockedArtifact, kind: ArtifactKind, access: &Arc<dyn OciAccess>) -> Option<bool> {
+    let Some(pinned) = artifact.source.pinned() else {
+        return Some(true);
+    };
+    if kind == ArtifactKind::Agent {
+        return Some(true);
+    }
+    let manifest = access.fetch_manifest(pinned).await.ok().flatten()?;
+    Some(crate::oci::features::feature_listed(
+        &manifest.annotations,
+        crate::oci::features::NATIVE_KEYS_FEATURE,
+    ))
+}
+
+/// Stage `artifact` and read the gated native fields it holds.
+pub(crate) async fn scan_native(
+    artifact: &LockedArtifact,
+    kind: ArtifactKind,
+    access: &Arc<dyn OciAccess>,
+    anchor: &Path,
+    materializer: &impl ArtifactMaterializer,
+) -> NativeScan {
+    if !consent::is_native_carrier(kind) {
+        return NativeScan::Clean;
+    }
+    match native_candidate(artifact, kind, access).await {
+        None => return NativeScan::Unreadable,
+        Some(false) => return NativeScan::Clean,
+        Some(true) => {}
+    }
+    let Ok(staged) = stage_locked_artifact(artifact, kind, access, anchor, materializer, &std::env::temp_dir()).await
+    else {
+        return NativeScan::Unreadable;
+    };
+    consent::native_package(
+        kind,
+        &artifact.name,
+        &artifact.source,
+        &staged.canonical,
+        staged.native_active,
+    )
+    .map_or(NativeScan::Clean, NativeScan::Found)
+}
+
+/// [`scan_native`] reduced to the gated package: `None` when it holds none,
+/// cannot hold any, or cannot be staged (the install proper reports a staging
+/// failure).
+pub(crate) async fn scan_native_package(
+    artifact: &LockedArtifact,
+    kind: ArtifactKind,
+    access: &Arc<dyn OciAccess>,
+    anchor: &Path,
+    materializer: &impl ArtifactMaterializer,
+) -> Option<NativePackage> {
+    match scan_native(artifact, kind, access, anchor, materializer).await {
+        NativeScan::Found(package) => Some(package),
+        NativeScan::Clean | NativeScan::Unreadable => None,
+    }
+}
+
+/// [`scan_native_package`] for an install that is already in place, read from
+/// the local store alone so a no-op run reaches no registry. A package the
+/// store cannot give is skipped with one warning, since a recorded output
+/// whose consent ended may then stay.
+async fn rescan_installed(
+    artifact: &LockedArtifact,
+    kind: ArtifactKind,
+    access: &Arc<dyn OciAccess>,
+    anchor: &Path,
+    materializer: &impl ArtifactMaterializer,
+) -> Option<NativePackage> {
+    let store = access.store_only().unwrap_or_else(|| Arc::clone(access));
+    match scan_native(artifact, kind, &store, anchor, materializer).await {
+        NativeScan::Found(package) => Some(package),
+        NativeScan::Clean => None,
+        NativeScan::Unreadable => {
+            tracing::warn!(
+                "{kind} '{}' could not be re-read from the local store, so its native fields were not checked \
+                 against consent",
+                crate::oci::text::registry_text(&artifact.name)
+            );
+            None
+        }
+    }
+}
+
+/// The clients of `clients` whose gated fields this run may not install, under
+/// the native policy of `target`. A target with no policy fails closed.
+fn native_skips(
+    package: &NativePackage,
+    kind: ArtifactKind,
+    name: &str,
+    target: &InstallTarget,
+    clients: &[ClientTarget],
+    peers: &[ClientTarget],
+    roots: &AnchorRoots,
+) -> Vec<NativeSkip> {
+    let verdict = match target.hook_policy().and_then(crate::hook::policy::HookPolicy::native) {
+        Some(policy) => policy.native_verdict(package.entry.as_deref(), package.registry.as_deref()),
+        None => Arming::NotArmed(NotArmedReason::NoTtyToAsk),
+    };
+    let reason = match verdict {
+        Arming::Armed(_) => return Vec::new(),
+        // The one question belongs to the command boundary, never to a write.
+        Arming::ConsentRequired => NotArmedReason::NoTtyToAsk,
+        Arming::NotArmed(reason) => reason,
+    };
+    gated_clients(package, kind, name, target, clients, peers, roots)
+        .into_iter()
+        .map(|(client, fields)| NativeSkip { client, fields, reason })
+        .collect()
+}
+
+/// The clients of `clients` where `package` lands at least one gated field,
+/// each with those fields. A skill's landing depends on the pool it renders to.
+pub(crate) fn gated_clients(
+    package: &NativePackage,
+    kind: ArtifactKind,
+    name: &str,
+    target: &InstallTarget,
+    clients: &[ClientTarget],
+    peers: &[ClientTarget],
+    roots: &AnchorRoots,
+) -> Vec<(ClientTarget, Vec<NativeField>)> {
+    clients
+        .iter()
+        .filter_map(|client| {
+            let landing = if kind == ArtifactKind::Skill {
+                let dest = destination_among(target, *client, kind, name, peers, roots);
+                target.render_context(*client, kind, name, &dest, true).landing
+            } else {
+                Landing::OwnDirectory
+            };
+            let fields: Vec<NativeField> = package
+                .fields
+                .iter()
+                .filter(|f| f.client == *client && super::native::lands(*client, kind, landing))
+                .cloned()
+                .collect();
+            (!fields.is_empty()).then_some((*client, fields))
+        })
+        .collect()
+}
+
+/// Say why each skipped client got nothing, add it to the row's
+/// `clients_skipped`, and withdraw what an earlier install wrote for it:
+/// an unmodified output is removed, a locally modified one stays. Returns the
+/// outputs that stay.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one skipped artifact's slice of the install seam, threaded unchanged"
+)]
+fn report_and_withdraw(
+    skips: &[NativeSkip],
+    package: &NativePackage,
+    kind: ArtifactKind,
+    name: &str,
+    target: &InstallTarget,
+    recorded: Option<&InstallRecord>,
+    roots: &AnchorRoots,
+    skipped: &mut Vec<ClientSkipped>,
+) -> Vec<ClientOutput> {
+    let mut kept = Vec::new();
+    for skip in skips {
+        tracing::warn!(
+            "{}",
+            crate::hook::policy::native_skip_message(
+                kind,
+                name,
+                skip.client.as_str(),
+                &skip.fields,
+                skip.reason,
+                package.entry.is_none(),
+                target.grim(),
+            )
+        );
+        skipped.push(ClientSkipped {
+            client: skip.client.to_string(),
+            reason: crate::hook::policy::native_reason_slug(skip.reason).to_string(),
+            fields: skip
+                .fields
+                .iter()
+                .map(|f| format!("{}.{}", f.client.as_str(), f.field))
+                .collect(),
+        });
+        if let Some(rec) = recorded {
+            kept.extend(withdraw_client_outputs(rec, skip, kind, name, roots));
+        }
+    }
+    kept
+}
+
+/// Remove `skip.client`'s recorded file outputs whose bytes are still what grim
+/// wrote. A copy edited since stays, with a warning. A path another client's
+/// output also records (the shared pool) is left for that client. Returns the
+/// outputs that stay.
+fn withdraw_client_outputs(
+    rec: &InstallRecord,
+    skip: &NativeSkip,
+    kind: ArtifactKind,
+    name: &str,
+    roots: &AnchorRoots,
+) -> Vec<ClientOutput> {
+    let mut kept = Vec::new();
+    for out in rec
+        .outputs
+        .iter()
+        .filter(|o| o.client == skip.client.as_str() && o.entry.is_none())
+    {
+        match out.presence(kind, roots, Containment::Strict) {
+            Ok(Presence::Absent) => continue,
+            Ok(Presence::Present) => {}
+            Ok(Presence::Unreadable(_)) | Err(_) => {
+                kept.push(out.clone());
+                continue;
+            }
+        }
+        let intact = out
+            .current_hash(kind, roots, Containment::Strict)
+            .is_ok_and(|actual| actual == out.content_hash);
+        if !intact {
+            let field = skip.fields.first().map_or_else(String::new, |f| f.field.clone());
+            tracing::warn!(
+                "{kind} '{}' for {}: consent for native field '{}' ended; the installed file was changed locally and is kept, remove it by hand",
+                crate::oci::text::registry_text(name),
+                skip.client,
+                field.escape_debug()
+            );
+            kept.push(out.clone());
+            continue;
+        }
+        let shared = rec
+            .outputs
+            .iter()
+            .any(|other| other.client != out.client && other.target == out.target);
+        if shared {
+            continue;
+        }
+        let mut removed = Vec::new();
+        let result = out.resolved_target(roots, Containment::Strict).map(|path| {
+            let target_result = super::uninstall::remove_output(&path, &mut removed);
+            let support_result = match out.resolved_support_dir(roots, Containment::Strict) {
+                Ok(Some(dir)) => super::uninstall::remove_output(&dir, &mut removed),
+                _ => Ok(()),
+            };
+            target_result.and(support_result)
+        });
+        if !matches!(result, Ok(Ok(()))) {
+            tracing::warn!(
+                "{kind} '{}' for {}: could not remove the output whose native-field consent ended; it stays recorded",
+                crate::oci::text::registry_text(name),
+                skip.client
+            );
+            kept.push(out.clone());
+        }
+    }
+    kept
+}
+
+/// `rec`'s outputs once the `gone` clients' are withdrawn, keeping `kept`.
+fn retained_outputs(rec: &InstallRecord, gone: &[ClientTarget], kept: &[ClientOutput]) -> Vec<ClientOutput> {
+    rec.outputs
+        .iter()
+        .filter(|out| {
+            !gone.iter().any(|c| out.client == c.as_str())
+                || kept.iter().any(|k| k.client == out.client && k.target == out.target)
+        })
+        .cloned()
+        .collect()
+}
+
+/// Whether `rec` holds an intact output of `client` at the layout this pass
+/// would write.
+fn client_output_is_current(
+    rec: &InstallRecord,
+    client: ClientTarget,
+    kind: ArtifactKind,
+    name: &str,
+    target: &InstallTarget,
+    peers: &[ClientTarget],
+    roots: &AnchorRoots,
+) -> bool {
+    let dest = destination_among(target, client, kind, name, peers, roots);
+    let Ok(here) = super::path_anchor::AnchoredPath::from_target(&dest, target.scope(), client, kind, roots) else {
+        return false;
+    };
+    rec.outputs.iter().any(|out| {
+        out.client == client.as_str()
+            && out.target == here
+            && out
+                .is_present(kind, roots, Containment::AllowRelocatedAncestor)
+                .unwrap_or(false)
+            && out
+                .current_hash(kind, roots, Containment::AllowRelocatedAncestor)
+                .is_ok_and(|actual| actual == out.content_hash)
+    })
+}
+
+/// The row's `skipped` reason when the consent gate left out every client.
+fn native_skipped_reason(kind: ArtifactKind, name: &str) -> String {
+    format!(
+        "every selected client was skipped for the native fields of {kind} '{}'",
+        crate::oci::text::registry_text(name)
+    )
+}
+
+/// The consent gate for an intact install: when the gated fields of the staged
+/// content are no longer consented, withdraw the skipped clients' outputs and
+/// answer for the row. `None` when nothing is skipped, so the install is the
+/// no-op the integrity gate found.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one artifact's slice of the install seam, threaded unchanged"
+)]
+async fn native_withdrawal(
+    artifact: &LockedArtifact,
+    kind: ArtifactKind,
+    access: &Arc<dyn OciAccess>,
+    materializer: &impl ArtifactMaterializer,
+    target: &InstallTarget,
+    state: &mut InstallState,
+    roots: &AnchorRoots,
+    anchor: &Path,
+    rec: &InstallRecord,
+    skipped: &mut Vec<ClientSkipped>,
+) -> Option<InstallOutcome> {
+    let package = rescan_installed(artifact, kind, access, anchor, materializer).await?;
+    let peers = effective_clients(target, kind, &artifact.name, Some(rec), roots);
+    let skips = native_skips(&package, kind, &artifact.name, target, &peers, &peers, roots);
+    if skips.is_empty() {
+        return None;
+    }
+    let gone: Vec<ClientTarget> = skips.iter().map(|skip| skip.client).collect();
+    let kept = report_and_withdraw(
+        &skips,
+        &package,
+        kind,
+        &artifact.name,
+        target,
+        Some(rec),
+        roots,
+        skipped,
+    );
+    state.record(InstallRecord {
+        kind,
+        name: artifact.name.clone(),
+        source: rec.source.clone(),
+        dev: rec.dev,
+        outputs: retained_outputs(rec, &gone, &kept),
+    });
+    Some(if peers.iter().all(|client| gone.contains(client)) {
+        InstallOutcome::Skipped(native_skipped_reason(kind, &artifact.name))
+    } else {
+        InstallOutcome::AlreadyInstalled
     })
 }
 
@@ -2871,6 +3408,10 @@ pub(crate) struct StagedArtifact {
     /// `canonical`'s parent, as spelled in the archive — on a
     /// case-insensitive filesystem two of them may name one file on disk.
     pub entries: Vec<PathBuf>,
+    /// Whether `native.<client>.*` metadata is a native key for this artifact:
+    /// the manifest lists `native-keys` (registry source), or a staged metadata
+    /// key matches the C1 grammar (path source). See `native::native_active_for`.
+    pub native_active: bool,
 }
 
 /// Fetch (registry) or pack (path source) `artifact`, verify it against its
@@ -2910,9 +3451,10 @@ pub(crate) async fn stage_locked_artifact_within(
     staging_parent: &Path,
     budget: Option<&DecodeBudget>,
 ) -> Result<StagedArtifact, crate::error::Error> {
+    let mut manifest_annotations: Option<std::collections::BTreeMap<String, String>> = None;
     let blob = match &artifact.source {
         crate::lock::locked_source::LockedSource::Registry(_) => {
-            fetch_verified_layer_within(artifact, kind, access, budget).await?
+            fetch_verified_layer_noting(artifact, kind, access, budget, &mut manifest_annotations).await?
         }
         crate::lock::locked_source::LockedSource::Path { path, hash } => {
             if budget.is_some_and(|budget| budget.remaining() == 0) {
@@ -2951,11 +3493,13 @@ pub(crate) async fn stage_locked_artifact_within(
         }),
         _ => None,
     };
+    let native_active = super::native::native_active_for_staged(kind, &canonical, manifest_annotations.as_ref());
     Ok(StagedArtifact {
         dir,
         canonical,
         support_dir,
         entries,
+        native_active,
     })
 }
 
@@ -3063,6 +3607,19 @@ pub(crate) async fn fetch_verified_layer_within(
     access: &Arc<dyn OciAccess>,
     budget: Option<&DecodeBudget>,
 ) -> Result<Vec<u8>, crate::error::Error> {
+    fetch_verified_layer_noting(artifact, kind, access, budget, &mut None).await
+}
+
+/// [`fetch_verified_layer_within`] that also hands back the manifest's
+/// annotations, read once, so staging learns the `native-keys` token without
+/// a second manifest fetch (a bounded status run counts every fetch).
+async fn fetch_verified_layer_noting(
+    artifact: &LockedArtifact,
+    kind: ArtifactKind,
+    access: &Arc<dyn OciAccess>,
+    budget: Option<&DecodeBudget>,
+    annotations: &mut Option<std::collections::BTreeMap<String, String>>,
+) -> Result<Vec<u8>, crate::error::Error> {
     // Defensive: the caller's source match routes path entries to
     // `pack_verified_local`; only registry pins reach a fetch.
     let Some(pinned) = artifact.source.pinned() else {
@@ -3085,6 +3642,7 @@ pub(crate) async fn fetch_verified_layer_within(
     };
     let reference = pinned.as_identifier().to_string();
     crate::oci::features::check_required_features(&reference, &manifest)?;
+    *annotations = Some(manifest.annotations.clone());
     let layer = match manifest.layout(kind).map_err(|e| e.for_reference(&reference))? {
         LayerLayout::Content(layer) | LayerLayout::BundleMembers(layer) => {
             check_locked_edges(artifact, kind, None, access, &repo).await?;
@@ -11132,5 +11690,248 @@ mod tests {
         // Positive control: the same output on a rule is reaped.
         reap(&reap_record(vec![kiro_output("steering/r.md", hash)]));
         assert!(!old.exists());
+    }
+
+    // Native-field consent gate over a path-source agent.
+
+    const HOOKS_AGENT: &str =
+        "---\nname: nk\ndescription: d\nmetadata:\n  native.claude.hooks: \"PreToolUse: []\"\n---\nbody\n";
+
+    struct NativeFixture {
+        dir: tempfile::TempDir,
+        lock: GrimoireLock,
+    }
+
+    fn native_fixture(body: &str) -> NativeFixture {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("agents")).unwrap();
+        std::fs::write(dir.path().join("agents/nk.md"), body).unwrap();
+        let mut lock = lock_of(vec![]);
+        lock.agents
+            .push(locked_path("nk", ArtifactKind::Agent, dir.path(), "./agents/nk.md"));
+        NativeFixture { dir, lock }
+    }
+
+    fn native_target(dir: &Path, clients: Vec<ClientTarget>, native_keys: bool, flag: Option<bool>) -> InstallTarget {
+        let flags = crate::config::declaration::ExperimentalOptions {
+            native_keys,
+            ..Default::default()
+        };
+        let inputs = crate::hook::policy::ConsentInputs {
+            flags: &flags,
+            flag,
+            interactivity: crate::hook::trust::Interactivity::NonInteractive,
+            scope: ConfigScope::Project,
+            workspace: dir,
+            registries: &[],
+        };
+        let policies = crate::hook::policy::ConsentPolicies::new(&inputs, None, &Default::default());
+        InstallTarget::new(dir, ConfigScope::Project, clients).with_hook_policy(policies.hooks)
+    }
+
+    async fn native_run(
+        fx: &NativeFixture,
+        target: &InstallTarget,
+        state: &mut InstallState,
+        force: bool,
+    ) -> InstallRun {
+        install_all_with_progress(
+            &fx.lock,
+            &arc(OfflineMock),
+            &DefaultMaterializer,
+            target,
+            state,
+            &roots(fx.dir.path()),
+            fx.dir.path(),
+            force.into(),
+            InstallIntent::Declared,
+            &SilentProgress,
+            SettingsRun::Skip,
+        )
+        .await
+    }
+
+    const BOTH: [ClientTarget; 2] = [ClientTarget::Claude, ClientTarget::OpenCode];
+
+    #[tokio::test]
+    async fn a_gated_field_skips_its_client_and_installs_the_rest() {
+        let fx = native_fixture(HOOKS_AGENT);
+        let target = native_target(fx.dir.path(), BOTH.to_vec(), true, None);
+        let mut state = InstallState::load(&fx.dir.path().join("state.json")).unwrap();
+
+        let run = native_run(&fx, &target, &mut state, false).await;
+
+        assert_eq!(*run.items[0].result.as_ref().unwrap(), InstallOutcome::Installed);
+        assert!(!fx.dir.path().join(".claude/agents/nk.md").exists());
+        assert!(fx.dir.path().join(".opencode/agents/nk.md").is_file());
+        let [(kind, name, skipped)] = run.clients_skipped.as_slice() else {
+            panic!("one row: {:?}", run.clients_skipped);
+        };
+        assert_eq!((*kind, name.as_str()), (ArtifactKind::Agent, "nk"));
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].client, "claude");
+        assert_eq!(skipped[0].reason, "workspace-not-consented");
+        assert_eq!(skipped[0].fields, ["claude.hooks"]);
+    }
+
+    #[tokio::test]
+    async fn every_client_skipped_makes_the_row_skipped() {
+        let fx = native_fixture(HOOKS_AGENT);
+        let target = native_target(fx.dir.path(), vec![ClientTarget::Claude], true, None);
+        let mut state = InstallState::load(&fx.dir.path().join("state.json")).unwrap();
+
+        let run = native_run(&fx, &target, &mut state, false).await;
+
+        assert!(matches!(
+            run.items[0].result.as_ref().unwrap(),
+            InstallOutcome::Skipped(_)
+        ));
+        assert_eq!(run.clients_skipped.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_run_flag_consents_and_nothing_is_skipped() {
+        let fx = native_fixture(HOOKS_AGENT);
+        let target = native_target(fx.dir.path(), BOTH.to_vec(), true, Some(true));
+        let mut state = InstallState::load(&fx.dir.path().join("state.json")).unwrap();
+
+        let run = native_run(&fx, &target, &mut state, false).await;
+
+        assert!(fx.dir.path().join(".claude/agents/nk.md").is_file());
+        assert!(fx.dir.path().join(".opencode/agents/nk.md").is_file());
+        assert!(run.clients_skipped.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_harmless_field_never_consults_the_gate() {
+        let body = HOOKS_AGENT.replace("native.claude.hooks: \"PreToolUse: []\"", "native.claude.color: blue");
+        let fx = native_fixture(&body);
+        let target = native_target(fx.dir.path(), BOTH.to_vec(), false, None);
+        let mut state = InstallState::load(&fx.dir.path().join("state.json")).unwrap();
+
+        let run = native_run(&fx, &target, &mut state, false).await;
+
+        assert!(fx.dir.path().join(".claude/agents/nk.md").is_file());
+        assert!(run.clients_skipped.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_feature_flag_off_skips_with_its_own_reason() {
+        let fx = native_fixture(HOOKS_AGENT);
+        let target = native_target(fx.dir.path(), BOTH.to_vec(), false, Some(true));
+        let mut state = InstallState::load(&fx.dir.path().join("state.json")).unwrap();
+
+        let run = native_run(&fx, &target, &mut state, false).await;
+
+        assert!(!fx.dir.path().join(".claude/agents/nk.md").exists());
+        assert_eq!(run.clients_skipped[0].2[0].reason, "feature-flag-off");
+    }
+
+    #[tokio::test]
+    async fn withdrawn_consent_removes_an_unmodified_output_on_an_unchanged_pin() {
+        let fx = native_fixture(HOOKS_AGENT);
+        let mut state = InstallState::load(&fx.dir.path().join("state.json")).unwrap();
+        let on = native_target(fx.dir.path(), BOTH.to_vec(), true, Some(true));
+        native_run(&fx, &on, &mut state, false).await;
+        let written = fx.dir.path().join(".claude/agents/nk.md");
+        assert!(written.is_file());
+
+        let denied = native_target(fx.dir.path(), BOTH.to_vec(), true, Some(false));
+        let run = native_run(&fx, &denied, &mut state, false).await;
+
+        assert!(!written.exists(), "the unmodified output goes");
+        assert!(fx.dir.path().join(".opencode/agents/nk.md").is_file());
+        assert_eq!(run.clients_skipped[0].2[0].client, "claude");
+        let record = state.get(ArtifactKind::Agent, "nk").unwrap();
+        assert_eq!(record.outputs.len(), 1, "only the opencode output stays recorded");
+    }
+
+    #[tokio::test]
+    async fn withdrawn_consent_keeps_a_modified_output() {
+        let fx = native_fixture(HOOKS_AGENT);
+        let mut state = InstallState::load(&fx.dir.path().join("state.json")).unwrap();
+        let on = native_target(fx.dir.path(), BOTH.to_vec(), true, Some(true));
+        native_run(&fx, &on, &mut state, false).await;
+        let written = fx.dir.path().join(".claude/agents/nk.md");
+        let mut edited = std::fs::read_to_string(&written).unwrap();
+        edited.push_str("\nmine\n");
+        std::fs::write(&written, &edited).unwrap();
+
+        let off = native_target(fx.dir.path(), BOTH.to_vec(), false, None);
+        let run = native_run(&fx, &off, &mut state, false).await;
+
+        assert_eq!(std::fs::read_to_string(&written).unwrap(), edited);
+        assert_eq!(
+            *run.items[0].result.as_ref().unwrap(),
+            InstallOutcome::AlreadyInstalled,
+            "an edit on a withdrawn client is not a refusal"
+        );
+        assert_eq!(run.clients_skipped[0].2[0].client, "claude");
+    }
+
+    #[tokio::test]
+    async fn an_edit_on_a_client_still_installed_is_still_refused() {
+        let fx = native_fixture(HOOKS_AGENT);
+        let mut state = InstallState::load(&fx.dir.path().join("state.json")).unwrap();
+        let on = native_target(fx.dir.path(), BOTH.to_vec(), true, Some(true));
+        native_run(&fx, &on, &mut state, false).await;
+        let other = fx.dir.path().join(".opencode/agents/nk.md");
+        let mut edited = std::fs::read_to_string(&other).unwrap();
+        edited.push_str("\nmine\n");
+        std::fs::write(&other, &edited).unwrap();
+
+        let off = native_target(fx.dir.path(), BOTH.to_vec(), false, None);
+        let run = native_run(&fx, &off, &mut state, false).await;
+
+        assert!(matches!(
+            run.items[0].result.as_ref().unwrap(),
+            InstallOutcome::Refused { .. }
+        ));
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), edited);
+    }
+
+    #[tokio::test]
+    async fn a_second_run_over_a_partly_skipped_row_changes_nothing() {
+        let fx = native_fixture(HOOKS_AGENT);
+        let target = native_target(fx.dir.path(), BOTH.to_vec(), true, None);
+        let mut state = InstallState::load(&fx.dir.path().join("state.json")).unwrap();
+        native_run(&fx, &target, &mut state, false).await;
+
+        let run = native_run(&fx, &target, &mut state, false).await;
+
+        assert_eq!(*run.items[0].result.as_ref().unwrap(), InstallOutcome::AlreadyInstalled);
+        assert_eq!(run.clients_skipped[0].2[0].client, "claude");
+    }
+
+    #[tokio::test]
+    async fn a_registry_skill_whose_manifest_the_store_lacks_scans_as_unreadable() {
+        let artifact = locked_skill("sk", b"blob");
+        let access = arc(OfflineMock);
+
+        let scan = scan_native(
+            &artifact,
+            ArtifactKind::Skill,
+            &access,
+            Path::new("."),
+            &DefaultMaterializer,
+        )
+        .await;
+        assert!(matches!(scan, NativeScan::Unreadable));
+        assert!(
+            scan_native_package(
+                &artifact,
+                ArtifactKind::Skill,
+                &access,
+                Path::new("."),
+                &DefaultMaterializer
+            )
+            .await
+            .is_none()
+        );
+
+        // Positive control: a kind that cannot carry native fields is clean, not unreadable.
+        let mcp = locked_mcp("m", b"blob");
+        let scan = scan_native(&mcp, ArtifactKind::Mcp, &access, Path::new("."), &DefaultMaterializer).await;
+        assert!(matches!(scan, NativeScan::Clean));
     }
 }

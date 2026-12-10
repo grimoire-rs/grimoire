@@ -31,12 +31,14 @@ use std::sync::LazyLock;
 
 use serde_yaml::Value;
 
+use crate::oci::ArtifactKind;
 use crate::skill::agent_frontmatter::ParsedAgent;
 use crate::skill::rule_frontmatter::ParsedRule;
 use crate::skill::{AgentFrontmatter, RuleFrontmatter, SkillFrontmatter};
 
 use super::client_target::ClientTarget;
-use super::vendor::{FieldType, KnownField, Vendor};
+use super::native::{self, NativeKey, NativePhase, RenderContext};
+use super::vendor::{FieldType, KindSupport, KnownField, Vendor};
 
 /// The known tool namespaces a `metadata` key may carry. Keys prefixed
 /// with anything else (`vendor.x`) are plain metadata, not tool keys.
@@ -95,6 +97,25 @@ pub enum RenderError {
         expected: String,
     },
 
+    /// A native key this client cannot receive: the value is not valid YAML,
+    /// TOML cannot hold it, or the merged document does not serialize. The
+    /// install refuses this client before any write.
+    #[error(
+        "{subject} not installed for {client}: native key '{}' is not valid YAML, not representable in {client}'s format, or cannot be serialized",
+        .key.escape_debug()
+    )]
+    NativeKeyRefused {
+        /// The artifact, as `skill 'name'`.
+        subject: String,
+        /// The client refused.
+        client: &'static str,
+        /// The raw metadata key (or keys, comma-joined).
+        key: String,
+        /// The parser, converter or serializer failure.
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+
     /// Serializing a rendered document to its native on-disk format failed.
     /// In practice unreachable for the flat string tables grim emits (Codex
     /// agent TOML) — surfaced rather than `.expect()`-panicked to keep
@@ -132,6 +153,8 @@ pub struct RenderedDoc {
 pub struct RuleProjection {
     /// The vendor's lifted `(native key, value)` pairs, registry order.
     pub lifted: Vec<(&'static str, Value)>,
+    /// The client's native keys, merged after the typed fields.
+    pub native: NativeLane,
     /// The frontmatter with every tool-namespaced metadata key removed
     /// (plain metadata, `paths`, and forward-compat extras preserved).
     pub cleaned: RuleFrontmatter,
@@ -166,6 +189,293 @@ pub fn reserves_namespace(vendor_name: &str) -> bool {
 fn split_namespaced(key: &str) -> Option<(&str, &str)> {
     let (ns, field) = key.split_once('.')?;
     KNOWN_NAMESPACES.contains(&ns).then_some((ns, field))
+}
+
+/// The native keys of one client for one render, parsed and ready to merge.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NativeLane {
+    entries: Vec<(NativeKey, Value)>,
+    subject: String,
+    client: &'static str,
+}
+
+impl NativeLane {
+    /// Whether no native key applies, so the plain render path stays in use.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Whether a native key sets exactly `path` (a deeper or shallower path
+    /// does not count).
+    pub fn sets_path(&self, path: &[&str]) -> bool {
+        self.entries
+            .iter()
+            .any(|(k, _)| k.path.segments().iter().map(String::as_str).eq(path.iter().copied()))
+    }
+
+    /// The refusal for `key`, naming the artifact and the client.
+    pub fn refusal(&self, key: &str, source: Box<dyn std::error::Error + Send + Sync>) -> RenderError {
+        RenderError::NativeKeyRefused {
+            subject: self.subject.clone(),
+            client: self.client,
+            key: key.to_string(),
+            source,
+        }
+    }
+
+    /// Merge the keys into `mapping` after the typed and derived fields,
+    /// pushing the warning for each value a deeper path discarded.
+    pub fn merge_into(&self, mapping: &mut serde_yaml::Mapping, warnings: &mut Vec<String>) {
+        warnings.extend(native::merge_native(mapping, &self.entries));
+    }
+
+    /// Serialize `mapping`: the plain path keeps its infallible fallback, a
+    /// mapping carrying native keys propagates the serializer error.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::NativeKeyRefused`] when the merged mapping does not serialize.
+    pub fn serialize(&self, mapping: &serde_yaml::Mapping) -> Result<String, RenderError> {
+        if self.is_empty() {
+            return Ok(serialize_mapping(mapping));
+        }
+        serde_yaml::to_string(mapping).map_err(|e| {
+            let keys = self
+                .entries
+                .iter()
+                .map(|(k, _)| k.source_key.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.refusal(&keys, Box::new(e))
+        })
+    }
+}
+
+impl NativeLane {
+    /// Merge the keys into a TOML document after its typed fields, by the
+    /// same order and replace rules as [`Self::merge_into`]: a leaf replaces
+    /// in place, a missing table appends, a non-table on the way is discarded.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::NativeKeyRefused`] for a value TOML cannot hold.
+    pub fn merge_into_toml(
+        &self,
+        doc: &mut toml_edit::DocumentMut,
+        warnings: &mut Vec<String>,
+    ) -> Result<(), RenderError> {
+        for (key, value) in &self.entries {
+            native::toml_representable(&key.source_key, value)
+                .map_err(|e| self.refusal(&key.source_key, Box::new(e)))?;
+        }
+        let mut sorted: Vec<&(NativeKey, Value)> = self.entries.iter().collect();
+        sorted.sort_by(|a, b| {
+            (a.0.path.segments().len(), &a.0.source_key).cmp(&(b.0.path.segments().len(), &b.0.source_key))
+        });
+        for (key, value) in sorted {
+            place_toml(doc.as_table_mut(), 0, key, value, warnings);
+        }
+        Ok(())
+    }
+}
+
+fn place_toml(table: &mut toml_edit::Table, depth: usize, key: &NativeKey, value: &Value, warnings: &mut Vec<String>) {
+    let segments = key.path.segments();
+    let Some(segment) = segments.get(depth) else {
+        return;
+    };
+    if depth + 1 == segments.len() {
+        table.insert(segment, yaml_to_toml_item(value));
+        return;
+    }
+    if !table.get(segment).is_some_and(toml_edit::Item::is_table) {
+        if let Some(old) = table.get(segment) {
+            warnings.push(format!(
+                "metadata key '{}' replaces the {} at '{}'; that value is discarded",
+                key.source_key.escape_debug(),
+                old.type_name(),
+                segments[..=depth].join(".").escape_debug()
+            ));
+        }
+        table.insert(segment, toml_edit::Item::Table(toml_edit::Table::new()));
+    }
+    if let Some(next) = table.get_mut(segment).and_then(toml_edit::Item::as_table_mut) {
+        place_toml(next, depth + 1, key, value, warnings);
+    }
+}
+
+/// A YAML value as a TOML item; a mapping at the top becomes a table. The
+/// value passed `native::toml_representable`, so null never occurs.
+fn yaml_to_toml_item(value: &Value) -> toml_edit::Item {
+    match value {
+        Value::Mapping(map) => {
+            let mut table = toml_edit::Table::new();
+            for (k, v) in map {
+                if let Some(k) = k.as_str() {
+                    table.insert(k, yaml_to_toml_item(v));
+                }
+            }
+            toml_edit::Item::Table(table)
+        }
+        other => toml_edit::Item::Value(yaml_to_toml_value(other)),
+    }
+}
+
+fn yaml_to_toml_value(value: &Value) -> toml_edit::Value {
+    match value {
+        Value::Bool(b) => toml_edit::Value::from(*b),
+        Value::Number(n) => match (n.as_i64(), n.as_f64()) {
+            (Some(i), _) => toml_edit::Value::from(i),
+            (None, Some(f)) => toml_edit::Value::from(f),
+            (None, None) => toml_edit::Value::from(0_i64),
+        },
+        Value::String(s) => toml_edit::Value::from(s.as_str()),
+        Value::Sequence(items) => items
+            .iter()
+            .map(yaml_to_toml_value)
+            .collect::<toml_edit::Array>()
+            .into(),
+        Value::Mapping(map) => {
+            let mut inline = toml_edit::InlineTable::new();
+            for (k, v) in map {
+                if let Some(k) = k.as_str() {
+                    inline.insert(k, yaml_to_toml_value(v));
+                }
+            }
+            inline.into()
+        }
+        Value::Null | Value::Tagged(_) => toml_edit::Value::from(""),
+    }
+}
+
+type Metadata = std::collections::BTreeMap<String, String>;
+
+/// The native keys of `metadata` for this render: the active ones, and the
+/// reserved ones (`name`, `metadata`) the install parse skips. Both empty
+/// when the context is not native-active.
+fn split_native(metadata: &Metadata, ctx: &RenderContext) -> (Vec<NativeKey>, Vec<NativeKey>) {
+    if !ctx.native_active {
+        return (Vec::new(), Vec::new());
+    }
+    // The install parse never refuses; a malformed key is plain metadata.
+    let active = native::parse_native_keys(metadata, NativePhase::Install(*ctx))
+        .map(|p| p.keys)
+        .unwrap_or_default();
+    // A reserved key is skipped by the install parse, so parse each `native.`
+    // key alone under the build rules to find it again.
+    let reserved = metadata
+        .iter()
+        .filter(|(k, _)| k.starts_with("native."))
+        .filter_map(|(k, v)| {
+            let one = Metadata::from([(k.clone(), v.clone())]);
+            native::parse_native_keys(&one, NativePhase::Build).ok()?.keys.pop()
+        })
+        .filter(|k| native::reserved_field(&k.path).is_some())
+        .collect();
+    (active, reserved)
+}
+
+/// Whether `metadata` holds a native key this render applies or drops, which
+/// takes the artifact off the verbatim fast path.
+pub fn has_native(metadata: &Metadata, ctx: &RenderContext) -> bool {
+    let (active, reserved) = split_native(metadata, ctx);
+    !active.is_empty() || !reserved.is_empty()
+}
+
+/// `metadata` without any native key this render applies or drops, for the
+/// clients that do not read it (the universal render).
+fn without_native(metadata: &Metadata, ctx: &RenderContext) -> Metadata {
+    let (active, reserved) = split_native(metadata, ctx);
+    metadata
+        .iter()
+        .filter(|(k, _)| !active.iter().chain(&reserved).any(|n| &n.source_key == *k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+fn kind_word(kind: ArtifactKind) -> &'static str {
+    match kind {
+        ArtifactKind::Skill => "skill",
+        ArtifactKind::Rule => "rule",
+        _ => "agent",
+    }
+}
+
+/// Split `metadata` for one render: the plain map with every native key
+/// removed (whichever client it names), and the lane of this client's keys.
+///
+/// A field the client cannot receive (rules for OpenCode and Junie, a skill
+/// in the shared pool) is dropped with its warning, and a reserved key is
+/// dropped with its own; neither is classified for the gate.
+///
+/// # Errors
+///
+/// [`RenderError::NativeKeyRefused`] for a value that is not valid YAML; the
+/// install refuses this client before any write.
+pub fn split_native_lane(
+    metadata: &Metadata,
+    vendor: &dyn Vendor,
+    kind: ArtifactKind,
+    name: Option<&str>,
+    ctx: &RenderContext,
+    warnings: &mut Vec<String>,
+) -> Result<(Metadata, NativeLane), RenderError> {
+    let (active, reserved) = split_native(metadata, ctx);
+    if active.is_empty() && reserved.is_empty() {
+        return Ok((metadata.clone(), NativeLane::default()));
+    }
+    let plain = metadata
+        .iter()
+        .filter(|(k, _)| !active.iter().chain(&reserved).any(|n| &n.source_key == *k))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let client = vendor.name();
+    let subject = match name {
+        Some(n) => format!("{} '{}'", kind_word(kind), n.escape_debug()),
+        None => kind_word(kind).to_string(),
+    };
+    let mut lane = NativeLane {
+        entries: Vec::new(),
+        subject: subject.clone(),
+        client,
+    };
+    for key in reserved.iter().filter(|k| k.client.as_str() == client) {
+        warnings.push(format!(
+            "{subject} for {client}: native key '{}' sets a reserved field and is dropped",
+            key.source_key.escape_debug()
+        ));
+    }
+    for key in active.into_iter().filter(|k| k.client.as_str() == client) {
+        if !native::lands(key.client, kind, ctx.landing) {
+            warnings.push(dropped_field_warning(&subject, vendor, kind, &key));
+            continue;
+        }
+        let value =
+            native::second_parse(&key.source_key, &key.raw).map_err(|e| lane.refusal(&key.source_key, Box::new(e)))?;
+        lane.entries.push((key, value));
+    }
+    Ok((plain, lane))
+}
+
+fn dropped_field_warning(subject: &str, vendor: &dyn Vendor, kind: ArtifactKind, key: &NativeKey) -> String {
+    let client = vendor.name();
+    let field = key.path.dotted();
+    if kind == ArtifactKind::Skill {
+        let hint = if vendor.pool_capable() {
+            format!("; set options.vendors.{client}.shared_skills = false to apply it")
+        } else {
+            String::new()
+        };
+        format!(
+            "{subject} for {client}: native field '{}' dropped, {client} writes the shared .agents/skills file{hint}",
+            field.escape_debug()
+        )
+    } else {
+        format!(
+            "{subject} for {client}: native field '{}' dropped, {client} writes no frontmatter for rules",
+            field.escape_debug()
+        )
+    }
 }
 
 /// Convert a string metadata literal to the native YAML value for `ty`.
@@ -331,9 +641,33 @@ fn partition_metadata(
 ///
 /// [`RenderError::InvalidValue`] when a known `<vendor>.<field>` key
 /// carries a literal that does not convert to the field's native type.
+#[cfg(test)]
 pub fn project_skill(fm: &SkillFrontmatter, vendor: &dyn Vendor) -> Result<RenderedSkill, RenderError> {
+    project_skill_with(fm, vendor, &RenderContext::default())
+}
+
+/// [`project_skill`] for a render context: native keys of this client merge
+/// in after the typed fields, and every native key leaves `metadata`.
+///
+/// # Errors
+///
+/// As [`project_skill`], plus [`RenderError::NativeKeyRefused`].
+pub fn project_skill_with(
+    fm: &SkillFrontmatter,
+    vendor: &dyn Vendor,
+    ctx: &RenderContext,
+) -> Result<RenderedSkill, RenderError> {
+    let mut native_warnings = Vec::new();
+    let (metadata, lane) = split_native_lane(
+        &fm.metadata,
+        vendor,
+        ArtifactKind::Skill,
+        Some(fm.name.as_str()),
+        ctx,
+        &mut native_warnings,
+    )?;
     let (plain_metadata, lifted, mut warnings, _) =
-        partition_metadata(&fm.metadata, vendor.skill_fields(), vendor.name())?;
+        partition_metadata(&metadata, vendor.skill_fields(), vendor.name())?;
 
     let mut plain = fm.clone();
     plain.metadata = plain_metadata;
@@ -344,26 +678,46 @@ pub fn project_skill(fm: &SkillFrontmatter, vendor: &dyn Vendor) -> Result<Rende
     // order), lifted keys (registry order) — fully deterministic.
     let mut mapping = to_mapping(&plain);
     append_lifted(&mut mapping, lifted, vendor.name(), &[], &mut warnings);
+    lane.merge_into(&mut mapping, &mut native_warnings);
+    warnings.append(&mut native_warnings);
 
     Ok(RenderedSkill {
-        frontmatter_yaml: serialize_mapping(&mapping),
+        frontmatter_yaml: lane.serialize(&mapping)?,
         warnings,
     })
 }
 
-/// Project a rule's `metadata` map for `vendor`. Pure partition — the
-/// vendor decides how (and whether) to emit the result.
+/// Project a rule's `metadata` map for `vendor` in a render context: the
+/// projection carries this client's native keys, and `had_tool_keys` holds for
+/// any native key. The vendor decides how (and whether) to emit the result.
 ///
 /// # Errors
 ///
-/// [`RenderError::InvalidValue`] for a known key with a bad literal.
-pub fn project_rule(fm: &RuleFrontmatter, vendor: &dyn Vendor) -> Result<RuleProjection, RenderError> {
-    let (plain_metadata, lifted, warnings, had_tool_keys) =
-        partition_metadata(&fm.metadata, vendor.rule_fields(), vendor.name())?;
+/// [`RenderError::InvalidValue`] for a known key with a bad literal, and
+/// [`RenderError::NativeKeyRefused`].
+pub fn project_rule_with(
+    fm: &RuleFrontmatter,
+    vendor: &dyn Vendor,
+    ctx: &RenderContext,
+) -> Result<RuleProjection, RenderError> {
+    let mut native_warnings = Vec::new();
+    let (metadata, native) = split_native_lane(
+        &fm.metadata,
+        vendor,
+        ArtifactKind::Rule,
+        None,
+        ctx,
+        &mut native_warnings,
+    )?;
+    let (plain_metadata, lifted, mut warnings, mut had_tool_keys) =
+        partition_metadata(&metadata, vendor.rule_fields(), vendor.name())?;
+    had_tool_keys |= has_native(&fm.metadata, ctx);
+    warnings.append(&mut native_warnings);
     let mut cleaned = fm.clone();
     cleaned.metadata = plain_metadata;
     Ok(RuleProjection {
         lifted,
+        native,
         cleaned,
         warnings,
         had_tool_keys,
@@ -427,6 +781,8 @@ fn code_span_safe(glob: &str) -> Cow<'_, str> {
 pub struct AgentProjection {
     /// The vendor's lifted `(native key, value)` pairs, registry order.
     pub lifted: Vec<(&'static str, Value)>,
+    /// The client's native keys, merged after the typed fields.
+    pub native: NativeLane,
     /// The frontmatter with every tool-namespaced metadata key removed
     /// (common fields, plain metadata, and forward-compat extras kept).
     pub cleaned: AgentFrontmatter,
@@ -444,13 +800,40 @@ pub struct AgentProjection {
 /// # Errors
 ///
 /// [`RenderError::InvalidValue`] for a known key with a bad literal.
+#[cfg(test)]
 pub fn project_agent(fm: &AgentFrontmatter, vendor: &dyn Vendor) -> Result<AgentProjection, RenderError> {
-    let (plain_metadata, lifted, warnings, had_tool_keys) =
-        partition_metadata(&fm.metadata, vendor.agent_fields(), vendor.name())?;
+    project_agent_with(fm, vendor, &RenderContext::default())
+}
+
+/// [`project_agent`] for a render context: the projection also carries this
+/// client's native keys, and `had_tool_keys` holds for any native key.
+///
+/// # Errors
+///
+/// As [`project_agent`], plus [`RenderError::NativeKeyRefused`].
+pub fn project_agent_with(
+    fm: &AgentFrontmatter,
+    vendor: &dyn Vendor,
+    ctx: &RenderContext,
+) -> Result<AgentProjection, RenderError> {
+    let mut native_warnings = Vec::new();
+    let (metadata, native) = split_native_lane(
+        &fm.metadata,
+        vendor,
+        ArtifactKind::Agent,
+        Some(fm.name.as_str()),
+        ctx,
+        &mut native_warnings,
+    )?;
+    let (plain_metadata, lifted, mut warnings, mut had_tool_keys) =
+        partition_metadata(&metadata, vendor.agent_fields(), vendor.name())?;
+    had_tool_keys |= has_native(&fm.metadata, ctx);
+    warnings.append(&mut native_warnings);
     let mut cleaned = fm.clone();
     cleaned.metadata = plain_metadata;
     Ok(AgentProjection {
         lifted,
+        native,
         cleaned,
         warnings,
         had_tool_keys,
@@ -472,8 +855,9 @@ pub fn render_agent_canonical(
     parsed: &ParsedAgent,
     vendor: &dyn Vendor,
     expected_overrides: &[&str],
+    ctx: &RenderContext,
 ) -> Result<Option<RenderedDoc>, RenderError> {
-    let projection = project_agent(&parsed.frontmatter, vendor)?;
+    let projection = project_agent_with(&parsed.frontmatter, vendor, ctx)?;
     if !projection.had_tool_keys {
         return Ok(None);
     }
@@ -487,11 +871,12 @@ pub fn render_agent_canonical(
         expected_overrides,
         &mut warnings,
     );
+    projection.native.merge_into(&mut mapping, &mut warnings);
 
     let mut document = String::new();
     if !mapping.is_empty() {
         document.push_str("---\n");
-        document.push_str(&serialize_mapping(&mapping));
+        document.push_str(&projection.native.serialize(&mapping)?);
         document.push_str("---\n");
     }
     document.push_str(&parsed.body);
@@ -504,26 +889,33 @@ pub fn render_agent_canonical(
 /// `agent_index` impls (OpenCode, Copilot). Override-aware: a lifted key
 /// whose native name is in `expected_overrides` replaces the projected
 /// common pair silently; any other collision warns.
+///
+/// # Errors
+///
+/// [`RenderError::NativeKeyRefused`] when the merged mapping with native keys
+/// does not serialize.
 pub fn agent_frontmatter_block(
     natives: Vec<(&'static str, Value)>,
     lifted: Vec<(&'static str, Value)>,
+    native: &NativeLane,
     vendor_name: &str,
     expected_overrides: &[&str],
     warnings: &mut Vec<String>,
-) -> String {
+) -> Result<String, RenderError> {
     let mut mapping = serde_yaml::Mapping::new();
     for (key, value) in natives {
         mapping.insert(Value::String(key.to_string()), value);
     }
     append_lifted(&mut mapping, lifted, vendor_name, expected_overrides, warnings);
+    native.merge_into(&mut mapping, warnings);
 
     if mapping.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
     let mut block = String::from("---\n");
-    block.push_str(&serialize_mapping(&mapping));
+    block.push_str(&native.serialize(&mapping)?);
     block.push_str("---\n");
-    block
+    Ok(block)
 }
 
 /// Render a rule index in **canonical style** for a vendor that reads the
@@ -535,8 +927,12 @@ pub fn agent_frontmatter_block(
 /// # Errors
 ///
 /// [`RenderError::InvalidValue`] for a known key with a bad literal.
-pub fn render_rule_canonical(parsed: &ParsedRule, vendor: &dyn Vendor) -> Result<Option<RenderedDoc>, RenderError> {
-    let projection = project_rule(&parsed.frontmatter, vendor)?;
+pub fn render_rule_canonical(
+    parsed: &ParsedRule,
+    vendor: &dyn Vendor,
+    ctx: &RenderContext,
+) -> Result<Option<RenderedDoc>, RenderError> {
+    let projection = project_rule_with(&parsed.frontmatter, vendor, ctx)?;
     if !projection.had_tool_keys {
         return Ok(None);
     }
@@ -544,11 +940,12 @@ pub fn render_rule_canonical(parsed: &ParsedRule, vendor: &dyn Vendor) -> Result
     let mut warnings = projection.warnings;
     let mut mapping = to_mapping(&projection.cleaned);
     append_lifted(&mut mapping, projection.lifted, vendor.name(), &[], &mut warnings);
+    projection.native.merge_into(&mut mapping, &mut warnings);
 
     let mut document = String::new();
     if !mapping.is_empty() {
         document.push_str("---\n");
-        document.push_str(&serialize_mapping(&mapping));
+        document.push_str(&projection.native.serialize(&mapping)?);
         document.push_str("---\n");
     }
     document.push_str(&parsed.body);
@@ -565,7 +962,11 @@ pub fn render_rule_canonical(parsed: &ParsedRule, vendor: &dyn Vendor) -> Result
 /// [`RenderError::InvalidValue`] when a known `<vendor>.<field>` key
 /// carries an unconvertible literal — never silently install a broken
 /// projection.
-pub fn render_skill_doc(doc: &str, vendor: &dyn Vendor) -> Result<Option<RenderedDoc>, RenderError> {
+pub fn render_skill_doc(
+    doc: &str,
+    vendor: &dyn Vendor,
+    ctx: &RenderContext,
+) -> Result<Option<RenderedDoc>, RenderError> {
     let path = std::path::Path::new("SKILL.md");
     // Split once; `parse_doc` would re-run the same frontmatter scan.
     let Ok((fm_yaml, body)) = SkillFrontmatter::split(doc, path) else {
@@ -574,10 +975,15 @@ pub fn render_skill_doc(doc: &str, vendor: &dyn Vendor) -> Result<Option<Rendere
     let Ok(fm) = SkillFrontmatter::from_yaml(&fm_yaml, path) else {
         return Ok(None);
     };
-    if !has_tool_namespaced_metadata(&fm) {
+    if !has_tool_namespaced_metadata(&fm) && !has_native(&fm.metadata, ctx) {
         return Ok(None);
     }
-    let rendered = project_skill(&fm, vendor)?;
+    let mut rendered = project_skill_with(&fm, vendor, ctx)?;
+    if vendor.name() != "claude" && fm.metadata.contains_key(DISALLOWED_TOOLS_KEY) {
+        rendered
+            .warnings
+            .push(disallowed_tools_text(fm.name.as_str(), vendor.name()));
+    }
 
     let mut document = String::with_capacity(rendered.frontmatter_yaml.len() + body.len() + 8);
     document.push_str("---\n");
@@ -617,11 +1023,11 @@ pub fn render_skill_doc(doc: &str, vendor: &dyn Vendor) -> Result<Option<Rendere
 /// Infallible: with no vendor context and no field registry, no metadata
 /// value is ever converted, so there is no [`RenderError`] path — the result
 /// is a plain [`Option`].
-pub fn render_universal_skill_doc(doc: &str) -> Option<RenderedDoc> {
+pub fn render_universal_skill_doc(doc: &str, ctx: &RenderContext) -> Option<RenderedDoc> {
     let path = std::path::Path::new("SKILL.md");
     let (fm_yaml, body) = SkillFrontmatter::split(doc, path).ok()?;
     let fm = SkillFrontmatter::from_yaml(&fm_yaml, path).ok()?;
-    if !has_tool_namespaced_metadata(&fm) {
+    if !has_tool_namespaced_metadata(&fm) && !has_native(&fm.metadata, ctx) {
         return None;
     }
     // Drop every tool-namespaced key (nothing is lifted), keep plain metadata.
@@ -629,9 +1035,8 @@ pub fn render_universal_skill_doc(doc: &str) -> Option<RenderedDoc> {
     // tool key" — the same predicate the vendor-aware partition uses — so the
     // output stays byte-identical to what an empty-registry vendor emits.
     let mut plain = fm.clone();
-    plain.metadata = fm
-        .metadata
-        .iter()
+    plain.metadata = without_native(&fm.metadata, ctx)
+        .into_iter()
         .filter(|(k, _)| split_namespaced(k).is_none())
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
@@ -749,6 +1154,134 @@ fn serialize_mapping(mapping: &serde_yaml::Mapping) -> String {
 /// characters if provided.
 const MAX_SKILL_COMPATIBILITY_LEN: usize = 500;
 
+/// Clients that write an agent with no way to limit its tools.
+const TOOLS_UNLIMITED_CLIENTS: &[&str] = &["codex", "cursor", "goose"];
+
+/// Clients that take the tool names as written, with no run showing the harness limits them.
+const TOOLS_UNVERIFIED_CLIENTS: &[&str] = &["copilot", "gemini", "droid", "antigravity"];
+
+/// The warning for an agent with `tools` on a client that cannot limit tools.
+pub(crate) fn tools_cannot_limit_warning(agent: &str, client: &str) -> String {
+    format!(
+        "agent '{}' for {client}: cannot limit tools; installed with every tool",
+        agent.escape_debug()
+    )
+}
+
+/// The warning for an agent with `tools` on a client where no run showed the names are limited.
+pub(crate) fn tools_unverified_warning(agent: &str, client: &str) -> String {
+    format!(
+        "agent '{}' for {client}: tool names are passed as written; {client} may not limit them",
+        agent.escape_debug()
+    )
+}
+
+/// The build-side tool-limit warnings of an agent, one per client in the two lists.
+fn tool_limit_warnings(agent: &AgentFrontmatter) -> Vec<String> {
+    if agent.tools.is_none() {
+        return Vec::new();
+    }
+    let name = agent.name.as_str();
+    let unlimited = TOOLS_UNLIMITED_CLIENTS
+        .iter()
+        .map(|c| tools_cannot_limit_warning(name, c));
+    let unverified = TOOLS_UNVERIFIED_CLIENTS
+        .iter()
+        .map(|c| tools_unverified_warning(name, c));
+    unlimited.chain(unverified).collect()
+}
+
+/// The metadata key whose limit only Claude applies to a skill.
+const DISALLOWED_TOOLS_KEY: &str = "claude.disallowed-tools";
+
+/// The build-side warnings of an agent's `tools`: the per-client limits, the
+/// derived-permission translation, and an empty list.
+fn agent_tools_warnings(agent: &AgentFrontmatter) -> Vec<String> {
+    let mut warnings = tool_limit_warnings(agent);
+    let Some(tools) = agent.tools.as_deref() else {
+        return warnings;
+    };
+    if tools.trim().is_empty() || tools.split(',').all(|p| p.trim().is_empty()) {
+        warnings.push(format!(
+            "agent '{}': 'tools' is empty; no permission block is derived",
+            agent.name.as_str().escape_debug()
+        ));
+        return warnings;
+    }
+    for client in [ClientTarget::OpenCode, ClientTarget::Kilo] {
+        for w in super::vendor_opencode::derive_permission(agent.name.as_str(), tools, client).1 {
+            if !warnings.contains(&w) {
+                warnings.push(w);
+            }
+        }
+    }
+    warnings
+}
+
+/// The build-side warning for a skill whose `claude.disallowed-tools` no other client reads.
+fn disallowed_tools_warning(skill: &SkillFrontmatter) -> Option<String> {
+    skill.metadata.contains_key(DISALLOWED_TOOLS_KEY).then(|| {
+        let clients: Vec<&str> = ClientTarget::ALL
+            .iter()
+            .filter(|c| {
+                !matches!(c, ClientTarget::Claude | ClientTarget::Agents)
+                    && c.vendor().kind_support(ArtifactKind::Skill) != KindSupport::Declined
+            })
+            .map(|c| c.as_str())
+            .collect();
+        disallowed_tools_text(skill.name.as_str(), &clients.join(", "))
+    })
+}
+
+/// The `claude.disallowed-tools` warning text for `clients`, one name or a list.
+pub(crate) fn disallowed_tools_text(skill: &str, clients: &str) -> String {
+    format!(
+        "skill '{}' for {clients}: 'claude.disallowed-tools' has no equivalent; installed without the limit",
+        skill.escape_debug()
+    )
+}
+
+/// The context a build validates under: native keys live, rendered at each
+/// client's own directory. A set of keys the build scan refuses stays inert, so
+/// the refusal is the only report.
+fn build_context(kind: ArtifactKind, name: &str, metadata: &Metadata) -> RenderContext {
+    RenderContext {
+        native_active: native::scan(kind, name, metadata).errors.is_empty(),
+        ..RenderContext::default()
+    }
+}
+
+/// `result` with a refused native value read as no projection: the build's
+/// native scan owns that refusal (`E3`, `E5`), and an install skips the client.
+fn unless_native_refused<T>(result: Result<T, RenderError>) -> Result<Option<T>, RenderError> {
+    match result {
+        Err(RenderError::NativeKeyRefused { .. }) => Ok(None),
+        other => other.map(Some),
+    }
+}
+
+/// Spec `W5` at build: every native field of a skill that a pool-capable
+/// client would drop once it writes the shared `.agents/skills` file.
+fn pooled_skill_warnings(fm: &SkillFrontmatter) -> Vec<String> {
+    let scan = native::scan(ArtifactKind::Skill, fm.name.as_str(), &fm.metadata);
+    if !scan.errors.is_empty() {
+        return Vec::new();
+    }
+    scan.fields
+        .iter()
+        .filter(|field| field.client.vendor().pool_capable())
+        .map(|field| {
+            let client = field.client.as_str();
+            format!(
+                "skill '{}': native field '{}' dropped wherever {client} writes the shared .agents/skills file; \
+                 set options.vendors.{client}.shared_skills = false to apply it",
+                fm.name.as_str().escape_debug(),
+                field.field.escape_debug()
+            )
+        })
+        .collect()
+}
+
 /// Validate the namespaced metadata of a skill against **every** supported
 /// target: a publish-time gate. Returns the union of per-target warnings
 /// (deduplicated, in target order).
@@ -759,14 +1292,23 @@ const MAX_SKILL_COMPATIBILITY_LEN: usize = 500;
 /// literal must fail the publish before the artifact reaches a registry.
 pub fn validate_namespaced_metadata(fm: &SkillFrontmatter) -> Result<Vec<String>, RenderError> {
     let mut warnings = Vec::new();
+    let ctx = build_context(ArtifactKind::Skill, fm.name.as_str(), &fm.metadata);
     for target in ClientTarget::ALL {
-        let rendered = project_skill(fm, target.vendor())?;
+        let Some(rendered) = unless_native_refused(project_skill_with(fm, target.vendor(), &ctx))? else {
+            continue;
+        };
         for w in rendered.warnings {
             if !warnings.contains(&w) {
                 warnings.push(w);
             }
         }
     }
+    for w in pooled_skill_warnings(fm) {
+        if !warnings.contains(&w) {
+            warnings.push(w);
+        }
+    }
+    warnings.extend(disallowed_tools_warning(fm));
     // agentskills cap: `compatibility`, if provided, must be 1-500 characters
     // (https://github.com/agentskills/agentskills/blob/main/docs/specification.mdx).
     // Additive: warn only, never fails the publish (Principle 9).
@@ -831,14 +1373,22 @@ pub fn validate_namespaced_metadata(fm: &SkillFrontmatter) -> Result<Vec<String>
 /// literal must fail the publish before the artifact reaches a registry.
 pub fn validate_agent_metadata(fm: &AgentFrontmatter) -> Result<Vec<String>, RenderError> {
     let mut warnings = Vec::new();
+    let ctx = build_context(ArtifactKind::Agent, fm.name.as_str(), &fm.metadata);
     for target in ClientTarget::ALL {
-        let projection = project_agent(fm, target.vendor())?;
-        for w in projection.warnings {
+        let Some(projection) = unless_native_refused(project_agent_with(fm, target.vendor(), &ctx))? else {
+            continue;
+        };
+        let mut replaced = Vec::new();
+        projection
+            .native
+            .merge_into(&mut serde_yaml::Mapping::new(), &mut replaced);
+        for w in projection.warnings.into_iter().chain(replaced) {
             if !warnings.contains(&w) {
                 warnings.push(w);
             }
         }
     }
+    warnings.extend(agent_tools_warnings(fm));
     // Migration nudge: a tool-namespaced key authored top-level in the
     // agent frontmatter is never projected — it belongs inside `metadata`.
     for key in fm.extra.keys() {
@@ -863,11 +1413,23 @@ pub fn validate_agent_metadata(fm: &AgentFrontmatter) -> Result<Vec<String>, Ren
 ///
 /// [`RenderError::InvalidValue`] for a known key with a bad literal
 /// (today only `copilot.exclude-agent`).
-pub fn validate_rule_metadata(fm: &RuleFrontmatter) -> Result<Vec<String>, RenderError> {
+pub fn validate_rule_metadata(fm: &RuleFrontmatter, name: &str) -> Result<Vec<String>, RenderError> {
     let mut warnings = Vec::new();
+    let ctx = build_context(ArtifactKind::Rule, name, &fm.metadata);
+    let named = format!("rule '{}' for ", name.escape_debug());
     for target in ClientTarget::ALL {
-        let projection = project_rule(fm, target.vendor())?;
-        for w in projection.warnings {
+        let Some(projection) = unless_native_refused(project_rule_with(fm, target.vendor(), &ctx))? else {
+            continue;
+        };
+        let mut replaced = Vec::new();
+        projection
+            .native
+            .merge_into(&mut serde_yaml::Mapping::new(), &mut replaced);
+        for w in projection.warnings.into_iter().chain(replaced) {
+            // The projection knows no rule name; spec `W4` names it.
+            let w = w
+                .strip_prefix("rule for ")
+                .map_or(w.clone(), |rest| format!("{named}{rest}"));
             if !warnings.contains(&w) {
                 warnings.push(w);
             }
@@ -890,6 +1452,7 @@ pub fn validate_rule_metadata(fm: &RuleFrontmatter) -> Result<Vec<String>, Rende
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::install::native::RenderContext;
     use std::path::Path;
 
     #[test]
@@ -916,6 +1479,102 @@ mod tests {
 
     fn fm(doc: &str) -> SkillFrontmatter {
         SkillFrontmatter::parse_doc(doc, Path::new("SKILL.md")).expect("parse")
+    }
+
+    fn agent_with_tools(tools: &str) -> AgentFrontmatter {
+        AgentFrontmatter::parse_doc(
+            &format!("---\nname: rev\ndescription: d\ntools: {tools}\n---\nbody\n"),
+            Path::new("rev.md"),
+        )
+        .expect("parse")
+        .frontmatter
+    }
+
+    #[test]
+    fn build_names_each_client_that_cannot_limit_tools() {
+        let warnings = validate_agent_metadata(&agent_with_tools("Read, Grep")).expect("valid");
+        for client in ["codex", "cursor", "goose"] {
+            let want = format!("agent 'rev' for {client}: cannot limit tools; installed with every tool");
+            assert!(warnings.contains(&want), "{client}: {warnings:?}");
+        }
+        for client in ["copilot", "gemini", "droid", "antigravity"] {
+            let want =
+                format!("agent 'rev' for {client}: tool names are passed as written; {client} may not limit them");
+            assert!(warnings.contains(&want), "{client}: {warnings:?}");
+        }
+        assert_eq!(warnings.len(), 7, "{warnings:?}");
+    }
+
+    #[test]
+    fn build_warns_an_empty_tools_list_derives_nothing() {
+        let warnings = validate_agent_metadata(&agent_with_tools("\" \"")).expect("valid");
+        assert!(
+            warnings.contains(&"agent 'rev': 'tools' is empty; no permission block is derived".to_string()),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn build_reports_the_derivation_warnings_per_client() {
+        let warnings = validate_agent_metadata(&agent_with_tools("Read, Monitor")).expect("valid");
+        for client in ["opencode", "kilo"] {
+            let want = format!("agent 'rev': tool 'Monitor' has no {client} permission key; left out");
+            assert!(warnings.contains(&want), "{client}: {warnings:?}");
+        }
+    }
+
+    #[test]
+    fn an_agent_without_tools_gets_no_tool_warning() {
+        let agent = AgentFrontmatter::parse_doc("---\nname: rev\ndescription: d\n---\nbody\n", Path::new("rev.md"))
+            .expect("parse")
+            .frontmatter;
+        assert!(validate_agent_metadata(&agent).expect("valid").is_empty());
+    }
+
+    const DISALLOWED_SKILL: &str =
+        "---\nname: s\ndescription: d\nmetadata:\n  claude.disallowed-tools: Bash\n---\nbody\n";
+
+    #[test]
+    fn build_lists_the_clients_a_disallowed_tools_limit_does_not_reach() {
+        let warnings = validate_namespaced_metadata(&fm(DISALLOWED_SKILL)).expect("valid");
+        let line = warnings
+            .iter()
+            .find(|w| w.contains("'claude.disallowed-tools' has no equivalent"))
+            .unwrap_or_else(|| panic!("{warnings:?}"));
+        assert!(line.starts_with("skill 's' for "), "{line}");
+        assert!(line.contains("codex") && line.contains("cursor"), "{line}");
+        assert!(!line.contains("claude,") && !line.contains(" claude:"), "{line}");
+    }
+
+    #[test]
+    fn install_warns_each_non_claude_client_and_not_claude() {
+        let warn_for = |client: ClientTarget| {
+            client
+                .vendor()
+                .skill_index(DISALLOWED_SKILL, &RenderContext::default())
+                .expect("render")
+                .expect("rendered")
+                .warnings
+        };
+        assert_eq!(
+            warn_for(ClientTarget::Cursor),
+            vec!["skill 's' for cursor: 'claude.disallowed-tools' has no equivalent; installed without the limit"]
+        );
+        assert!(warn_for(ClientTarget::Claude).is_empty());
+    }
+
+    #[test]
+    fn a_pool_sibling_warns_without_writing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("SKILL.md"), DISALLOWED_SKILL).expect("write");
+        let before: Vec<_> = std::fs::read_dir(dir.path()).expect("read").collect();
+        crate::install::expected_outputs::warn_pool_sibling(
+            ClientTarget::Cursor,
+            "s",
+            dir.path(),
+            &RenderContext::default(),
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).expect("read").count(), before.len());
     }
 
     // ── rebind_skill_name ──────────────────────────────────────────
@@ -1192,12 +1851,16 @@ metadata:
         // fast path (no tool-namespaced metadata ⇒ `None` ⇒ install as-is).
         let doc = "---\nname: s\ndescription: d\nmetadata:\n  agents.foo: bar\n---\nbody\n";
         assert!(
-            render_universal_skill_doc(doc).is_none(),
+            render_universal_skill_doc(doc, &RenderContext::default()).is_none(),
             "an `agents.*` key must stay plain metadata and install verbatim"
         );
         for client in ClientTarget::ALL {
             assert!(
-                client.vendor().skill_index(doc).expect("no error").is_none(),
+                client
+                    .vendor()
+                    .skill_index(doc, &RenderContext::default())
+                    .expect("no error")
+                    .is_none(),
                 "{client} must leave a plain `agents.*` key on the verbatim path"
             );
         }
@@ -1281,7 +1944,7 @@ metadata:
             .iter()
             .map(|c| {
                 c.vendor()
-                    .skill_index(doc)
+                    .skill_index(doc, &RenderContext::default())
                     .expect("render")
                     .expect("namespaced metadata ⇒ rendered")
                     .document
@@ -1291,7 +1954,7 @@ metadata:
             assert_eq!(w[0], w[1], "pool vendors must emit byte-identical skill bytes");
         }
         // The vendor-less universal renderer agrees with every pool vendor.
-        let universal = render_universal_skill_doc(doc)
+        let universal = render_universal_skill_doc(doc, &RenderContext::default())
             .expect("namespaced metadata ⇒ rendered")
             .document;
         assert_eq!(
@@ -1341,7 +2004,7 @@ metadata:
         // header, rewrite the body — `rule_index` already varies that way).
         // Mutation-proven against exactly that.
         let doc = "---\nname: s\ndescription: d\nmetadata:\n  keywords: a,b\n  claude.model: opus\n  codex.reasoning-effort: high\n---\n# body\n";
-        let universal = render_universal_skill_doc(doc)
+        let universal = render_universal_skill_doc(doc, &RenderContext::default())
             .expect("namespaced metadata ⇒ rendered")
             .document;
         //
@@ -1358,7 +2021,7 @@ metadata:
             checked += 1;
             let rendered = client
                 .vendor()
-                .skill_index(doc)
+                .skill_index(doc, &RenderContext::default())
                 .expect("render")
                 .expect("namespaced metadata ⇒ rendered")
                 .document;
@@ -1436,12 +2099,12 @@ metadata:
         ];
         let mut rendered_shapes = 0usize;
         for doc in corpus {
-            let expected = render_universal_skill_doc(doc).map(|d| d.document);
+            let expected = render_universal_skill_doc(doc, &RenderContext::default()).map(|d| d.document);
             rendered_shapes += usize::from(expected.is_some());
             for client in SWITCHED {
                 let vendor = client.vendor();
                 let actual = vendor
-                    .skill_index(doc)
+                    .skill_index(doc, &RenderContext::default())
                     .map(|o| o.map(|d| d.document))
                     // Not `unwrap`: with an empty `skill_fields()` registry the
                     // only fallible call in `render_skill_doc` is unreachable.
@@ -1472,17 +2135,18 @@ metadata:
         // vendor-aware path. A `vendor.x` key is plain (unknown namespace).
         assert!(
             render_universal_skill_doc(
-                "---\nname: s\ndescription: d\nmetadata:\n  keywords: a\n  vendor.x: y\n---\nbody\n"
+                "---\nname: s\ndescription: d\nmetadata:\n  keywords: a\n  vendor.x: y\n---\nbody\n",
+                &RenderContext::default()
             )
             .is_none()
         );
         // Not a skill at all ⇒ copied untouched.
-        assert!(render_universal_skill_doc("# plain markdown\n").is_none());
+        assert!(render_universal_skill_doc("# plain markdown\n", &RenderContext::default()).is_none());
     }
 
     #[test]
     fn rendered_skill_doc_reparses() {
-        let doc = render_skill_doc(NAMESPACED, ClientTarget::Claude.vendor())
+        let doc = render_skill_doc(NAMESPACED, ClientTarget::Claude.vendor(), &RenderContext::default())
             .expect("render")
             .expect("namespaced metadata present");
         assert!(doc.document.starts_with("---\n"));
@@ -1492,7 +2156,8 @@ metadata:
         assert!(
             render_skill_doc(
                 "---\nname: s\ndescription: d\n---\nbody\n",
-                ClientTarget::Claude.vendor()
+                ClientTarget::Claude.vendor(),
+                &RenderContext::default()
             )
             .expect("render")
             .is_none()
@@ -1659,16 +2324,26 @@ metadata:
         // No tool keys ⇒ None (verbatim).
         let plain = agent("---\nname: rev\ndescription: d\nmodel: sonnet\n---\nbody\n");
         assert!(
-            render_agent_canonical(&plain, ClientTarget::Claude.vendor(), &["model", "tools"])
-                .expect("render")
-                .is_none()
+            render_agent_canonical(
+                &plain,
+                ClientTarget::Claude.vendor(),
+                &["model", "tools"],
+                &RenderContext::default()
+            )
+            .expect("render")
+            .is_none()
         );
 
         // claude.model overrides the common model — silently (expected).
         let over = agent("---\nname: rev\ndescription: d\nmodel: sonnet\nmetadata:\n  claude.model: opus\n---\nbody\n");
-        let out = render_agent_canonical(&over, ClientTarget::Claude.vendor(), &["model", "tools"])
-            .expect("render")
-            .expect("tool keys present");
+        let out = render_agent_canonical(
+            &over,
+            ClientTarget::Claude.vendor(),
+            &["model", "tools"],
+            &RenderContext::default(),
+        )
+        .expect("render")
+        .expect("tool keys present");
         assert!(out.document.contains("model: opus"));
         assert!(!out.document.contains("sonnet"));
         assert!(
@@ -1680,9 +2355,14 @@ metadata:
         // A collision NOT in expected_overrides still warns (extra key).
         let legacy =
             agent("---\nname: rev\ndescription: d\nmemory: user\nmetadata:\n  claude.memory: project\n---\nbody\n");
-        let out = render_agent_canonical(&legacy, ClientTarget::Claude.vendor(), &["model", "tools"])
-            .expect("render")
-            .expect("rendered");
+        let out = render_agent_canonical(
+            &legacy,
+            ClientTarget::Claude.vendor(),
+            &["model", "tools"],
+            &RenderContext::default(),
+        )
+        .expect("render")
+        .expect("rendered");
         assert!(out.document.contains("memory: project"), "namespaced wins");
         assert_eq!(out.warnings.len(), 1);
         assert!(out.warnings[0].contains("overrides"));
@@ -1696,16 +2376,32 @@ metadata:
         ];
         let lifted = vec![("model", Value::String("anthropic/claude-sonnet-4-5".to_string()))];
         let mut warnings = Vec::new();
-        let a = agent_frontmatter_block(natives.clone(), lifted.clone(), "opencode", &["model"], &mut warnings);
+        let a = agent_frontmatter_block(
+            natives.clone(),
+            lifted.clone(),
+            &NativeLane::default(),
+            "opencode",
+            &["model"],
+            &mut warnings,
+        )
+        .unwrap();
         assert!(a.starts_with("---\n") && a.ends_with("---\n"));
         assert!(a.contains("model: anthropic/claude-sonnet-4-5"));
         assert!(!a.contains("sonnet\n"), "common value replaced");
         assert!(warnings.is_empty(), "{warnings:?}");
-        let b = agent_frontmatter_block(natives, lifted, "opencode", &["model"], &mut warnings);
+        let b = agent_frontmatter_block(
+            natives,
+            lifted,
+            &NativeLane::default(),
+            "opencode",
+            &["model"],
+            &mut warnings,
+        )
+        .unwrap();
         assert_eq!(a, b, "re-render byte-identical");
         // Empty mapping ⇒ no block at all.
         assert_eq!(
-            agent_frontmatter_block(vec![], vec![], "opencode", &[], &mut warnings),
+            agent_frontmatter_block(vec![], vec![], &NativeLane::default(), "opencode", &[], &mut warnings).unwrap(),
             ""
         );
     }
@@ -1717,8 +2413,9 @@ metadata:
             "---\nname: rev\ndescription: d\nmodel: sonnet\ntools: Read\nmetadata:\n  opencode.future: \"x\"\n---\nbody\n",
         );
         let warnings = validate_agent_metadata(&ok.frontmatter).expect("valid");
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("opencode.future"));
+        assert!(warnings[0].contains("opencode.future"), "{warnings:?}");
+        // The typo warning plus one tool-limit line per client that cannot limit tools.
+        assert_eq!(warnings.len(), 8, "{warnings:?}");
 
         // Bad literal fails the gate.
         let bad = agent("---\nname: rev\ndescription: d\nmetadata:\n  claude.effort: warp\n---\nbody\n");
@@ -1753,7 +2450,7 @@ metadata:
         assert!(aw.iter().all(|w| clean(w)), "agent nudge leaked raw bytes: {aw:?}");
 
         let r = rule(&format!("---\nname: r\ndescription: d\n{hostile}---\nbody\n"));
-        let rw = validate_rule_metadata(&r.frontmatter).expect("valid");
+        let rw = validate_rule_metadata(&r.frontmatter, "r").expect("valid");
         assert!(rw.iter().all(|w| clean(w)), "rule nudge leaked raw bytes: {rw:?}");
 
         // The escaped key must still name what the author has to fix.
@@ -1787,7 +2484,8 @@ metadata:
     #[test]
     fn plain_rule_is_identity_for_canonical_vendor() {
         let parsed = rule("---\npaths: [\"**/*.rs\"]\nkeywords: rust\n---\n# R\nbody\n");
-        let out = render_rule_canonical(&parsed, ClientTarget::Claude.vendor()).expect("render");
+        let out =
+            render_rule_canonical(&parsed, ClientTarget::Claude.vendor(), &RenderContext::default()).expect("render");
         assert!(out.is_none(), "no tool-namespaced metadata ⇒ verbatim");
     }
 
@@ -1796,7 +2494,7 @@ metadata:
         let parsed = rule(
             "---\npaths: [\"**/*.rs\"]\nkeywords: rust\nmetadata:\n  copilot.exclude-agent: code-review\n---\n# R\nbody\n",
         );
-        let out = render_rule_canonical(&parsed, ClientTarget::Claude.vendor())
+        let out = render_rule_canonical(&parsed, ClientTarget::Claude.vendor(), &RenderContext::default())
             .expect("render")
             .expect("tool keys present ⇒ rendered");
         // Foreign vendor key dropped; canonical scoping + plain keys kept.
@@ -1806,7 +2504,7 @@ metadata:
         assert!(out.document.ends_with("# R\nbody\n"));
         assert!(out.warnings.is_empty(), "{:?}", out.warnings);
         // Deterministic re-render.
-        let again = render_rule_canonical(&parsed, ClientTarget::Claude.vendor())
+        let again = render_rule_canonical(&parsed, ClientTarget::Claude.vendor(), &RenderContext::default())
             .expect("render")
             .expect("rendered");
         assert_eq!(out, again);
@@ -1815,7 +2513,7 @@ metadata:
     #[test]
     fn rule_with_only_foreign_metadata_and_no_other_frontmatter_drops_the_block() {
         let parsed = rule("---\nmetadata:\n  copilot.exclude-agent: code-review\n---\nbody\n");
-        let out = render_rule_canonical(&parsed, ClientTarget::Claude.vendor())
+        let out = render_rule_canonical(&parsed, ClientTarget::Claude.vendor(), &RenderContext::default())
             .expect("render")
             .expect("rendered");
         assert_eq!(out.document, "body\n", "empty frontmatter block is omitted");
@@ -1824,7 +2522,7 @@ metadata:
     #[test]
     fn unknown_own_namespace_rule_key_warns_for_claude() {
         let parsed = rule("---\nmetadata:\n  claude.unknown-thing: x\n---\nbody\n");
-        let out = render_rule_canonical(&parsed, ClientTarget::Claude.vendor())
+        let out = render_rule_canonical(&parsed, ClientTarget::Claude.vendor(), &RenderContext::default())
             .expect("render")
             .expect("rendered");
         assert_eq!(out.warnings.len(), 1);
@@ -1836,19 +2534,42 @@ metadata:
     fn validate_rule_metadata_checks_all_vendors_and_lints_top_level_keys() {
         // Valid metadata key for copilot ⇒ no error; unknown key warns once.
         let ok = rule("---\nmetadata:\n  copilot.exclude-agent: cloud-agent\n  claude.foo: x\n---\nbody\n");
-        let warnings = validate_rule_metadata(&ok.frontmatter).expect("valid");
+        let warnings = validate_rule_metadata(&ok.frontmatter, "r").expect("valid");
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(warnings[0].contains("claude.foo"));
 
         // Bad literal fails.
         let bad = rule("---\nmetadata:\n  copilot.exclude-agent: everything\n---\nbody\n");
-        assert!(validate_rule_metadata(&bad.frontmatter).is_err());
+        assert!(validate_rule_metadata(&bad.frontmatter, "r").is_err());
 
         // Vendor key authored top-level: migration nudge.
         let legacy = rule("---\ncopilot.exclude-agent: code-review\n---\nbody\n");
-        let warnings = validate_rule_metadata(&legacy.frontmatter).expect("valid");
+        let warnings = validate_rule_metadata(&legacy.frontmatter, "r").expect("valid");
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(warnings[0].contains("author it inside 'metadata'"));
+    }
+
+    #[test]
+    fn the_build_validators_report_dropped_native_fields_in_the_spec_words() {
+        // W4: OpenCode and Junie write no rule frontmatter.
+        let r = rule("---\nmetadata:\n  native.opencode.color: blue\n---\nbody\n");
+        let warnings = validate_rule_metadata(&r.frontmatter, "style").expect("valid");
+        assert_eq!(
+            warnings,
+            vec!["rule 'style' for opencode: native field 'color' dropped, opencode writes no frontmatter for rules"]
+        );
+
+        // W5: a pool-capable client drops the field wherever it writes the shared pool.
+        let skill =
+            fm("---\nname: sk\ndescription: d\nmetadata:\n  native.codex.x: a\n  native.claude.model: b\n---\nbody\n");
+        let warnings = validate_namespaced_metadata(&skill).expect("valid");
+        assert_eq!(
+            warnings,
+            vec![
+                "skill 'sk': native field 'x' dropped wherever codex writes the shared .agents/skills file; \
+                 set options.vendors.codex.shared_skills = false to apply it"
+            ]
+        );
     }
 
     // ── scope_notice: the class-2 compensating render ──
@@ -1883,5 +2604,173 @@ metadata:
     fn scope_notice_is_deterministic() {
         let paths = ["**/*.rs".to_string(), "b/**".to_string()];
         assert_eq!(scope_notice(&paths), scope_notice(&paths));
+    }
+
+    // ── native vendor keys ─────────────────────────────────────────
+    use crate::config::ConfigScope;
+    use crate::install::native::Landing;
+
+    fn active() -> RenderContext {
+        RenderContext::new(true, None, Landing::OwnDirectory)
+    }
+
+    fn agent_with(metadata: &str) -> ParsedAgent {
+        agent(&format!(
+            "---\nname: a\ndescription: d\nmodel: base\nmetadata:\n{metadata}---\nbody\n"
+        ))
+    }
+
+    fn agent_render(client: ClientTarget, parsed: &ParsedAgent, ctx: &RenderContext) -> RenderedDoc {
+        client
+            .vendor()
+            .agent_index(parsed, "pin", ctx)
+            .expect("render")
+            .expect("rendered")
+    }
+
+    #[test]
+    fn a_native_value_wins_over_the_common_one() {
+        let parsed = agent_with("  native.claude.model: from-native\n");
+        let out = agent_render(ClientTarget::Claude, &parsed, &active());
+        assert!(out.document.contains("model: from-native"), "{}", out.document);
+        assert!(!out.document.contains("model: base"), "{}", out.document);
+        assert!(!out.document.contains("native."), "{}", out.document);
+    }
+
+    #[test]
+    fn an_inactive_context_keeps_the_native_key_as_plain_metadata() {
+        let parsed = agent_with("  native.claude.model: from-native\n");
+        let out = ClientTarget::Claude
+            .vendor()
+            .agent_index(&parsed, "pin", &RenderContext::default())
+            .expect("render");
+        assert!(out.is_none(), "an inactive native key leaves the verbatim file");
+    }
+
+    #[test]
+    fn a_nested_native_key_writes_a_quoted_key_and_a_plain_no() {
+        let parsed = agent_with("  native.opencode.permission.bash: |\n    \"*.env\": ask\n    rm: \"no\"\n");
+        let out = agent_render(ClientTarget::OpenCode, &parsed, &active());
+        assert!(out.document.contains("permission:\n  bash:\n"), "{}", out.document);
+        assert!(out.document.contains("'*.env': ask"), "{}", out.document);
+        assert!(out.document.contains("rm: no\n"), "{}", out.document);
+    }
+
+    #[test]
+    fn a_deeper_native_path_discards_a_scalar_and_warns() {
+        let parsed = agent_with("  native.claude.color: blue\n  native.claude.color.shade: dark\n");
+        let out = agent_render(ClientTarget::Claude, &parsed, &active());
+        assert!(out.document.contains("shade: dark"), "{}", out.document);
+        assert!(!out.document.contains("color: blue"), "{}", out.document);
+        assert!(out.warnings.iter().any(|w| w.contains("color")), "{:?}", out.warnings);
+    }
+
+    #[test]
+    fn a_typed_key_and_a_native_key_of_one_client_render_together() {
+        let parsed = agent_with("  claude.isolation: worktree\n  keywords: a\n  native.claude.color: blue\n");
+        let out = agent_render(ClientTarget::Claude, &parsed, &active());
+        assert!(out.document.contains("color: blue"), "{}", out.document);
+        assert!(out.document.contains("keywords"), "{}", out.document);
+    }
+
+    #[test]
+    fn codex_writes_a_native_value_into_the_toml() {
+        let parsed = agent_with("  native.codex.model_reasoning_effort: high\n");
+        let out = agent_render(ClientTarget::Codex, &parsed, &active());
+        assert!(
+            out.document.contains("model_reasoning_effort = \"high\""),
+            "{}",
+            out.document
+        );
+        out.document.parse::<toml_edit::DocumentMut>().expect("valid toml");
+    }
+
+    #[test]
+    fn codex_refuses_a_value_toml_cannot_hold() {
+        let parsed = agent_with("  native.codex.thing: '~'\n");
+        let err = ClientTarget::Codex
+            .vendor()
+            .agent_index(&parsed, "pin", &active())
+            .expect_err("null has no toml form");
+        assert!(matches!(err, RenderError::NativeKeyRefused { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn a_copilot_rule_keeps_a_non_string_native_value() {
+        let parsed = rule("---\nmetadata:\n  native.copilot.priority: '3'\n---\n# Rule\n");
+        let out = ClientTarget::Copilot
+            .vendor()
+            .rule_index(&parsed, ConfigScope::Project, "pin", &active())
+            .expect("render")
+            .expect("rendered");
+        assert!(out.document.contains("priority: 3\n"), "{}", out.document);
+    }
+
+    #[test]
+    fn opencode_and_junie_rules_drop_a_native_key_with_a_warning() {
+        let parsed = rule("---\nmetadata:\n  native.opencode.custom: x\n  native.junie.custom: y\n---\n# Rule\n");
+        for client in [ClientTarget::OpenCode, ClientTarget::Junie] {
+            let out = client
+                .vendor()
+                .rule_index(&parsed, ConfigScope::Project, "pin", &active())
+                .expect("render");
+            let document = out.as_ref().map(|d| d.document.as_str()).unwrap_or("");
+            assert!(!document.contains("custom"), "{client:?}: {document}");
+            let warnings = out.map(|d| d.warnings).unwrap_or_default();
+            assert!(
+                warnings.iter().any(|w| w.contains("writes no frontmatter for rules")),
+                "{client:?}: {warnings:?}"
+            );
+        }
+    }
+
+    const POOL_SKILL: &str = "---\nname: s\ndescription: d\nmetadata:\n  keywords: a\n  native.claude.effort: high\n  native.cursor.color: blue\n---\n# body\n";
+
+    #[test]
+    fn every_pool_capable_vendor_drops_native_keys_in_the_shared_pool() {
+        let pool = RenderContext::new(true, None, Landing::SharedPool);
+        let universal = render_universal_skill_doc(POOL_SKILL, &pool)
+            .expect("rendered")
+            .document;
+        assert!(!universal.contains("effort"), "{universal}");
+        for client in ClientTarget::ALL {
+            if !client.vendor().pool_capable() {
+                continue;
+            }
+            let rendered = client
+                .vendor()
+                .skill_index(POOL_SKILL, &pool)
+                .expect("render")
+                .expect("rendered")
+                .document;
+            assert_eq!(rendered, universal, "{client:?}");
+        }
+    }
+
+    #[test]
+    fn a_pool_reader_warns_with_the_shared_skills_hint() {
+        let pool = RenderContext::new(true, None, Landing::SharedPool);
+        let out = ClientTarget::Cursor
+            .vendor()
+            .skill_index(POOL_SKILL, &pool)
+            .expect("render")
+            .expect("rendered");
+        assert!(
+            out.warnings
+                .iter()
+                .any(|w| w.contains("options.vendors.cursor.shared_skills = false")),
+            "{:?}",
+            out.warnings
+        );
+    }
+
+    #[test]
+    fn an_own_directory_skill_lifts_its_native_key() {
+        let out = ClientTarget::Claude
+            .vendor()
+            .skill_index(POOL_SKILL, &active())
+            .expect("render")
+            .expect("rendered");
+        assert!(out.document.contains("effort: high"), "{}", out.document);
     }
 }

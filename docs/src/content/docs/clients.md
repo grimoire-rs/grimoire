@@ -504,6 +504,67 @@ reportedly carries Agent Skills and subagents forward — unverified). Enterpris
 [Gemini] Code Assist licenses remain fully supported; grim's [Gemini] support
 targets that surface, verified against the still-served enterprise docs.
 
+### Agents: tool limits differ by client {#gap-agent-tools}
+
+Not a matrix gap: every client that hosts agents installs them. What differs is
+whether the common `tools` field limits anything. [Claude], [Qoder] and [Junie]
+read it as a limit. [OpenCode] and [Kilo] get a [derived permission
+block](#gap-agent-permission). [Codex], [Cursor] and [Goose] have no field for it,
+so grim drops `tools` and warns that the agent installs with every tool.
+
+[Copilot], [Gemini], [Droid] and [Antigravity] receive the tool names as written.
+
+No live run showed what they do with a Claude name, so grim warns that the
+client may not limit them. The warning is not a claim that it fails. Gemini's
+source, read at release 0.73.0 and not run, checks each `tools` entry against
+Gemini's own tool ids, and a name such as `Read` fails that check. Gemini then
+rejects the whole agent file, so an agent with `tools` may not load there. Leave `tools` off an agent meant
+for Gemini until a run settles it.
+
+Both warnings print at `grim build` and at
+`grim install` and never change an exit code. A skill's
+`claude.disallowed-tools` is limited by [Claude] only. See [Tool limits per
+client][agents-tool-limits].
+
+### OpenCode and Kilo: tools become a permission block {#gap-agent-permission}
+
+[OpenCode] and [Kilo] ignore `tools`.
+
+Grim derives a `permission` block from it:
+a catch-all `deny`, then `allow` for each tool you listed, with the `.env` read
+guard. A tool name with no OpenCode key is left out and warned. An entry with a
+specifier, such as `Bash(git *)`, stays denied and warned. Two OpenCode keys
+widen on purpose, `question` and `todowrite`, and the docs list them. The Kilo
+block omits `external_directory`, because Kilo drops the catch-all when it checks
+that key.
+
+Grim read both clients' permission handling at source, OpenCode at
+1.19.6 and Kilo at 7.8.44. It recorded no run of either binary.
+`options.vendors.<name>.derive_permission = false` turns it off. See [Derived
+permissions][agents-derived-permission].
+
+### Native fields: where a client cannot hold one {#gap-native-fields}
+
+A [native key](./vendor-metadata.md#native-keys) names one client, and not every
+client has a place to write it. [OpenCode] and [Junie] write no frontmatter for
+rules, so a native field on a rule is dropped with a warning.
+
+A skill's native field is dropped on every client that writes the shared `.agents/skills` pool,
+because all writers share one file. A reader that auto-joins the pool, such as
+[Cursor] or [Copilot], drops it too until `shared_skills = false` gives it its own
+file. [Antigravity] writes the pool at project scope only, so the same skill
+holds the field at global scope. Which clients write the pool is under
+[Shared skills pool visibility](#gap-shared-pool).
+
+### Claude and Qoder: top-level agent keys need consent {#gap-agent-top-level-keys}
+
+[Claude] and [Qoder] copy every top-level agent key that grim does not model, as
+written. A `hooks` or `mcpServers` key there runs commands, so it needs
+`[options.experimental] native_keys` and workspace consent, and an unclassified
+key needs them too. Harmless keys such as `color` pass. No other client copies
+agent keys this way. See [Top-level keys on Claude Code and
+Qoder][agents-verbatim].
+
 ### Shared skills pool visibility {#gap-shared-pool}
 
 **Reading the pool and writing to it are different lists**, and conflating
@@ -903,3 +964,6 @@ where.
 
 <!-- internal -->
 [ref-upgrading-md-rule-support-dir]: ./upgrading.md#rule-support-dir
+[agents-tool-limits]: ./agents.md#tool-limits
+[agents-derived-permission]: ./agents.md#derived-permission
+[agents-verbatim]: ./agents.md#verbatim-keys

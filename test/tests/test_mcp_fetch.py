@@ -395,8 +395,14 @@ def test_fetch_offline_errors_cleanly_without_hang(
         assert "error" in msg
 
 
-def _call_render(runner: GrimRunner, cwd: Path, arguments: dict) -> dict:
-    """Drive one ``grim_render`` tool call (server with --allow-writes)."""
+def _call_render(
+    runner: GrimRunner, cwd: Path, arguments: dict, *, refusal_ok: bool = False
+) -> dict:
+    """Drive one ``grim_render`` tool call (server with --allow-writes).
+
+    With ``refusal_ok`` a JSON-RPC error is returned as an ``isError`` result
+    whose text is the error message.
+    """
     responses = _drive(
         runner,
         cwd,
@@ -425,6 +431,8 @@ def _call_render(runner: GrimRunner, cwd: Path, arguments: dict) -> dict:
         f"grim mcp did not answer the tools/call request; got ids {sorted(responses)}"
     )
     msg = responses[2]
+    if refusal_ok and "error" in msg:
+        return {"isError": True, "content": [{"text": msg["error"]["message"]}]}
     assert "result" in msg, f"JSON-RPC error instead of tool result: {msg!r}"
     return msg["result"]
 
@@ -562,3 +570,53 @@ def test_grim_describe_requires(
         {"kind": "mcp", "name": "gdrive", "id": "reg.example/gdrive:2"},
     ]
     assert describe("plain")["requires"] == []
+
+
+def test_render_refuses_a_gated_native_field(
+    grim_at: Callable[[Path], GrimRunner],
+    project_dir: Path,
+    registry: str,
+    tmp_path: Path,
+) -> None:
+    ns = f"grim-test/{uuid.uuid4().hex[:12]}"
+    features = {"com.grimoire.requires-features": "native-keys"}
+
+    def publish(name: str, metadata: str) -> str:
+        doc = f"---\nname: {name}\ndescription: d\nmetadata:\n  {metadata}\n---\nBody\n"
+        make_artifact(
+            f"{ns}/{name}", "agent", {f"{name}.md": doc}, annotations=features
+        )
+        return f"{REGISTRY_HOST}/{ns}/{name}:latest"
+
+    (project_dir / "grimoire.toml").write_text(
+        "[agents]\n", encoding="utf-8", newline="\n"
+    )
+    runner = grim_at(project_dir)
+
+    refused = tmp_path / "refused"
+    call = _call_render(
+        runner,
+        project_dir,
+        {
+            "ref": publish("gated", 'native.claude.hooks: "x"'),
+            "vendor": "claude",
+            "dest_dir": str(refused),
+        },
+        refusal_ok=True,
+    )
+    assert call["isError"] is True, call
+    assert "claude.hooks" in call["content"][0]["text"], call
+    assert not refused.exists(), "a refused render writes nothing"
+
+    allowed = tmp_path / "allowed"
+    call = _call_render(
+        runner,
+        project_dir,
+        {
+            "ref": publish("calm", 'native.opencode.temperature: "0.2"'),
+            "vendor": "opencode",
+            "dest_dir": str(allowed),
+        },
+    )
+    assert call["isError"] is False, call
+    assert "temperature" in (allowed / "calm.md").read_text(encoding="utf-8")

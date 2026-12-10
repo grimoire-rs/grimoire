@@ -35,7 +35,10 @@ pub mod mod_phase;
 pub mod mod_render;
 pub mod mod_store;
 pub mod mod_validate;
+pub mod native;
+pub mod native_classes;
 pub mod native_elements;
+pub mod native_verbatim;
 pub mod opencode_config;
 pub mod path_anchor;
 pub mod progress;
@@ -94,7 +97,7 @@ pub use progress::{InstallProgress, SilentProgress};
 #[allow(unused_imports)]
 pub use prune::{PruneError, PruneOutcome, PrunedArtifact, prune_orphans};
 #[allow(unused_imports)]
-pub use render::{RenderError, RenderedSkill, project_skill, validate_namespaced_metadata};
+pub use render::{RenderError, RenderedSkill, validate_namespaced_metadata};
 #[allow(unused_imports)]
 pub use status_badge::{StatusBadge, derive_badge};
 #[allow(unused_imports)]

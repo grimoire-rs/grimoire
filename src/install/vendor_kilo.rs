@@ -42,8 +42,8 @@
 //!   frontmatter is OpenCode's schema, so the render is OpenCode's shape:
 //!   the **filename is the identity** — `name` is dropped, because Kilo builds
 //!   `{ name, ...frontmatter }` and a frontmatter `name` would override it —
-//!   and `tools` drops with a warning (a boolean map upstream, deprecated for
-//!   the object-valued `permission`, which waits on `FieldType::Json`). An
+//!   and `tools` becomes a derived `permission` block (a boolean map
+//!   upstream, deprecated for the object-valued `permission`). An
 //!   invalid `kilo.color`/`kilo.steps` drops with a warning (OpenCode's own
 //!   check): Kilo would skip the whole agent while grim reported it installed.
 //! - **MCP**: **declined**. Note for whoever enables it later: Kilo's env
@@ -78,6 +78,7 @@
 //! which grim already supports as a separate client. If the two ever converge
 //! on a shared directory, that is a collision to catch before it ships.
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -85,12 +86,13 @@ use crate::oci::ArtifactKind;
 use crate::skill::agent_frontmatter::ParsedAgent;
 use crate::skill::rule_frontmatter::ParsedRule;
 
+use super::client_target::ClientTarget;
 use super::render::{self, RenderError, RenderedDoc};
 use super::vendor::MergeClass::Scalar;
 use super::vendor::SettingsScopes::GlobalOnly;
 use super::vendor::SettingsValueType as Ty;
 use super::vendor::{FieldType, KindSupport, KnownField, SettingsField, Vendor, home_dir, provenance, xdg_config_dir};
-use super::vendor_opencode::drop_invalid_opencode_values;
+use super::vendor_opencode::{derived_permission_field, drop_invalid_opencode_values};
 
 /// Kilo (formerly Kilo Code).
 pub struct KiloVendor;
@@ -100,7 +102,7 @@ pub struct KiloVendor;
 /// `packages/core/src/v1/config/agent.ts`). `model` shadows the projected
 /// common field (Kilo expects `provider/model-id`). `prompt` is left out: in
 /// a markdown agent the body becomes the prompt and overrides it. Object
-/// `permission` is left out until `FieldType::Json` exists.
+/// `permission` is derived from `tools` or set by a native key, never lifted.
 pub const KILO_AGENT_FIELDS: &[KnownField] = &[
     KnownField {
         field: "model",
@@ -250,9 +252,9 @@ impl Vendor for KiloVendor {
         root.join("agents").join(format!("{name}.md"))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Universal shape (registry empty; verbatim fast path for a plain skill).
-        render::render_skill_doc(doc, self)
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -260,23 +262,23 @@ impl Vendor for KiloVendor {
         _parsed: &ParsedRule,
         _scope: ConfigScope,
         _pinned: &str,
+        _ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: rules are skipped at the `kind_support` gate.
         Ok(None)
     }
 
-    fn agent_index(&self, parsed: &ParsedAgent, pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // OpenCode's agent shape (see the module doc): the filename carries
         // the identity, `description` plus the pass-through `model` are the
         // natives, and `kilo.*` lifts on top.
-        let projection = render::project_agent(&parsed.frontmatter, self)?;
+        let projection = render::project_agent_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
-        if projection.cleaned.tools.is_some() {
-            warnings.push(format!(
-                "agent field 'tools' has no Kilo equivalent (deprecated upstream in favor of 'permission'); dropped for agent '{}'",
-                projection.cleaned.name
-            ));
-        }
 
         let mut natives: Vec<(&'static str, serde_yaml::Value)> = vec![(
             "description",
@@ -289,14 +291,28 @@ impl Vendor for KiloVendor {
         // Kilo's `ConfigAgentV1` constrains `color`/`steps` exactly like
         // OpenCode's; a bad value makes Kilo skip the agent while grim would
         // report it installed, so drop it with a warning instead.
-        let lifted = drop_invalid_opencode_values(
+        let mut lifted = drop_invalid_opencode_values(
             projection.lifted,
             &mut warnings,
             self.name(),
             projection.cleaned.name.as_str(),
         );
-        let mut document =
-            render::agent_frontmatter_block(natives, lifted, self.name(), KILO_AGENT_OVERRIDES, &mut warnings);
+        lifted.extend(derived_permission_field(
+            projection.cleaned.name.as_str(),
+            projection.cleaned.tools.as_deref(),
+            ClientTarget::Kilo,
+            ctx,
+            &projection.native,
+            &mut warnings,
+        ));
+        let mut document = render::agent_frontmatter_block(
+            natives,
+            lifted,
+            &projection.native,
+            self.name(),
+            KILO_AGENT_OVERRIDES,
+            &mut warnings,
+        )?;
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
         Ok(Some(RenderedDoc { document, warnings }))
@@ -418,16 +434,16 @@ mod tests {
     }
 
     #[test]
-    fn agent_index_drops_name_and_tools_and_lifts_kilo_keys() {
+    fn agent_index_drops_name_derives_permission_and_lifts_kilo_keys() {
         // The filename is Kilo's agent identity, and a frontmatter `name`
         // would override it (`{ name, ...md.data }` in config/agent.ts), so
         // it is dropped. `tools` is a boolean map upstream, deprecated for
-        // `permission`, so the canonical comma string cannot land.
+        // `permission`, so the canonical comma string becomes a derived block.
         let parsed = agent(
             "---\nname: rev\ndescription: d\nmodel: sonnet\ntools: Read, Grep\nmetadata:\n  kilo.mode: subagent\n  kilo.model: anthropic/claude-sonnet-4\n  kilo.temperature: \"0.1\"\n  opencode.mode: primary\n---\nbody\n",
         );
         let out = KiloVendor
-            .agent_index(&parsed, "pin")
+            .agent_index(&parsed, "pin", &RenderContext::default())
             .expect("valid literals")
             .expect("agents always transform");
         let doc = &out.document;
@@ -444,10 +460,14 @@ mod tests {
         assert!(doc.contains("generated by grim from pin"), "{doc}");
         assert!(doc.ends_with("body\n"), "{doc}");
         assert!(
-            out.warnings.iter().any(|w| w.contains("'tools'") && w.contains("Kilo")),
-            "{:?}",
-            out.warnings
+            doc.contains("permission:\n  '*': deny\n  read:\n"),
+            "tools becomes the derived block: {doc}"
         );
+        assert!(
+            doc.contains("  doom_loop: ask\n") && !doc.contains("external_directory"),
+            "Kilo omits external_directory: {doc}"
+        );
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
         assert!(
             !out.warnings.iter().any(|w| w.contains("model")),
             "kilo.model is an expected override, not a warning: {:?}",
@@ -461,7 +481,10 @@ mod tests {
             let parsed = agent(&format!(
                 "---\nname: rev\ndescription: d\nmetadata:\n  kilo.{key}: \"{value}\"\n  kilo.hidden: \"true\"\n---\nbody\n"
             ));
-            let out = KiloVendor.agent_index(&parsed, "pin").unwrap().unwrap();
+            let out = KiloVendor
+                .agent_index(&parsed, "pin", &RenderContext::default())
+                .unwrap()
+                .unwrap();
             assert!(!out.document.contains(&format!("{key}:")), "{key}: {}", out.document);
             assert!(
                 out.document.contains("hidden: true"),
@@ -481,7 +504,10 @@ mod tests {
     fn agent_index_keeps_a_valid_color_and_steps() {
         let parsed =
             agent("---\nname: rev\ndescription: d\nmetadata:\n  kilo.color: primary\n  kilo.steps: \"3\"\n---\nbody\n");
-        let out = KiloVendor.agent_index(&parsed, "pin").unwrap().unwrap();
+        let out = KiloVendor
+            .agent_index(&parsed, "pin", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(out.document.contains("color: primary\n"), "{}", out.document);
         assert!(out.document.contains("steps: 3\n"), "{}", out.document);
         assert!(out.warnings.is_empty(), "{:?}", out.warnings);
@@ -490,7 +516,11 @@ mod tests {
     #[test]
     fn agent_index_rejects_a_bad_kilo_literal() {
         let parsed = agent("---\nname: rev\ndescription: d\nmetadata:\n  kilo.mode: pilot\n---\nbody\n");
-        assert!(KiloVendor.agent_index(&parsed, "pin").is_err());
+        assert!(
+            KiloVendor
+                .agent_index(&parsed, "pin", &RenderContext::default())
+                .is_err()
+        );
     }
 
     #[test]

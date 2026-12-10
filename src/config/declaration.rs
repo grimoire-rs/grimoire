@@ -329,6 +329,17 @@ pub struct ExperimentalOptions {
     /// project or global config. Declaring and locking a mod needs no flag.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mods: bool,
+    /// Controls whether `grim install` writes native vendor fields that make
+    /// a client run commands or that grim does not classify. When unset, a
+    /// package carrying one is skipped for that client; harmless fields
+    /// install either way; no environment variable overrides this.
+    ///
+    /// Set it with `grim config set options.experimental.native_keys true`, in
+    /// project or global config. Enabling the feature is not consent to write
+    /// any particular field: every such package still faces this workspace's
+    /// consent record.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub native_keys: bool,
 }
 
 impl ExperimentalOptions {
@@ -365,12 +376,14 @@ impl ExperimentalOptions {
 
     /// The effective mods flag: the config key is the whole answer, as for
     /// [`Self::hooks_enabled`].
-    #[allow(
-        dead_code,
-        reason = "the mod install phase reads this flag; only config tests call it until that phase lands"
-    )]
     pub fn mods_enabled(&self) -> bool {
         self.mods
+    }
+
+    /// The effective native-keys flag: the config key is the whole answer, as
+    /// for [`Self::hooks_enabled`].
+    pub fn native_keys_enabled(&self) -> bool {
+        self.native_keys
     }
 }
 
@@ -402,6 +415,21 @@ pub struct VendorOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub plugin_api: Option<String>,
+    /// Controls whether grim derives a `permission` block from an agent's
+    /// `tools` for this client. Unset derives it, and `false` keeps the agent
+    /// without one. Only `opencode` and `kilo` derive a block. The resolved
+    /// scope's value is the only source: there is no cross-scope merge.
+    // The schema stays `boolean`: unset is "absent", never a `null` literal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "bool")]
+    pub derive_permission: Option<bool>,
+}
+
+impl VendorOptions {
+    /// The `derive_permission` option: `None` is unset, which derives.
+    pub fn derive_permission(&self) -> Option<bool> {
+        self.derive_permission
+    }
 }
 
 /// Optional config options shared by both scopes.

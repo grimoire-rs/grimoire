@@ -641,6 +641,13 @@ exclusions are what keep 1.x able to move at all:
     mod rows,
   - the exit `64` of an export that stages a mod into a client config root.
 
+- **[Native vendor keys](#unstable-native-keys).** The `native.<client>.<path>`
+  authoring surface of skills, rules and agents, its consent class tables and
+  the `[options.experimental] native_keys` key are Unstable until 1.0. So are
+  the bytes of the derived OpenCode and Kilo `permission` block. Two upgrade
+  residuals and one security tightening that departs from the freeze sit beside
+  them.
+
 - **Vendor render layout.** The exact files and paths grim writes under
   any client's own configuration root, and where an MCP entry lands
   inside a client's own config file, are not a contract. Neither is the
@@ -794,6 +801,63 @@ never affects the exit code.
 - The `armed` list on a `grim install` row omits a client that `grim status` would flag. Causes are a flag that is off, disabled Codex hooks, or a pending Codex approval. An install that arms Codex before `/hooks` approval reports no `codex` in `armed`. If grim cannot resolve the arming inputs during the install, `armed` is not filtered and one warning prints.
 - A Copilot native handler element (own-file `http` or `prompt`) reads `armed` in `grim status` and `grim hook list` once it is installed. Before, it always read not armed.
 
+### Native vendor keys {#unstable-native-keys}
+
+The `native.<client>.<path>` lane lets a skill, rule or agent carry any harness
+field grim does not type. See [Native keys](./vendor-metadata.md#native-keys).
+It is Unstable until 1.0, so a minor release may change:
+
+- the key grammar, the YAML rules and the merge order,
+- the class tables, which sort every field into `harmless`, `command-running`
+  or `unknown`,
+- the `[options.experimental] native_keys` key and its consent behaviour,
+- the derived `permission` block of OpenCode and Kilo agents, and the
+  `options.vendors.<name>.derive_permission` key,
+- the texts of every build and install warning.
+
+The basis for changing generated file contents is
+`adr_render_layout_stability.md`, the proof that a re-materialized file reads
+not-modified in `grim status`, and the owner's ratification. This page's
+[promise](#promise) covers paths and layout only.
+
+What is **not** exempted: the report fields the lane adds follow the
+[additive-field policy](#frozen-additive-fields) and freeze at the first release.
+They are the always-present `native_fields` array of the `build`, `release` and
+`publish` reports, the always-present `clients_skipped` array of the `install`,
+`update` and `add` reports, and the closed `reason` slugs in that array. The
+`class` value is an open set, so a consumer must accept a value it does not know.
+
+The class tables read like this at this release:
+
+| What | Where |
+|---|---|
+| `command-running` agent fields | `hooks` and `mcpServers` on Claude Code and Qoder; `hooks` and `mcp-servers` on Copilot; `hooks` and `mcp_servers` on Codex; `mcp_servers`, `agent_card_url`, `agent_card_json` and `auth` on Gemini; `commandExecutionPolicy`, `mcpServers` and `plugins` on Antigravity |
+| `command-running` skill fields | `hooks` on Claude Code |
+| Widening values, agents only | `permissionMode: bypassPermissions` on Claude Code, Qoder and Junie; `sandbox_mode: danger-full-access` and `approval_policy: never` on Codex |
+| Containers that classify `unknown` | `experimental` on Claude Code, `options` and `request` on OpenCode and Kilo, `handoffs` on Copilot, and `features`, `skills`, `permissions` and `model_provider` on Codex |
+| Bounded objects, `harmless` | `permission` and `tools` of OpenCode and Kilo agents, when they hold only `allow`, `ask`, `deny` and booleans |
+| Everything else | listed fields of a client's table are `harmless`; any field in no table is `unknown` |
+
+An object under any other field is `unknown`, because grim cannot show that no
+descendant executes. A client with no table, or a kind with no table for that
+client, classifies every field `unknown`.
+
+Two residuals are recorded, not engineered against:
+
+- `grim build` exits `65` on a source that built before. That happens when a
+  `native.<client>` key names no field, has an empty path segment, or is not
+  valid YAML. It also happens for a tag, a `<<` merge key, a non-string mapping
+  key, or a key that sets `name`, `metadata` or the provenance comment. A
+  published artifact is untouched.
+- A locked path source or a dev install whose `metadata` already holds plain
+  `native.<client>.<path>` keys has no token to say they were not meant as
+  native keys. They activate on upgrade, or the build refuses them with the exit
+  above. A registry source keeps its keys plain until the publisher rebuilds.
+
+A version of a consented package can add a second gated field. The consent entry
+then changes, so grim asks again. The lock diff alone shows only a digest change,
+so the prompt and the build report's `native_fields` are the evidence.
+
 ## The compatibility promise {#promise}
 
 Vendor layout moving is not, by itself, a compatibility break — provided
@@ -869,6 +933,36 @@ install` and `grim update` exit `65` with the reason `skill-plugin-manifest`.
 `grim status` keeps exit `0` with its stderr line, and `grim uninstall skill
 <name>` succeeds. One residual remains: a dev install of a different directory
 is not refused by a stale dev record elsewhere.
+
+### A top-level agent key that runs commands needs consent {#promise-agent-keys}
+
+This is a **security tightening** of a shipped path. Claude Code and Qoder agents
+installed any top-level frontmatter key grim does not model, as written.
+A key such as `hooks:` or `mcpServers:` there makes the client run commands.
+The consumer never reviewed them.
+
+Grim now gates such a key like a [native field](#unstable-native-keys).
+An agent is skipped for Claude Code and Qoder when its key runs commands or
+grim has not classified it. The skip lasts until the consumer takes one of
+these steps:
+
+1. Turn the flag on: `grim config set options.experimental.native_keys true`.
+2. Consent to the workspace: `grim consent allow`, or `--trust-workspace` on
+   `grim install` for one run.
+3. Or remove the key from the agent, and publish it again.
+
+A known harmless key such as `color` or `effort` is unaffected, and so is every
+other client. The change breaks an install that worked. It departs from the freeze, for the
+same security reason as
+[the plugin manifest refusal](#promise-skill-plugin-manifest). A file grim wrote before this
+release stays until the next `grim install`. That run removes it for the skipped
+client, unless you edited the file.
+
+The skip appears as a warning and as an
+entry in [`clients_skipped`](./json-interface.md#clients-skipped).
+
+A grim older than this release still installs such an agent as before, because
+the package carries no feature token. See [the upgrade note](./upgrading.md#upgrade-agent-keys).
 
 ## Known limitations {#limitations}
 

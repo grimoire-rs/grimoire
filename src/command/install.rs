@@ -97,7 +97,10 @@ pub async fn run(ctx: &Context, args: &InstallArgs) -> anyhow::Result<(InstallRe
     // downstream seam reads. Deliberately NOT inside `InstallTarget::parse` —
     // that seam is shared with `grim status`, `grim search` and `grim context`,
     // and a prompt there would make a read-only report ask for hook consent.
-    let policies = super::hook_consent::resolve(ctx, &scope, &lock, args.hook_trust.flag())?;
+    let access = super::access_seam(ctx)?;
+    let policies =
+        super::hook_consent::resolve_native(ctx, &scope, &lock, args.hook_trust.flag(), &access, scope.config_dir())
+            .await?;
     let global = super::global_clients(ctx, scope.scope, &scope.options.clients);
     let target = install_target(&scope, &args.client, &global)?
         .with_hook_policy(policies.hooks)
@@ -106,7 +109,6 @@ pub async fn run(ctx: &Context, args: &InstallArgs) -> anyhow::Result<(InstallRe
     say_clients(ctx, &target);
     ctx.telemetry()
         .record_install_clients(&target, &scope.workspace, scope.scope);
-    let access = super::access_seam(ctx)?;
     let mut state = super::grim(scope_resolution::read_state(&scope).map_err(|e| state_io(&scope.state_path, e)))?
         .exempt(Exempt::InstallGate);
     super::grim(
@@ -419,14 +421,16 @@ async fn dev_install(
     // consent record names nor the digest the lock pins. The policy is still
     // resolved and attached so convergence keeps a hook armed by an earlier
     // `grim install` correctly converged rather than untouched-by-omission.
-    let policies = super::hook_consent::resolve(ctx, scope, &synth, args.hook_trust.flag())?;
+    let access = super::access_seam(ctx)?;
+    let policies =
+        super::hook_consent::resolve_native(ctx, scope, &synth, args.hook_trust.flag(), &access, scope.config_dir())
+            .await?;
     let global = super::global_clients(ctx, scope.scope, &scope.options.clients);
     let target = install_target(scope, &args.client, &global)?
         .with_hook_policy(policies.hooks)
         .with_settings_policy(policies.settings)
         .with_mod_policy(policies.mods);
     say_clients(ctx, &target);
-    let access = super::access_seam(ctx)?;
     let mut state = super::grim(scope_resolution::read_state(scope).map_err(|e| state_io(&scope.state_path, e)))?
         .exempt(Exempt::InstallGate);
     let materializer = DefaultMaterializer;
@@ -596,6 +600,7 @@ pub(crate) fn finish(
         items: outcomes,
         settings,
         abandoned,
+        clients_skipped,
         ..
     } = run;
     let mut entries = Vec::with_capacity(outcomes.len());
@@ -642,12 +647,18 @@ pub(crate) fn finish(
         };
         let armed_for = (reference.kind == crate::oci::ArtifactKind::Hook)
             .then(|| armed.get(&reference.name).cloned().unwrap_or_default());
+        let skipped = clients_skipped
+            .iter()
+            .find(|(kind, name, _)| *kind == reference.kind && *name == reference.name)
+            .map(|(_, _, skipped)| skipped.clone())
+            .unwrap_or_default();
         entries.push(InstallEntry {
             kind: reference.kind,
             name: reference.name,
             target,
             status,
             armed: armed_for,
+            clients_skipped: skipped,
         });
     }
 
@@ -757,6 +768,7 @@ mod tests {
             retained: Vec::new(),
             halted: false,
             kept_beside: std::collections::BTreeSet::new(),
+            clients_skipped: Vec::new(),
         }
     }
 

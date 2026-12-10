@@ -68,7 +68,9 @@ for every client so the identity is consistent everywhere.
 Everything a single vendor understands — Claude's `permissionMode`,
 OpenCode's `temperature`, Copilot's tool restrictions — is authored as a
 `<vendor>.<field>` string key inside `metadata`. The full key tables live
-in the [vendor metadata reference][vendor-agent-registries].
+in the [vendor metadata reference][vendor-agent-registries]. A field grim does
+not type, including an object such as `hooks` or `permission`, is authored as a
+[native key](#native-fields).
 
 ### Override precedence {#override-precedence}
 
@@ -100,24 +102,24 @@ decline.
 
 | Client | Output | What grim projects |
 |---|---|---|
-| [Claude Code][claude-subagents-docs] | `.md` + YAML frontmatter | the canonical format verbatim — a plain agent installs byte-identical (`generated: false`), no provenance comment |
-| [OpenCode][opencode-agents-docs] | `.md`, no frontmatter | `name` dropped (the filename is the identity), `tools` dropped (deprecated upstream), `opencode.*` lifted; provenance comment |
-| [Copilot CLI][copilot-agents-docs] | `.md` + YAML frontmatter | `tools` emitted as a YAML **list**, `copilot.*` lifted; provenance comment |
-| [Codex][codex-subagents-docs] | **TOML** (`<name>.toml`) | body → `developer_instructions`, `tools` dropped with a warning, `codex.*` lifted; `#` provenance |
-| [Cursor][cursor-subagents-docs] | `.md` + YAML frontmatter | `cursor.*` lifted (`model`, `readonly`, `is_background`), `tools` dropped with a warning; provenance comment |
-| [Gemini CLI][gemini-subagents-docs] | `.md` + YAML frontmatter | `gemini.*` lifted (`model`, `temperature`, `max_turns`, `timeout_mins`, `kind`); loaded only when `experimental.enableAgents` is on (the default) |
+| [Claude Code][claude-subagents-docs] | `.md` + YAML frontmatter | the canonical format verbatim — a plain agent installs byte-identical (`generated: false`), no provenance comment; a top-level key that runs commands needs [consent](#verbatim-keys) |
+| [OpenCode][opencode-agents-docs] | `.md`, no frontmatter | `name` dropped (the filename is the identity), `tools` becomes a derived [`permission` block](#derived-permission), `opencode.*` lifted; provenance comment |
+| [Copilot CLI][copilot-agents-docs] | `.md` + YAML frontmatter | `tools` emitted as a YAML **list** (an [unverified limit](#tool-limits)), `copilot.*` lifted; provenance comment |
+| [Codex][codex-subagents-docs] | **TOML** (`<name>.toml`) | body → `developer_instructions`, `tools` dropped with a [warning](#tool-limits), `codex.*` lifted; `#` provenance |
+| [Cursor][cursor-subagents-docs] | `.md` + YAML frontmatter | `cursor.*` lifted (`model`, `readonly`, `is_background`), `tools` dropped with a [warning](#tool-limits); provenance comment |
+| [Gemini CLI][gemini-subagents-docs] | `.md` + YAML frontmatter | `gemini.*` lifted (`model`, `temperature`, `max_turns`, `timeout_mins`, `kind`), `tools` passed as written (an [unverified limit](#tool-limits)); loaded only when `experimental.enableAgents` is on (the default) |
 | [Kiro][kiro-docs] | not supported | agents declined — the Kiro CLI expects an incompatible schema in the same directory ([kiro #8040]) |
 | [Junie][junie-subagents-docs] | `.md` + YAML frontmatter | `tools` emitted as a YAML **list**, `junie.*` lifted (`permissionMode`, `reasoningLevel`, `maxTurns`); an agent whose name does not match `[a-z][a-z0-9_-]*` (a leading digit or a `.`) is skipped for Junie with a warning, never renamed; provenance comment |
 | [Zed][zed-docs] | not supported | agents declined — external agents run over ACP with no installable file |
 | [Amp][amp-docs] | not supported | agents declined — subagents are spawned at runtime with no file format |
-| [Antigravity][antigravity-subagents-docs] | `.md` + YAML frontmatter | `tools` emitted as a YAML **list** (upstream types it `string[]`); nothing lifted — no `antigravity.*` registry yet |
+| [Antigravity][antigravity-subagents-docs] | `.md` + YAML frontmatter | `tools` emitted as a YAML **list** (upstream types it `string[]`, an [unverified limit](#tool-limits)); nothing lifted — no `antigravity.*` registry yet |
 | [Cline][cline-docs] | not supported | agents declined — not rendered by grim yet |
-| [Droid][droid-docs] | `.md` + YAML frontmatter (a custom droid) | `tools` emitted as a YAML **list** of tool ids, `model` verbatim (`inherit` included), `droid.reasoning-effort` lifted to `reasoningEffort`; a name containing `.` is skipped with a warning, and a dotted frontmatter `name` under an accepted binding is written as the binding name; provenance comment |
-| [Goose][goose-agents-docs] | `.md` + YAML frontmatter | `name`, `description` and `model` only, `tools` dropped with a warning; nothing lifted — no `goose.*` registry; provenance comment |
+| [Droid][droid-docs] | `.md` + YAML frontmatter (a custom droid) | `tools` emitted as a YAML **list** of tool ids, `model` verbatim (`inherit` included), `droid.reasoning-effort` lifted to `reasoningEffort`, tool ids an [unverified limit](#tool-limits); a name containing `.` is skipped with a warning, and a dotted frontmatter `name` under an accepted binding is written as the binding name; provenance comment |
+| [Goose][goose-agents-docs] | `.md` + YAML frontmatter | `name`, `description` and `model` only, `tools` dropped with a [warning](#tool-limits); nothing lifted — no `goose.*` registry; provenance comment |
 | [Warp][warp-docs] | not supported | agents declined — agent profiles are Settings-UI-only |
 | [OpenClaw][openclaw-docs] | not supported | agents declined — subagents are runtime-only, nothing on disk |
-| [Kilo][kilo-agents-docs] | `.md` + YAML frontmatter | OpenCode's shape: `name` dropped (the filename is the identity), `tools` dropped with a warning, `kilo.*` lifted; provenance comment |
-| [Qoder][qoder-subagents-docs] | `.md` + YAML frontmatter | Claude Code's format — a plain agent installs byte-identical (`generated: false`); nothing lifted — no `qoder.*` registry yet |
+| [Kilo][kilo-agents-docs] | `.md` + YAML frontmatter | OpenCode's shape: `name` dropped (the filename is the identity), `tools` becomes a derived [`permission` block](#derived-permission), `kilo.*` lifted; provenance comment |
+| [Qoder][qoder-subagents-docs] | `.md` + YAML frontmatter | Claude Code's format — a plain agent installs byte-identical (`generated: false`); nothing lifted — no `qoder.*` registry yet; the same [consent rule](#verbatim-keys) for top-level keys |
 
 The canonical format **is** Claude Code's native subagent format, so a plain
 agent — one with no `<vendor>.<field>` metadata keys — installs for Claude
@@ -212,13 +214,174 @@ grim status                                # shows the agent row
 grim uninstall agent code-reviewer         # removes files + declaration
 ```
 
+## Tool limits per client {#tool-limits}
+
+The common `tools` field limits what an agent may call, but only some clients
+can enforce it. Grim says which, at `grim build` and again at `grim install`.
+Neither warning changes an exit code.
+
+| Clients | What grim writes | Warning |
+|---|---|---|
+| [Claude Code][claude-subagents-docs], [Qoder][qoder-subagents-docs], [Junie][junie-subagents-docs] | the tool list, as a limit | none |
+| [OpenCode][opencode-agents-docs], [Kilo][kilo-agents-docs] | a [derived `permission` block](#derived-permission) | warnings about names that do not translate |
+| [Codex][codex-subagents-docs], [Cursor][cursor-subagents-docs], [Goose][goose-agents-docs] | nothing: the client has no way to limit tools | `agent '<name>' for <client>: cannot limit tools; installed with every tool` |
+| [Copilot CLI][copilot-agents-docs], [Gemini CLI][gemini-subagents-docs], [Droid][droid-docs], [Antigravity][antigravity-subagents-docs] | the tool names as written | `agent '<name>' for <client>: tool names are passed as written; <client> may not limit them` |
+
+For the last row no live run showed whether the client enforces the list, so
+grim hedges instead of claiming a limit. A skill's `claude.disallowed-tools`
+behaves alike. Only Claude applies it, and every other client draws
+`skill '<name>' for <client>: 'claude.disallowed-tools' has no equivalent;
+installed without the limit`. At build the line names the clients together.
+
+## Derived OpenCode and Kilo permissions {#derived-permission}
+
+[OpenCode][opencode-agents-docs] and [Kilo][kilo-agents-docs] dropped the
+`tools` field in favour of a `permission` block. Grim now derives that block
+from the common `tools`, so a limit you wrote for Claude holds there too. It
+applies at project and global scope, and `tools` itself is still not written.
+
+An agent with `tools: Read,Grep` installs for OpenCode with this block:
+
+```yaml
+permission:
+  "*": deny
+  read:
+    "*": allow
+    "*.env": ask
+    "*.env.*": ask
+    "*.env.example": allow
+  grep: allow
+  list: allow
+  todowrite: allow
+  question: allow
+  external_directory: ask
+  doom_loop: ask
+```
+
+The catch-all `"*": deny` comes first because the last matching rule wins.
+The `.env` patterns match OpenCode's own defaults for `read`, so the derived
+block does not open a file OpenCode would have asked about.
+
+Grim always adds four keys beyond your list:
+
+- `todowrite: allow` keeps the todo tool available in sub-sessions.
+- `question: allow` matches Claude, which grants its equivalent unlisted. It
+  widens OpenCode's default `question: deny` for an agent run as the primary.
+- `external_directory: ask` is OpenCode's default for paths outside the
+  project. Without it the catch-all would deny skill files and other
+  directories a Claude agent with `Read` can read.
+- `doom_loop: ask` is OpenCode's default.
+
+`list: allow` is added when `read`, `grep` or `glob` is allowed. OpenCode 1.19
+asks no `list` permission yet, so the key is inert and forward-compatible.
+
+The Kilo block is the same without `external_directory`. Kilo drops the
+catch-all when it checks that key, so a derived `ask` would only narrow Kilo's
+own allow-list.
+
+### How names translate {#derived-permission-names}
+
+| Claude tool | Permission key | Note |
+|---|---|---|
+| `Read` | `read` | written as the `.env` guard above |
+| `Edit`, `Write`, `NotebookEdit`, `MultiEdit` | `edit` | one key for all four; naming only some warns that the key allows the rest |
+| `Glob`, `Grep`, `LS` | `glob`, `grep`, `list` | |
+| `Bash`, `PowerShell` | `bash` | one key for both; naming only one warns |
+| `WebFetch`, `WebSearch` | `webfetch`, `websearch` | |
+| `Agent`, `Task` | `task` | `Agent(reviewer)` also becomes `task: allow`, since OpenCode has no type list |
+| `Skill`, `LSP`, `TodoWrite`, `AskUserQuestion` | `skill`, `lsp`, `todowrite`, `question` | |
+| `mcp__<server>__<tool>` | `<server>_<tool>` | characters outside letters, digits, `_` and `-` become `_` |
+| `mcp__<server>`, `mcp__<server>__*` | `<server>_*` | the whole server |
+
+Four cases warn and never widen:
+
+- A name with no OpenCode key is left out: `agent '<name>': tool '<tool>' has
+  no opencode permission key; left out`.
+- An entry with a specifier, such as `Bash(git *)`, is not translated. The
+  tool stays denied, and the warning names the `native.opencode.permission.<key>` key that
+  allows it.
+- An empty `tools` field derives no block: `agent '<name>': 'tools' is empty;
+  no permission block is derived`.
+- An `mcp__<server>__<tool>` entry whose key equals one the block sets itself
+  is not translated. Examples are `*`, or `doom_loop` from `mcp__doom__loop`. The
+  block keeps its own value, such as `doom_loop: ask`, and the warning names the entry.
+
+### Override or turn it off {#derived-permission-override}
+
+A [native key](#native-fields) edits the derived block. Setting
+`native.opencode.permission.question` to `deny` changes that one key. Setting
+`native.opencode.permission` itself replaces the whole block, and grim derives
+nothing.
+
+A consumer opts out per client with
+`grim config set options.vendors.opencode.derive_permission false`, and
+`options.vendors.kilo.derive_permission` does the same for Kilo. The agent then
+installs without a `permission` block, as before. See [vendor options][config-vendors]. The opt-out acts at the next
+materialization, like the block itself; [Upgrading](./upgrading.md#upgrade-native-keys)
+says how to trigger one.
+
+## Native fields {#native-fields}
+
+A native key carries any harness field grim does not type, for an agent, a
+skill or a rule. The key sits in `metadata` as `native.<client>.<path>`, and
+the value is the YAML the harness expects. A block scalar keeps it exact:
+
+```yaml
+metadata:
+  native.opencode.permission.question: deny
+  native.claude.hooks: |
+    PreToolUse:
+      - matcher: Bash
+        hooks:
+          - type: command
+            command: ./check.sh
+```
+
+The [vendor metadata page][native-keys] has the grammar, the merge rule, the
+quoting rules and the errors. What matters for an agent author:
+
+- A native field lands only in the file of the client it names.
+- A field that makes the client run commands, or that grim cannot classify, is
+  **gated**. The consumer needs `[options.experimental] native_keys` and
+  [workspace consent][hooks-consent], or grim skips that client with a warning.
+- A harmless field installs without either.
+- `grim build` prints one line per field and lists them in `native_fields`.
+  See [`grim build`](./commands.md#build).
+
+## Top-level keys on Claude Code and Qoder {#verbatim-keys}
+
+[Claude Code][claude-subagents-docs] and [Qoder][qoder-subagents-docs] read the
+canonical frontmatter, so grim copies any top-level key it does not model into
+their file as written. A `hooks:` or `mcpServers:` mapping there runs commands
+on the consumer's machine, so grim now applies the native-key gate to it.
+
+- A key that runs commands, such as `hooks`, `mcpServers`, or `permissionMode:
+  bypassPermissions`, needs the flag and consent.
+- A key grim has not classified needs them too.
+- A known harmless key, such as `color` or `effort`, installs as before.
+
+Without both, grim skips the agent for that client and installs it for every
+other one. The warning reads, for example:
+
+<!-- doc-norun: a warning grim prints, not a command -->
+```text
+agent 'reviewer' not installed for claude: top-level key 'hooks' (command-running) needs [options.experimental] native_keys and workspace consent; run 'grim consent allow', or pass --trust-workspace for this run
+```
+<!-- /doc-norun -->
+
+`grim build` warns about each such key and stamps no feature token, so an older
+grim still installs the agent as it always did. The skip shows in the
+`clients_skipped` array of the [install report](./json-interface.md#clients-skipped).
+This is a security tightening of a path that was open before. The steps a
+consumer takes are in [Upgrading](./upgrading.md#upgrade-agent-keys).
+
 ## Limitations {#limitations}
 
-- **Object-valued vendor fields** cannot be authored: the `metadata` map
-  is string-valued by the agentskills contract, so Claude's `mcpServers`
-  and `hooks`, OpenCode's `permission`, and Copilot's `mcp-servers` are
-  not projectable. Add them by editing the installed file (Claude/Copilot)
-  or the client's own config.
+- **Object-valued vendor fields have no typed key.** The `metadata` map is
+  string-valued by the agentskills contract, so Claude's `mcpServers` and
+  `hooks`, OpenCode's `permission` and Copilot's `mcp-servers` are not
+  `<vendor>.<field>` keys. Author them as [native keys](#native-fields), whose
+  value is YAML. Where a field runs commands the consumer must consent.
 - **No support directory.** An agent packs to exactly one file
   (`<name>.md`, or `<name>.toml` for [Codex][codex-subagents-docs]). A
   sibling folder sharing the stem may hold only `README.md`, `logo.png` and
@@ -233,11 +396,10 @@ grim uninstall agent code-reviewer         # removes files + declaration
   agent, so such a body would read a variable or a file into the prompt. At
   global scope grim skips the agent for Kilo with a warning that names the
   token, and reports it `skipped`. Project scope writes the body as published.
-- **[Codex][codex-subagents-docs] `tools` field dropped.** [Codex][codex-subagents-docs]
-  has no native equivalent for the `tools` field. When installing for
-  [Codex][codex-subagents-docs], grim drops `tools` entirely and emits a
-  warning. This is a hard drop, not a projection — no Codex TOML key
-  carries the value.
+- **[Codex][codex-subagents-docs], [Cursor][cursor-subagents-docs] and
+  [Goose][goose-agents-docs] cannot limit tools.** They have no `tools` field.
+  Grim drops it and warns that the agent installs with every tool. See
+  [Tool limits per client](#tool-limits).
 - **[Codex][codex-subagents-docs] agents are TOML, not Markdown.** The
   installed file at `.codex/agents/<name>.toml` (or
   `$CODEX_HOME/agents/<name>.toml` globally) is a TOML document, not a
@@ -279,3 +441,6 @@ grim uninstall agent code-reviewer         # removes files + declaration
 
 <!-- internal -->
 [ref-publishing-md-agent-companions]: ./publishing.md#agent-companions
+[native-keys]: ./vendor-metadata.md#native-keys
+[hooks-consent]: ./hooks.md#consent
+[config-vendors]: ./configuration.md#options-vendors

@@ -2463,7 +2463,14 @@ def test_global_moved_root_install_report_names_the_abandoned_entry(
     assert "mv-inst" in entry["pointer"], entry
     [row] = [r for r in report["items"] if r["name"] == "mv-inst"]
     # The row the 0.15.1 release prints for the same steps.
-    assert set(row) == {"kind", "name", "target", "status", "armed"}, row
+    assert set(row) == {
+        "kind",
+        "name",
+        "target",
+        "status",
+        "armed",
+        "clients_skipped",
+    }, row
     assert (row["kind"], row["name"], row["status"], row["armed"]) == (
         "mcp",
         "mv-inst",

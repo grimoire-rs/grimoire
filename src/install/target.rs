@@ -20,6 +20,7 @@
 //! *next* run "detect" every client — a fallback that manufactures its own
 //! detection signal, unrecoverably.
 
+use super::native::{Landing, RenderContext, RenderVendorOptions};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -98,6 +99,9 @@ pub struct InstallTarget {
     /// The resolved scope's `[options.vendors.opencode].plugin_api`, the one
     /// host declaration a mod write reads. Set by [`Self::parse`] only.
     plugin_api: Option<String>,
+    /// The resolved scope's `[options.vendors.<name>].derive_permission`
+    /// values, for the clients that set one. Set by [`Self::parse`] only.
+    derive_permission: Vec<(ClientTarget, bool)>,
     /// `$GRIM_HOME`, the one input a hook destination needs that a client
     /// layout does not (C-106): a hook payload is machine-local at both scopes
     /// (invariant I1), so [`Self::path_for`] routes `Hook` under it.
@@ -143,6 +147,7 @@ impl InstallTarget {
             settings_policy: None,
             mod_policy: None,
             plugin_api: None,
+            derive_permission: Vec::new(),
             grim_home: crate::env::grim_home(),
         }
     }
@@ -277,6 +282,10 @@ impl InstallTarget {
             settings_policy: None,
             mod_policy: None,
             plugin_api: super::mod_phase::plugin_api(vendors).map(str::to_owned),
+            derive_permission: vendors
+                .iter()
+                .filter_map(|(name, options)| Some((name.parse::<ClientTarget>().ok()?, options.derive_permission()?)))
+                .collect(),
             grim_home: crate::env::grim_home(),
         })
     }
@@ -448,6 +457,34 @@ impl InstallTarget {
     /// pull each other into the pool.
     fn lands_in_pool(&self, client: ClientTarget, name: &str) -> bool {
         self.path_for(client, ArtifactKind::Skill, name) == self.pool_path(name)
+    }
+
+    /// What a renderer needs for `client` writing `kind` `name` to `dest`:
+    /// the vendor options, and whether `dest` is the shared pool path
+    /// (spec C14). `native_active` is the manifest's `native-keys` token.
+    pub fn render_context(
+        &self,
+        client: ClientTarget,
+        kind: ArtifactKind,
+        name: &str,
+        dest: &Path,
+        native_active: bool,
+    ) -> RenderContext {
+        let landing = if kind == ArtifactKind::Skill && dest == self.pool_path(name) {
+            Landing::SharedPool
+        } else {
+            Landing::OwnDirectory
+        };
+        let derive_permission = self
+            .derive_permission
+            .iter()
+            .find(|(c, _)| *c == client)
+            .map(|(_, v)| *v);
+        RenderContext {
+            native_active,
+            options: RenderVendorOptions { derive_permission },
+            landing,
+        }
     }
 
     /// The shared pool path for skill `name` at this target's scope.

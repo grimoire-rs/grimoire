@@ -45,6 +45,7 @@
 //! `$OPENCLAW_STATE_DIR` and `$OPENCLAW_HOME` **are** honored for the global
 //! root, state dir first ([`openclaw_root`]).
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -121,9 +122,9 @@ impl Vendor for OpenClawVendor {
         scope_root(workspace, scope).join("agents").join(format!("{name}.md"))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Universal shape (registry empty; verbatim fast path for a plain skill).
-        render::render_skill_doc(doc, self)
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -131,12 +132,18 @@ impl Vendor for OpenClawVendor {
         _parsed: &ParsedRule,
         _scope: ConfigScope,
         _pinned: &str,
+        _ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: rules are skipped at the `kind_support` gate.
         Ok(None)
     }
 
-    fn agent_index(&self, _parsed: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        _parsed: &ParsedAgent,
+        _pinned: &str,
+        _ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: agents are skipped at the `kind_support` gate.
         Ok(None)
     }

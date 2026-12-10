@@ -68,7 +68,8 @@ pub async fn run(ctx: &Context, args: &RevokeArgs) -> anyhow::Result<(HookConsen
             // convergence — see the module doc's "does not disarm anything
             // by itself".
             tracing::warn!(
-                "consent revoked; run `{} install` to disarm these hooks",
+                "consent revoked; run `{} install` to disarm these hooks and to remove what the \
+                 native fields of skills, rules and agents it covered installed",
                 scope.invocation
             );
             // The store is only read: a missing or unusable one names nothing.

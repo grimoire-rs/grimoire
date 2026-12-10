@@ -12,6 +12,7 @@
 //! verbatim; a rule carrying tool-namespaced metadata is re-rendered to
 //! the cleaned canonical shape (foreign vendor keys dropped).
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -587,8 +588,8 @@ impl Vendor for ClaudeVendor {
         Some((format!("/mcpServers/{name}"), serde_json::Value::Object(entry)))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
-        render::render_skill_doc(doc, self)
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -596,21 +597,27 @@ impl Vendor for ClaudeVendor {
         parsed: &ParsedRule,
         _scope: ConfigScope,
         _pinned: &str,
+        ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // A plain rule installs verbatim (`paths:` is native). Only a rule
         // carrying tool-namespaced metadata is re-rendered: own-namespace
         // keys lift (none known today — unknown ones warn), foreign vendor
         // keys drop, plain keys stay.
-        render::render_rule_canonical(parsed, self)
+        render::render_rule_canonical(parsed, self, ctx)
     }
 
-    fn agent_index(&self, parsed: &ParsedAgent, _pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        _pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // The canonical agent format IS Claude's native subagent format: a
         // plain agent installs verbatim. Only an agent carrying
         // tool-namespaced metadata is re-rendered — own-namespace keys lift
         // (a `claude.model`/`claude.tools` key silently overrides the
         // projected common field), foreign vendor keys drop.
-        render::render_agent_canonical(parsed, self, CLAUDE_AGENT_OVERRIDES)
+        render::render_agent_canonical(parsed, self, CLAUDE_AGENT_OVERRIDES, ctx)
     }
 
     // **No `sync_config` override.** Hook convergence deliberately does *not*
@@ -1076,7 +1083,10 @@ mod tests {
         // String passthrough — Claude's native `allowed-tools` is a
         // comma-separated string, never comma-split into a YAML list.
         let doc = "---\nname: s\ndescription: d\nmetadata:\n  claude.allowed-tools: \"Bash(git:*), Read\"\n---\nbody\n";
-        let out = ClaudeVendor.skill_index(doc).unwrap().unwrap();
+        let out = ClaudeVendor
+            .skill_index(doc, &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(
             out.document.contains("allowed-tools: Bash(git:*), Read"),
             "{}",
@@ -1151,14 +1161,19 @@ mod tests {
     #[test]
     fn agent_index_plain_agent_is_verbatim() {
         let doc = "---\nname: code-reviewer\ndescription: d\nmodel: sonnet\ntools: Read,Grep\n---\nbody\n";
-        let out = ClaudeVendor.agent_index(&parsed_agent(doc), "p").unwrap();
+        let out = ClaudeVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap();
         assert!(out.is_none(), "canonical == native ⇒ verbatim fast path");
     }
 
     #[test]
     fn agent_index_lifts_typed_fields_and_overrides_common() {
         let doc = "---\nname: code-reviewer\ndescription: d\nmodel: sonnet\nmetadata:\n  claude.model: opus\n  claude.max-turns: \"12\"\n  claude.background: \"true\"\n  claude.skills: \"a, b\"\n  opencode.temperature: \"0.2\"\n---\nbody\n";
-        let out = ClaudeVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = ClaudeVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         // The vendor key overrides the projected common field — silently.
         assert!(out.document.contains("model: opus"), "{}", out.document);
         assert!(!out.document.contains("sonnet"));
@@ -1181,7 +1196,10 @@ mod tests {
     #[test]
     fn skill_render_lifts_background_bool() {
         let doc = "---\nname: s\ndescription: d\nmetadata:\n  claude.context: fork\n  claude.background: \"false\"\n---\nbody\n";
-        let out = ClaudeVendor.skill_index(doc).unwrap().unwrap();
+        let out = ClaudeVendor
+            .skill_index(doc, &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(out.document.contains("background: false"), "{}", out.document);
         assert!(out.warnings.is_empty(), "known key must not warn: {:?}", out.warnings);
     }
@@ -1189,19 +1207,33 @@ mod tests {
     #[test]
     fn agent_index_lifts_omit_claude_md_and_rejects_bad_bool() {
         let doc = "---\nname: code-reviewer\ndescription: d\nmetadata:\n  claude.omit-claude-md: \"true\"\n---\nbody\n";
-        let out = ClaudeVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = ClaudeVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(out.document.contains("omitClaudeMd: true"), "{}", out.document);
         let bad = "---\nname: code-reviewer\ndescription: d\nmetadata:\n  claude.omit-claude-md: sometimes\n---\n";
-        assert!(ClaudeVendor.agent_index(&parsed_agent(bad), "p").is_err());
+        assert!(
+            ClaudeVendor
+                .agent_index(&parsed_agent(bad), "p", &RenderContext::default())
+                .is_err()
+        );
     }
 
     #[test]
     fn agent_index_lifts_auto_compact_window_and_rejects_non_integer() {
         let doc = "---\nname: a\ndescription: d\nmetadata:\n  claude.auto-compact-window: \"200000\"\n---\nbody\n";
-        let out = ClaudeVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = ClaudeVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(out.document.contains("autoCompactWindow: 200000"), "{}", out.document);
         let bad = "---\nname: a\ndescription: d\nmetadata:\n  claude.auto-compact-window: 200k\n---\n";
-        assert!(ClaudeVendor.agent_index(&parsed_agent(bad), "p").is_err());
+        assert!(
+            ClaudeVendor
+                .agent_index(&parsed_agent(bad), "p", &RenderContext::default())
+                .is_err()
+        );
     }
 
     #[test]
@@ -1210,7 +1242,10 @@ mod tests {
         // grim must not hard-fail a value the vendor accepts.
         let doc = "---\nname: a\ndescription: d\nmetadata:\n  claude.permission-mode: manual\n---\nbody\n";
         let parsed = crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("a.md")).unwrap();
-        let out = ClaudeVendor.agent_index(&parsed, "p").unwrap().unwrap();
+        let out = ClaudeVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(out.document.contains("permissionMode: manual"), "{}", out.document);
     }
 
@@ -1222,7 +1257,12 @@ mod tests {
             "---\nname: a\ndescription: d\nmetadata:\n  claude.color: mauve\n---\n",
         ] {
             let parsed = crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("a.md")).unwrap();
-            assert!(ClaudeVendor.agent_index(&parsed, "p").is_err(), "{doc}");
+            assert!(
+                ClaudeVendor
+                    .agent_index(&parsed, "p", &RenderContext::default())
+                    .is_err(),
+                "{doc}"
+            );
         }
     }
 

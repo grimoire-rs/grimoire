@@ -69,6 +69,7 @@ use std::collections::BTreeSet;
 
 use super::consent::{self, Consent, ConsentRecord, DeclaredKeys, consent_key_for, keys_of};
 use super::trust::{Arming, ArmingQuery, GrantSource, Interactivity, NotArmedReason, is_loopback};
+use crate::install::native::NativeField;
 
 /// The invocation-level hook arming policy: the feature flag, the
 /// per-invocation escape, whether grim may ask, the resolved scope and
@@ -145,6 +146,13 @@ pub struct HookPolicy {
     /// global from project, so a caller with a resolved scope sets it through
     /// [`Self::naming`] for a `--config` run.
     invocation: Invocation,
+    /// The policy for the native fields of skills, rules and agents, carried
+    /// beside the hook policy because every mutating command already attaches
+    /// that one to its target. `None` on the native policy itself.
+    native: Option<Box<HookPolicy>>,
+    /// Why `GRIM_HOME` may not supply a consent record, set on the native
+    /// policy only: a record the repository could carry answers for nobody.
+    home_refusal: Option<crate::install::hook_registrar::ArmRefusal>,
 }
 
 /// What a remedy that repeats `--trust-workspace` says the flag also does.
@@ -190,6 +198,8 @@ impl HookPolicy {
             granted_now: false,
             declined_now: false,
             added_now: BTreeSet::new(),
+            native: None,
+            home_refusal: None,
             invocation: match scope {
                 ConfigScope::Global => Invocation::GLOBAL,
                 ConfigScope::Project => Invocation::WALKED,
@@ -229,8 +239,81 @@ impl HookPolicy {
     /// Name `grim` in every remedy a convergence under this policy prints.
     #[must_use]
     pub fn naming(mut self, grim: Invocation) -> Self {
+        if let Some(native) = self.native.as_deref_mut() {
+            native.invocation = grim.clone();
+        }
         self.invocation = grim;
         self
+    }
+
+    /// Carry the native-field policy beside this one.
+    #[must_use]
+    pub fn with_native(mut self, native: HookPolicy) -> Self {
+        self.native = Some(Box::new(native));
+        self
+    }
+
+    /// Refuse every native verdict, a repo-resident record being no consent:
+    /// `consented` is dropped so nothing can arm from it either.
+    pub fn refuse_home(&mut self, refusal: crate::install::hook_registrar::ArmRefusal) {
+        self.home_refusal = Some(refusal);
+        self.consented.clear();
+    }
+
+    /// The native-field policy, `None` when no mutating boundary attached one.
+    pub fn native(&self) -> Option<&HookPolicy> {
+        self.native.as_deref()
+    }
+
+    /// [`Self::native`], to fold an accepted answer into it.
+    pub fn native_mut(&mut self) -> Option<&mut HookPolicy> {
+        self.native.as_deref_mut()
+    }
+
+    /// Whether native keys may reach a client at all: `[options.experimental]
+    /// native_keys` is on. Only meaningful on the native policy.
+    pub fn native_enabled(&self) -> bool {
+        self.feature_enabled
+    }
+
+    /// The decision for one skill, rule or agent package whose content holds
+    /// gated native fields, on the same ladder as every gated kind.
+    ///
+    /// `entry` is the record entry, `None` for a path source: no record can
+    /// name it, so only `--trust-workspace` (or global scope) arms it. A
+    /// registry package is covered when the record holds its exact entry, so a
+    /// version that adds a gated field is a new question.
+    pub fn native_verdict(&self, entry: Option<&str>, registry: Option<&str>) -> Arming {
+        // The refusal outranks the flag pair; only a flag that is off reads first.
+        if let Some(refusal) = self.home_refusal
+            && self.feature_enabled
+        {
+            return Arming::NotArmed(NotArmedReason::GrimHomeRefused(refusal));
+        }
+        let covered = entry.is_some_and(|key| self.consented.contains(key));
+        let own_answer = covered.then_some(Consent::Granted);
+        let base = super::trust::arming(&ArmingQuery {
+            feature_enabled: self.feature_enabled,
+            flag: self.flag,
+            scope: self.scope,
+            insecure_transport: registry.is_some_and(|locator| self.insecure_transport(locator)),
+            consent: own_answer.as_ref().unwrap_or(&self.consent),
+            interactivity: self.interactivity,
+        });
+        match base {
+            // A path source cannot be recorded, so it is never asked about.
+            Arming::ConsentRequired if entry.is_none() => Arming::NotArmed(NotArmedReason::NoTtyToAsk),
+            Arming::Armed(GrantSource::WorkspaceConsent) if !covered => Arming::NotArmed(if entry.is_none() {
+                NotArmedReason::NoTtyToAsk
+            } else {
+                NotArmedReason::ConsentDrifted
+            }),
+            Arming::ConsentRequired if self.declined_now => Arming::NotArmed(NotArmedReason::ConsentDeclined),
+            Arming::Armed(GrantSource::WorkspaceConsent) if self.granted_now => {
+                Arming::Armed(GrantSource::ConsentPrompt)
+            }
+            other => other,
+        }
     }
 
     /// This policy with the flag pair withheld, so the consent record alone
@@ -430,10 +513,132 @@ impl HookPolicy {
     }
 }
 
+/// The `reason` slug an install report gives a client skipped for its native
+/// fields: the arming cause, spelled as `grim status` spells it.
+pub fn native_reason_slug(reason: NotArmedReason) -> &'static str {
+    match reason {
+        NotArmedReason::FeatureOff => "feature-flag-off",
+        NotArmedReason::ConsentDrifted => "consent-drifted",
+        NotArmedReason::FlagDenied
+        | NotArmedReason::InsecureTransport
+        | NotArmedReason::NoTtyToAsk
+        | NotArmedReason::ConsentDeclined => "workspace-not-consented",
+        NotArmedReason::GrimHomeRefused(refusal) => crate::command::status::cause_from_refusal(refusal).as_str(),
+    }
+}
+
+/// The warning for a (package, client) pair whose gated native `fields` were
+/// not installed: the flag message when the feature is off, else the consent
+/// message of the strongest class among the fields.
+pub fn native_skip_message(
+    kind: ArtifactKind,
+    name: &str,
+    client: &str,
+    fields: &[NativeField],
+    reason: NotArmedReason,
+    path_source: bool,
+    grim: &Invocation,
+) -> String {
+    use crate::install::native::NativeClass;
+    let name = crate::oci::text::registry_text(name);
+    let list = fields
+        .iter()
+        .map(|f| format!("'{}'", f.field.escape_debug()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let many = fields.len() > 1;
+    // A top-level agent key copied as authored carries no `native.` key.
+    if kind == ArtifactKind::Agent && fields.iter().all(|f| !f.key.starts_with("native.")) {
+        return verbatim_skip_message(&name, client, fields, reason, path_source, grim);
+    }
+    let subject = if many { "native fields" } else { "native field" };
+    let head = format!("{kind} '{name}' not installed for {client}: {subject} {list}");
+    if let NotArmedReason::GrimHomeRefused(refusal) = reason {
+        return format!("{head}; {}", home_refusal_message(refusal, grim));
+    }
+    if reason == NotArmedReason::FeatureOff {
+        let classes = fields
+            .iter()
+            .map(|f| f.class.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
+            .join(", ");
+        return format!(
+            "{head} ({classes}) needs [options.experimental] native_keys; \
+             set it with '{grim} config set options.experimental.native_keys true'"
+        );
+    }
+    let running = fields.iter().any(|f| f.class == NativeClass::CommandRunning);
+    let need = if running {
+        let verb = if many { "make" } else { "makes" };
+        format!("{head} {verb} {client} run commands and needs workspace consent")
+    } else {
+        let verb = if many { "are" } else { "is" };
+        format!("{head} {verb} not classified by this grim and needs workspace consent")
+    };
+    let tail = match reason {
+        NotArmedReason::FlagDenied => "--no-trust-workspace was passed for this run".to_string(),
+        NotArmedReason::InsecureTransport => "its registry is reached over plain HTTP, so its digest pin cannot be \
+                                              trusted; serve it over HTTPS or pass --trust-workspace"
+            .to_string(),
+        _ if path_source => "a path source cannot be consented, pass --trust-workspace for this run".to_string(),
+        _ if running => format!("run '{grim} consent allow', or pass --trust-workspace for this run"),
+        _ => format!(
+            "run '{grim} consent allow', and file an issue at https://github.com/grimoire-rs/grimoire/issues \
+             so the field gets classified"
+        ),
+    };
+    format!("{need}; {tail}")
+}
+
+/// The skip line for top-level agent keys a Claude or Qoder file would carry
+/// as authored.
+fn verbatim_skip_message(
+    name: &str,
+    client: &str,
+    fields: &[NativeField],
+    reason: NotArmedReason,
+    path_source: bool,
+    grim: &Invocation,
+) -> String {
+    let keys = fields
+        .iter()
+        .map(|f| format!("'{}' ({})", f.field.escape_debug(), f.class.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let subject = if fields.len() > 1 {
+        "top-level keys"
+    } else {
+        "top-level key"
+    };
+    let tail = match reason {
+        NotArmedReason::GrimHomeRefused(refusal) => home_refusal_message(refusal, grim),
+        NotArmedReason::FlagDenied => "--no-trust-workspace was passed for this run".to_string(),
+        NotArmedReason::InsecureTransport => "its registry is reached over plain HTTP, so its digest pin cannot be \
+                                              trusted; serve it over HTTPS or pass --trust-workspace"
+            .to_string(),
+        NotArmedReason::FeatureOff => {
+            format!("set it with '{grim} config set options.experimental.native_keys true'")
+        }
+        _ if path_source => "a path source cannot be consented, pass --trust-workspace for this run".to_string(),
+        _ => format!("run '{grim} consent allow', or pass --trust-workspace for this run"),
+    };
+    format!(
+        "agent '{name}' not installed for {client}: {subject} {keys} needs [options.experimental] native_keys \
+         and workspace consent; {tail}"
+    )
+}
+
 const PATH_HOOK: &str = "a path-sourced hook has no pinned registry and never arms";
 const PATH_SETTINGS: &str = "a path-sourced settings package has no pinned registry and never applies";
 const PATH_MOD: &str = "a path-sourced mod has no pinned registry and never writes";
 const PATH_REMEDY: &str = "publish it with `grim release` and declare it by its registry reference";
+
+/// The sentence for a `GRIM_HOME` that may not carry a consent record.
+fn home_refusal_message(refusal: crate::install::hook_registrar::ArmRefusal, grim: &Invocation) -> String {
+    crate::command::status::cause_from_refusal(refusal).message(grim)
+}
 
 /// The remedy sentence for one [`NotArmedReason`].
 ///
@@ -471,6 +676,7 @@ pub fn not_armed_message(kind: ArtifactKind, reason: NotArmedReason, grim: &Invo
         NotArmedReason::ConsentDeclined => format!(
             "hook consent for this workspace was declined; run `{grim} consent allow` or pass --trust-hooks to arm them"
         ),
+        NotArmedReason::GrimHomeRefused(refusal) => home_refusal_message(refusal, grim),
     }
 }
 
@@ -499,6 +705,7 @@ fn mod_not_written_message(reason: NotArmedReason, grim: &Invocation) -> String 
             "mod consent for this workspace was declined; \
              run `{grim} consent allow` or pass --trust-workspace to write them"
         ),
+        NotArmedReason::GrimHomeRefused(refusal) => home_refusal_message(refusal, grim),
     }
 }
 
@@ -529,6 +736,7 @@ fn settings_not_applied_message(reason: NotArmedReason, grim: &Invocation) -> St
             "settings consent for this workspace was declined; \
              run `{grim} consent allow` or pass --trust-workspace to apply them"
         ),
+        NotArmedReason::GrimHomeRefused(refusal) => home_refusal_message(refusal, grim),
     }
 }
 
@@ -601,6 +809,15 @@ impl ConsentPolicies {
             declared: mod_keys,
             ..hooks.clone()
         };
+        let native_keys = consent::native_keys_of(declared);
+        let native = HookPolicy {
+            feature_enabled: inputs.flags.native_keys_enabled(),
+            kind: ArtifactKind::Agent,
+            consent: consent::evaluate(record, inputs.workspace, &native_keys),
+            declared: native_keys,
+            ..hooks.clone()
+        };
+        let hooks = hooks.with_native(native);
         Self {
             hooks,
             mods,
@@ -611,7 +828,10 @@ impl ConsentPolicies {
 
     /// Whether either kind's feature flag is on.
     pub fn any_feature_enabled(&self) -> bool {
-        self.hooks.feature_enabled() || self.settings.feature_enabled() || self.mods.feature_enabled()
+        self.hooks.feature_enabled()
+            || self.settings.feature_enabled()
+            || self.mods.feature_enabled()
+            || self.hooks.native().is_some_and(HookPolicy::native_enabled)
     }
 
     /// Fold an accepted answer into the kinds it added an entry for: `recorded` is
@@ -626,6 +846,11 @@ impl ConsentPolicies {
         }
         if adds(ArtifactKind::Mod) {
             self.mods.adopt_consent(recorded.clone());
+        }
+        if consent::NATIVE_KINDS.iter().any(|kind| adds(*kind))
+            && let Some(native) = self.hooks.native.as_deref_mut()
+        {
+            native.adopt_consent(recorded.clone());
         }
         if adds(ArtifactKind::Hook) {
             self.hooks.adopt_consent(recorded);
@@ -664,6 +889,9 @@ impl ConsentPolicies {
         self.hooks.record_decline();
         self.settings.record_decline();
         self.mods.record_decline();
+        if let Some(native) = self.hooks.native.as_deref_mut() {
+            native.record_decline();
+        }
     }
 
     /// Add the bindings each kind's lock declares; only these may arm.
@@ -1591,6 +1819,7 @@ mod tests {
                 hooks: true,
                 settings: true,
                 mods: self.mods,
+                ..Default::default()
             };
             let record = self.record.map(|keys| ConsentRecord {
                 v: consent::ConsentVersion::V2,
@@ -1812,6 +2041,197 @@ mod tests {
         assert_eq!(
             run.mods.verdict("band", &band()),
             Some(Arming::Armed(GrantSource::ConsentPrompt))
+        );
+    }
+
+    const NATIVE_ENTRY: &str = "nk@ghcr.io/acme/nk#claude.hooks";
+
+    fn native_policy(native_keys: bool, flag: Option<bool>, record: Option<&[&str]>, declared: &[&str]) -> HookPolicy {
+        let workspace = Path::new("/w/proj");
+        let flags = ExperimentalOptions {
+            native_keys,
+            ..Default::default()
+        };
+        let record = record.map(|keys| ConsentRecord {
+            v: consent::ConsentVersion::V2,
+            workspace: workspace.to_path_buf(),
+            sources: keys.iter().map(ToString::to_string).collect(),
+            consented_at: "2026-11-04T10:00:00Z".to_string(),
+        });
+        let inputs = ConsentInputs {
+            flags: &flags,
+            flag,
+            interactivity: Interactivity::NonInteractive,
+            scope: ConfigScope::Project,
+            workspace,
+            registries: &[],
+        };
+        let declared = DeclaredKeys::from([(ArtifactKind::Agent, declared.iter().map(ToString::to_string).collect())]);
+        ConsentPolicies::new(&inputs, record.as_ref(), &declared)
+            .hooks
+            .native()
+            .cloned()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_native_entry_the_record_names_is_armed_and_a_changed_one_is_drifted() {
+        let policy = native_policy(true, None, Some(&[NATIVE_ENTRY]), &[NATIVE_ENTRY]);
+        assert_eq!(
+            policy.native_verdict(Some(NATIVE_ENTRY), Some("ghcr.io")),
+            Arming::Armed(GrantSource::WorkspaceConsent)
+        );
+
+        let wider = "nk@ghcr.io/acme/nk#claude.hooks,claude.mcpServers";
+        let policy = native_policy(true, None, Some(&[NATIVE_ENTRY]), &[wider]);
+        assert_eq!(
+            policy.native_verdict(Some(wider), Some("ghcr.io")),
+            Arming::NotArmed(NotArmedReason::ConsentDrifted),
+            "a new gated field is a new question"
+        );
+    }
+
+    #[test]
+    fn a_native_package_with_no_record_and_no_flag_is_not_armed() {
+        let policy = native_policy(true, None, None, &[NATIVE_ENTRY]);
+        let verdict = policy.native_verdict(Some(NATIVE_ENTRY), Some("ghcr.io"));
+        assert!(
+            matches!(verdict, Arming::ConsentRequired | Arming::NotArmed(_)),
+            "{verdict:?}"
+        );
+        assert!(!matches!(verdict, Arming::Armed(_)));
+    }
+
+    #[test]
+    fn the_run_flag_pair_answers_for_a_path_source_in_both_directions() {
+        let on = native_policy(true, Some(true), None, &[]);
+        assert!(matches!(on.native_verdict(None, None), Arming::Armed(_)));
+
+        let off = native_policy(true, Some(false), Some(&[NATIVE_ENTRY]), &[]);
+        assert_eq!(
+            off.native_verdict(Some(NATIVE_ENTRY), None),
+            Arming::NotArmed(NotArmedReason::FlagDenied),
+            "an explicit deny outranks the record"
+        );
+    }
+
+    #[test]
+    fn a_path_source_is_never_armed_by_the_record() {
+        let policy = native_policy(true, None, Some(&[NATIVE_ENTRY]), &[NATIVE_ENTRY]);
+        assert_eq!(
+            policy.native_verdict(None, None),
+            Arming::NotArmed(NotArmedReason::NoTtyToAsk)
+        );
+    }
+
+    #[test]
+    fn a_refused_home_outranks_the_record_and_the_run_flag() {
+        use crate::install::hook_registrar::ArmRefusal;
+        for flag in [None, Some(true)] {
+            let mut policy = native_policy(true, flag, Some(&[NATIVE_ENTRY]), &[NATIVE_ENTRY]);
+            policy.refuse_home(ArmRefusal::GrimHomeInWorkspace);
+            assert_eq!(
+                policy.native_verdict(Some(NATIVE_ENTRY), None),
+                Arming::NotArmed(NotArmedReason::GrimHomeRefused(ArmRefusal::GrimHomeInWorkspace)),
+                "{flag:?}"
+            );
+            assert_eq!(
+                native_reason_slug(NotArmedReason::GrimHomeRefused(ArmRefusal::GrimHomeInWorkspace)),
+                "grim-home-in-workspace"
+            );
+        }
+    }
+
+    #[test]
+    fn the_feature_flag_off_answers_before_the_record() {
+        let policy = native_policy(false, Some(true), Some(&[NATIVE_ENTRY]), &[NATIVE_ENTRY]);
+        assert_eq!(
+            policy.native_verdict(Some(NATIVE_ENTRY), None),
+            Arming::NotArmed(NotArmedReason::FeatureOff)
+        );
+    }
+
+    fn field(client: crate::install::client_target::ClientTarget, name: &str, class: NativeClass) -> NativeField {
+        NativeField {
+            client,
+            kind: ArtifactKind::Agent,
+            key: format!("native.{client}.{name}"),
+            field: name.to_string(),
+            class,
+        }
+    }
+
+    use crate::install::native::NativeClass;
+
+    #[test]
+    fn the_skip_message_names_what_the_field_does_and_the_remedy() {
+        let grim = Invocation::WALKED;
+        let claude = crate::install::client_target::ClientTarget::Claude;
+        let running = [field(claude, "hooks", NativeClass::CommandRunning)];
+        let unknown = [field(claude, "frobnicate", NativeClass::Unknown)];
+
+        let text = native_skip_message(
+            ArtifactKind::Agent,
+            "nk",
+            "claude",
+            &running,
+            NotArmedReason::NoTtyToAsk,
+            false,
+            &grim,
+        );
+        assert!(
+            text.contains("run commands") && text.contains("consent allow"),
+            "{text}"
+        );
+
+        let text = native_skip_message(
+            ArtifactKind::Agent,
+            "nk",
+            "claude",
+            &unknown,
+            NotArmedReason::NoTtyToAsk,
+            false,
+            &grim,
+        );
+        assert!(
+            text.contains("not classified") && !text.contains("run commands"),
+            "{text}"
+        );
+
+        let text = native_skip_message(
+            ArtifactKind::Agent,
+            "nk",
+            "claude",
+            &running,
+            NotArmedReason::FeatureOff,
+            false,
+            &grim,
+        );
+        assert!(text.contains("options.experimental.native_keys"), "{text}");
+
+        let text = native_skip_message(
+            ArtifactKind::Agent,
+            "nk",
+            "claude",
+            &running,
+            NotArmedReason::FlagDenied,
+            false,
+            &grim,
+        );
+        assert!(text.contains("--no-trust-workspace"), "{text}");
+
+        let text = native_skip_message(
+            ArtifactKind::Agent,
+            "nk",
+            "claude",
+            &running,
+            NotArmedReason::NoTtyToAsk,
+            true,
+            &grim,
+        );
+        assert!(
+            text.contains("--trust-workspace") && !text.contains("consent allow"),
+            "{text}"
         );
     }
 }

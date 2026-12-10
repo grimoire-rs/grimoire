@@ -16,6 +16,7 @@
 //! Skills, rules, agents and the global MCP entry live-verified 2026-09-27
 //! against Copilot CLI 1.0.88 (`research_upstream_copilot_20260927.md`).
 
+use crate::install::native::RenderContext;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -558,8 +559,8 @@ impl Vendor for CopilotVendor {
         root.join(format!("{name}.md"))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
-        render::render_skill_doc(doc, self)
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -567,12 +568,27 @@ impl Vendor for CopilotVendor {
         parsed: &ParsedRule,
         _scope: ConfigScope,
         pinned: &str,
+        ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
-        let projection = render::project_rule(&parsed.frontmatter, self)?;
+        let projection = render::project_rule_with(&parsed.frontmatter, self, ctx)?;
 
         let mut document = String::new();
         let apply_to = parsed.frontmatter.paths.join(",");
-        if !apply_to.is_empty() || !projection.lifted.is_empty() {
+        let mut warnings = projection.warnings;
+        if !projection.native.is_empty() {
+            // Native keys leave the hand-written block: serialize the merged mapping.
+            let mut mapping = serde_yaml::Mapping::new();
+            if !apply_to.is_empty() {
+                mapping.insert("applyTo".into(), apply_to.into());
+            }
+            for (native, value) in projection.lifted {
+                mapping.insert(native.into(), value);
+            }
+            projection.native.merge_into(&mut mapping, &mut warnings);
+            document.push_str("---\n");
+            document.push_str(&projection.native.serialize(&mapping)?);
+            document.push_str("---\n");
+        } else if !apply_to.is_empty() || !projection.lifted.is_empty() {
             document.push_str("---\n");
             if !apply_to.is_empty() {
                 // Quoted: a glob's leading `*` would otherwise read as a
@@ -588,13 +604,15 @@ impl Vendor for CopilotVendor {
         }
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
-        Ok(Some(RenderedDoc {
-            document,
-            warnings: projection.warnings,
-        }))
+        Ok(Some(RenderedDoc { document, warnings }))
     }
 
-    fn agent_index(&self, parsed: &ParsedAgent, pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Copilot agents are always a transform: `name` + `description` +
         // `model` emit natively (custom-agent frontmatter documents
         // `model`; a `copilot.model` key overrides it — the escape hatch
@@ -602,7 +620,7 @@ impl Vendor for CopilotVendor {
         // comma string becomes the YAML list Copilot reads (a
         // `copilot.tools` key overrides it). Emit order is deterministic:
         // name, description, model, tools.
-        let projection = render::project_agent(&parsed.frontmatter, self)?;
+        let projection = render::project_agent_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         let mut natives: Vec<(&'static str, serde_yaml::Value)> = vec![
@@ -616,16 +634,23 @@ impl Vendor for CopilotVendor {
             natives.push(("model", serde_yaml::Value::String(model.to_string())));
         }
         if let Some(tools) = &projection.cleaned.tools {
+            if !projection.lifted.iter().any(|(key, _)| *key == "tools") {
+                warnings.push(render::tools_unverified_warning(
+                    projection.cleaned.name.as_str(),
+                    self.name(),
+                ));
+            }
             natives.push(("tools", render::comma_list_value(tools)));
         }
 
         let mut document = render::agent_frontmatter_block(
             natives,
             projection.lifted,
+            &projection.native,
             self.name(),
             COPILOT_AGENT_OVERRIDES,
             &mut warnings,
-        );
+        )?;
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
         Ok(Some(RenderedDoc { document, warnings }))
@@ -1010,7 +1035,12 @@ mod tests {
     fn rule_index_maps_paths_to_apply_to() {
         let doc = "---\npaths:\n  - \"**/*.rs\"\n  - \"Cargo.toml\"\n---\n# Rust Style\n\nUse 4 spaces.\n";
         let out = CopilotVendor
-            .rule_index(&parsed(doc), ConfigScope::Project, "ghcr.io/acme/rust-style@sha256:abc")
+            .rule_index(
+                &parsed(doc),
+                ConfigScope::Project,
+                "ghcr.io/acme/rust-style@sha256:abc",
+                &RenderContext::default(),
+            )
             .unwrap()
             .unwrap();
         let expected = "---\napplyTo: \"**/*.rs,Cargo.toml\"\n---\n<!-- generated by grim from ghcr.io/acme/rust-style@sha256:abc; edits will be overwritten -->\n# Rust Style\n\nUse 4 spaces.\n";
@@ -1022,7 +1052,7 @@ mod tests {
     fn rule_index_emits_exclude_agent_from_metadata() {
         let doc = "---\npaths: [\"a\"]\nmetadata:\n  copilot.exclude-agent: code-review\n---\nbody\n";
         let out = CopilotVendor
-            .rule_index(&parsed(doc), ConfigScope::Project, "p")
+            .rule_index(&parsed(doc), ConfigScope::Project, "p", &RenderContext::default())
             .unwrap()
             .unwrap();
         assert!(
@@ -1058,7 +1088,7 @@ mod tests {
     fn rule_index_rejects_bad_exclude_agent() {
         let doc = "---\nmetadata:\n  copilot.exclude-agent: everything\n---\nbody\n";
         let err = CopilotVendor
-            .rule_index(&parsed(doc), ConfigScope::Project, "p")
+            .rule_index(&parsed(doc), ConfigScope::Project, "p", &RenderContext::default())
             .unwrap_err();
         assert!(err.to_string().contains("copilot.exclude-agent"), "{err}");
     }
@@ -1067,7 +1097,12 @@ mod tests {
     fn bare_rule_has_no_frontmatter_block() {
         let doc = "# Just A Rule\nguidance\n";
         let out = CopilotVendor
-            .rule_index(&parsed(doc), ConfigScope::Project, "r@sha256:d")
+            .rule_index(
+                &parsed(doc),
+                ConfigScope::Project,
+                "r@sha256:d",
+                &RenderContext::default(),
+            )
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -1084,7 +1119,7 @@ mod tests {
     fn agent_index_emits_name_description_tools_and_model() {
         let doc = "---\nname: code-reviewer\ndescription: Reviews diffs.\nmodel: sonnet\ntools: Read, Grep,Bash\n---\nYou review.\n";
         let out = CopilotVendor
-            .agent_index(&parsed_agent(doc), "r@sha256:d")
+            .agent_index(&parsed_agent(doc), "r@sha256:d", &RenderContext::default())
             .unwrap()
             .unwrap();
         assert!(out.document.contains("name: code-reviewer"));
@@ -1101,7 +1136,10 @@ mod tests {
         assert!(out.document.contains("- Read\n- Grep\n- Bash"), "{}", out.document);
         assert!(out.document.contains("<!-- generated by grim from r@sha256:d"));
         assert!(out.document.ends_with("You review.\n"));
-        assert!(out.warnings.is_empty());
+        assert_eq!(
+            out.warnings,
+            vec!["agent 'code-reviewer' for copilot: tool names are passed as written; copilot may not limit them"]
+        );
     }
 
     #[test]
@@ -1110,7 +1148,10 @@ mod tests {
         // with claude.model / opencode.model / codex.model.
         let doc =
             "---\nname: code-reviewer\ndescription: d\nmodel: sonnet\nmetadata:\n  copilot.model: gpt-5\n---\nbody\n";
-        let out = CopilotVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = CopilotVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(out.document.contains("model: gpt-5"), "{}", out.document);
         assert!(!out.document.contains("sonnet"));
         assert!(
@@ -1123,7 +1164,10 @@ mod tests {
     #[test]
     fn agent_index_vendor_tools_overrides_common_silently() {
         let doc = "---\nname: code-reviewer\ndescription: d\ntools: Read\nmetadata:\n  copilot.tools: \"shell, edit\"\n---\nbody\n";
-        let out = CopilotVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = CopilotVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(out.document.contains("- shell\n- edit"), "{}", out.document);
         assert!(!out.document.contains("- Read"));
         assert!(
@@ -1136,7 +1180,10 @@ mod tests {
     #[test]
     fn agent_index_emits_disable_model_invocation_user_invocable_and_target() {
         let doc = "---\nname: code-reviewer\ndescription: d\nmetadata:\n  copilot.disable-model-invocation: \"true\"\n  copilot.user-invocable: \"false\"\n  copilot.target: vscode\n---\nbody\n";
-        let out = CopilotVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = CopilotVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(
             out.document.contains("disable-model-invocation: true"),
             "{}",
@@ -1150,7 +1197,10 @@ mod tests {
     #[test]
     fn agent_index_lifts_model_and_instruction_keys() {
         let doc = "---\nname: code-reviewer\ndescription: d\nmetadata:\n  copilot.include-custom-instructions: \"true\"\n  copilot.reasoning-effort: high\n  copilot.models: \"a, b\"\n  copilot.model-policy: required\n---\nbody\n";
-        let out = CopilotVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = CopilotVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         for want in [
             "include-custom-instructions: true",
             "reasoningEffort: high",
@@ -1161,13 +1211,20 @@ mod tests {
         }
         assert!(out.warnings.is_empty(), "{:?}", out.warnings);
         let bad = "---\nname: c\ndescription: d\nmetadata:\n  copilot.model-policy: always\n---\nb\n";
-        assert!(CopilotVendor.agent_index(&parsed_agent(bad), "p").is_err());
+        assert!(
+            CopilotVendor
+                .agent_index(&parsed_agent(bad), "p", &RenderContext::default())
+                .is_err()
+        );
     }
 
     #[test]
     fn agent_index_without_new_keys_is_unchanged() {
         let doc = "---\nname: code-reviewer\ndescription: d\n---\nbody\n";
-        let out = CopilotVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = CopilotVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(
             out.document
                 .starts_with("---\nname: code-reviewer\ndescription: d\n---\n"),
@@ -1179,7 +1236,9 @@ mod tests {
     #[test]
     fn agent_index_rejects_bad_target_literal() {
         let doc = "---\nname: code-reviewer\ndescription: d\nmetadata:\n  copilot.target: everywhere\n---\nbody\n";
-        let err = CopilotVendor.agent_index(&parsed_agent(doc), "p").unwrap_err();
+        let err = CopilotVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap_err();
         assert!(err.to_string().contains("copilot.target"), "{err}");
     }
 
@@ -1411,8 +1470,14 @@ mod tests {
     #[test]
     fn agent_index_is_deterministic() {
         let doc = "---\nname: code-reviewer\ndescription: d\ntools: a,b\n---\nbody\n";
-        let a = CopilotVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
-        let b = CopilotVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let a = CopilotVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
+        let b = CopilotVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(a.document, b.document, "regeneration must be byte-identical");
     }
 
@@ -1438,11 +1503,21 @@ mod tests {
     fn rule_index_is_deterministic() {
         let doc = "---\npaths: [\"a\"]\n---\nbody line\n";
         let a = CopilotVendor
-            .rule_index(&parsed(doc), ConfigScope::Project, "r@sha256:d")
+            .rule_index(
+                &parsed(doc),
+                ConfigScope::Project,
+                "r@sha256:d",
+                &RenderContext::default(),
+            )
             .unwrap()
             .unwrap();
         let b = CopilotVendor
-            .rule_index(&parsed(doc), ConfigScope::Project, "r@sha256:d")
+            .rule_index(
+                &parsed(doc),
+                ConfigScope::Project,
+                "r@sha256:d",
+                &RenderContext::default(),
+            )
             .unwrap()
             .unwrap();
         assert_eq!(a.document, b.document, "regeneration must be byte-identical");

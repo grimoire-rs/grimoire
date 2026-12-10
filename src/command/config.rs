@@ -32,8 +32,8 @@ use crate::lock::file_lock::ConfigFileLock;
 
 use super::add::{read_plugin_table, write_config_with_plugin};
 use super::config_keys::{
-    ConfigKey, KeySpec, PluginField, RegistryField, VENDOR_FIELD_NAME, VENDOR_PLUGIN_API, VENDOR_PLUGIN_API_FIELD_NAME,
-    VENDOR_SHARED_SKILLS,
+    ConfigKey, KeySpec, PluginField, RegistryField, VENDOR_DERIVE_PERMISSION, VENDOR_DERIVE_PERMISSION_FIELD_NAME,
+    VENDOR_FIELD_NAME, VENDOR_PLUGIN_API, VENDOR_PLUGIN_API_FIELD_NAME, VENDOR_SHARED_SKILLS,
 };
 use super::scope_resolution::{self, lockable_config_path};
 
@@ -316,6 +316,8 @@ pub(crate) enum ParsedKey {
     VendorField { vendor: String },
     /// `options.vendors.<name>.plugin_api`, the host declaration.
     VendorPluginApi { vendor: String },
+    /// `options.vendors.<name>.derive_permission`, the permission-derivation opt-out.
+    VendorDerivePermission { vendor: String },
 }
 
 pub(crate) fn parse_key(key: &str) -> anyhow::Result<ParsedKey> {
@@ -332,13 +334,16 @@ pub(crate) fn parse_key(key: &str) -> anyhow::Result<ParsedKey> {
         // vector, the same one `ClientsInvalid::ControlChar` guards against.
         let Some((vendor, field)) = rest.rsplit_once('.') else {
             return Err(super::config_usage(format!(
-                "no vendor field specified for '{}'; use options.vendors.<name>.{VENDOR_FIELD_NAME} or options.vendors.<name>.{VENDOR_PLUGIN_API_FIELD_NAME}",
+                "no vendor field specified for '{}'; use options.vendors.<name>.{VENDOR_FIELD_NAME}, options.vendors.<name>.{VENDOR_PLUGIN_API_FIELD_NAME} or options.vendors.<name>.{VENDOR_DERIVE_PERMISSION_FIELD_NAME}",
                 rest.escape_debug()
             )));
         };
-        if field != VENDOR_FIELD_NAME && field != VENDOR_PLUGIN_API_FIELD_NAME {
+        if field != VENDOR_FIELD_NAME
+            && field != VENDOR_PLUGIN_API_FIELD_NAME
+            && field != VENDOR_DERIVE_PERMISSION_FIELD_NAME
+        {
             return Err(super::config_usage(format!(
-                "unknown vendor field '{}'; valid fields: {VENDOR_FIELD_NAME}, {VENDOR_PLUGIN_API_FIELD_NAME}",
+                "unknown vendor field '{}'; valid fields: {VENDOR_FIELD_NAME}, {VENDOR_PLUGIN_API_FIELD_NAME}, {VENDOR_DERIVE_PERMISSION_FIELD_NAME}",
                 field.escape_debug()
             )));
         }
@@ -347,10 +352,10 @@ pub(crate) fn parse_key(key: &str) -> anyhow::Result<ParsedKey> {
         // load-time validation via `check_vendor_name`.
         crate::config::project_config::check_vendor_name(vendor).map_err(vendor_key_error)?;
         let vendor = vendor.to_string();
-        return Ok(if field == VENDOR_FIELD_NAME {
-            ParsedKey::VendorField { vendor }
-        } else {
-            ParsedKey::VendorPluginApi { vendor }
+        return Ok(match field {
+            VENDOR_FIELD_NAME => ParsedKey::VendorField { vendor },
+            VENDOR_PLUGIN_API_FIELD_NAME => ParsedKey::VendorPluginApi { vendor },
+            _ => ParsedKey::VendorDerivePermission { vendor },
         });
     }
     if let Some(rest) = key.strip_prefix("registry.") {
@@ -472,6 +477,7 @@ fn fixed_value(key: ConfigKey, options: &ConfigOptions) -> Option<String> {
         }
         ConfigKey::ExperimentalSettings => options.experimental.settings.then(|| "true".to_string()),
         ConfigKey::ExperimentalMods => options.experimental.mods.then(|| "true".to_string()),
+        ConfigKey::ExperimentalNativeKeys => options.experimental.native_keys.then(|| "true".to_string()),
     }
 }
 
@@ -491,6 +497,14 @@ fn vendor_plugin_api_value(vendor: &str, options: &ConfigOptions) -> Option<Stri
     options.vendors.get(vendor).and_then(|v| v.plugin_api.clone())
 }
 
+fn vendor_derive_permission_value(vendor: &str, options: &ConfigOptions) -> Option<String> {
+    options
+        .vendors
+        .get(vendor)
+        .and_then(|v| v.derive_permission)
+        .map(|v| v.to_string())
+}
+
 fn get_value(
     parsed: &ParsedKey,
     options: &ConfigOptions,
@@ -501,6 +515,7 @@ fn get_value(
         ParsedKey::Fixed(k) => fixed_value(*k, options),
         ParsedKey::VendorField { vendor } => vendor_value(vendor, options),
         ParsedKey::VendorPluginApi { vendor } => vendor_plugin_api_value(vendor, options),
+        ParsedKey::VendorDerivePermission { vendor } => vendor_derive_permission_value(vendor, options),
         ParsedKey::RegistryAlias { alias } => {
             return Err(super::config_usage(format!(
                 "no registry field specified for '{alias}'; use registry.{alias}.<field>, one of: {}",
@@ -862,6 +877,10 @@ pub(crate) fn apply_set(
                 options.experimental.mods = parse_bool(value_str, "options.experimental.mods")?;
                 Ok(value_str.to_string())
             }
+            ConfigKey::ExperimentalNativeKeys => {
+                options.experimental.native_keys = parse_bool(value_str, "options.experimental.native_keys")?;
+                Ok(value_str.to_string())
+            }
         },
         ParsedKey::VendorField { vendor } => {
             let enabled = parse_bool(value_str, &format!("options.vendors.{vendor}.{VENDOR_FIELD_NAME}"))?;
@@ -883,6 +902,16 @@ pub(crate) fn apply_set(
             // unsupported client or value is a bad VALUE, exit 65.
             crate::config::project_config::check_plugin_api(vendor, value_str).map_err(super::config_value)?;
             options.vendors.entry(vendor.clone()).or_default().plugin_api = Some(value_str.to_string());
+            Ok(value_str.to_string())
+        }
+        ParsedKey::VendorDerivePermission { vendor } => {
+            let derive = parse_bool(
+                value_str,
+                &format!("options.vendors.{vendor}.{VENDOR_DERIVE_PERMISSION_FIELD_NAME}"),
+            )?;
+            // A valid client that derives no block is a bad VALUE, exit 65.
+            crate::config::project_config::check_derive_permission(vendor).map_err(super::config_value)?;
+            options.vendors.entry(vendor.clone()).or_default().derive_permission = Some(derive);
             Ok(value_str.to_string())
         }
         ParsedKey::RegistryAlias { alias } => Err(super::config_usage(format!(
@@ -1033,6 +1062,7 @@ pub(crate) fn apply_unset(
                 }
                 ConfigKey::ExperimentalSettings => options.experimental.settings = false,
                 ConfigKey::ExperimentalMods => options.experimental.mods = false,
+                ConfigKey::ExperimentalNativeKeys => options.experimental.native_keys = false,
             }
             Ok(())
         }
@@ -1050,6 +1080,15 @@ pub(crate) fn apply_unset(
         ParsedKey::VendorPluginApi { vendor } => {
             if let Some(entry) = options.vendors.get_mut(vendor) {
                 entry.plugin_api = None;
+                if *entry == crate::config::declaration::VendorOptions::default() {
+                    options.vendors.remove(vendor);
+                }
+            }
+            Ok(())
+        }
+        ParsedKey::VendorDerivePermission { vendor } => {
+            if let Some(entry) = options.vendors.get_mut(vendor) {
+                entry.derive_permission = None;
                 if *entry == crate::config::declaration::VendorOptions::default() {
                     options.vendors.remove(vendor);
                 }
@@ -1208,6 +1247,14 @@ pub(crate) fn collect_entries(all: bool, options: &ConfigOptions, registries: &[
                 format!("options.vendors.{name}.{VENDOR_PLUGIN_API_FIELD_NAME}"),
                 api,
                 &VENDOR_PLUGIN_API,
+            ));
+        }
+        let derive = vendor_derive_permission_value(name, options);
+        if derive.is_some() || all {
+            entries.push(entry(
+                format!("options.vendors.{name}.{VENDOR_DERIVE_PERMISSION_FIELD_NAME}"),
+                derive,
+                &VENDOR_DERIVE_PERMISSION,
             ));
         }
     }
@@ -2895,7 +2942,7 @@ mod tests {
         let with_all = collect_entries(true, &options, &registries);
         assert_eq!(
             with_all.len(),
-            14,
+            15,
             "--all on empty config must emit exactly the 14 fixed keys"
         );
         for e in &with_all {

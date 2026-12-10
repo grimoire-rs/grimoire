@@ -17,6 +17,7 @@
 //! the V1 shapes (npm `latest` 1.19.5); V2 (GitHub v2.x) still reads them and
 //! reads `OPENCODE_CONFIG`, re-checked 2026-11-16.
 
+use crate::install::native::RenderContext;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -25,6 +26,7 @@ use crate::oci::ArtifactKind;
 use crate::skill::agent_frontmatter::ParsedAgent;
 use crate::skill::rule_frontmatter::ParsedRule;
 
+use super::client_target::ClientTarget;
 use super::install_state::{ClientOutput, InstallState};
 use super::opencode_config;
 use super::render::{self, RenderError, RenderedDoc};
@@ -37,6 +39,233 @@ use super::vendor::{
 
 /// OpenCode.
 pub struct OpenCodeVendor;
+
+/// The permission keys OpenCode V1 accepts, in the order a derived block emits them.
+///
+/// The upstream set is open (a rest record admits any other key), so this
+/// list is grim-owned, not an upstream enum. Kilo's key set contains it.
+pub(crate) const OPENCODE_V1_PERMISSION_KEYS: &[&str] = &[
+    "read",
+    "edit",
+    "glob",
+    "grep",
+    "list",
+    "bash",
+    "task",
+    "todowrite",
+    "skill",
+    "lsp",
+    "question",
+    "webfetch",
+    "websearch",
+    "external_directory",
+    "doom_loop",
+];
+
+/// The Claude tool names that share one permission key, with the key.
+const SHARED_KEY_FAMILIES: &[(&str, &[&str])] = &[
+    ("edit", &["Edit", "Write", "NotebookEdit", "MultiEdit"]),
+    ("bash", &["Bash", "PowerShell"]),
+];
+
+/// The OpenCode permission key of a Claude tool name, `None` when it has none.
+fn permission_key(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Read" => "read",
+        "Edit" | "Write" | "NotebookEdit" | "MultiEdit" => "edit",
+        "Glob" => "glob",
+        "Grep" => "grep",
+        "LS" => "list",
+        "Bash" | "PowerShell" => "bash",
+        "WebFetch" => "webfetch",
+        "WebSearch" => "websearch",
+        "Agent" | "Task" => "task",
+        "TodoWrite" => "todowrite",
+        "Skill" => "skill",
+        "AskUserQuestion" => "question",
+        "LSP" => "lsp",
+        _ => return None,
+    })
+}
+
+/// Split a `tools` list on commas outside parentheses, trimmed, blanks dropped.
+fn split_tools(tools: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let (mut depth, mut start) = (0usize, 0usize);
+    for (i, c) in tools.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                pieces.push(&tools[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    pieces.push(&tools[start..]);
+    pieces.into_iter().map(str::trim).filter(|p| !p.is_empty()).collect()
+}
+
+/// The permission key of an `mcp__<server>__<tool>` entry: characters outside
+/// `[A-Za-z0-9_-]` become `_`, a whole server (`mcp__<s>`, `mcp__<s>__*`) is `<s>_*`.
+fn mcp_key(name: &str) -> Option<String> {
+    let rest = name.strip_prefix("mcp__")?;
+    let sanitize = |part: &str| -> String {
+        part.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect()
+    };
+    let (server, tool) = rest.split_once("__").unwrap_or((rest, "*"));
+    let tool = if tool == "*" { "*".to_string() } else { sanitize(tool) };
+    Some(format!("{}_{tool}", sanitize(server)))
+}
+
+/// The `permission` block derived from an agent's common `tools` field for
+/// `client` (OpenCode or Kilo), plus its `W14` to `W16` warnings; `None` when
+/// `tools` holds no entry.
+///
+/// The catch-all deny comes first because the last matching rule wins. Kilo's
+/// block omits `external_directory`: Kilo drops the catch-all when it checks
+/// that key, so a derived `ask` would only narrow its own allow-list.
+pub(crate) fn derive_permission(
+    agent: &str,
+    tools: &str,
+    client: ClientTarget,
+) -> (Option<serde_yaml::Value>, Vec<String>) {
+    use serde_yaml::Value;
+
+    let entries = split_tools(tools);
+    if entries.is_empty() {
+        return (None, Vec::new());
+    }
+    let client_name = client.as_str();
+    let agent_esc = agent.escape_debug();
+    let mut warnings = Vec::new();
+    let mut allowed: Vec<&'static str> = Vec::new();
+    let mut mcp: Vec<String> = Vec::new();
+    let named = |n: &str| entries.contains(&n);
+
+    for entry in &entries {
+        let (base, specified) = match entry.split_once('(') {
+            Some((base, _)) => (base.trim(), true),
+            None => (*entry, false),
+        };
+        if let Some(key) = mcp_key(base) {
+            // A parameterized entry narrows the grant; the whole tool or server
+            // would be wider than written, so it stays denied.
+            if specified {
+                warnings.push(format!(
+                    "agent '{agent_esc}': tool entry '{}' is not translated; '{key}' stays denied for {client_name}, set 'native.{client_name}.permission.{key}' to allow it",
+                    entry.escape_debug()
+                ));
+                continue;
+            }
+            // An MCP key equal to a key the derivation decides itself would overwrite that decision.
+            if key == "*" || OPENCODE_V1_PERMISSION_KEYS.contains(&key.as_str()) {
+                warnings.push(format!(
+                    "agent '{agent_esc}': tool entry '{}' is not translated; '{key}' stays denied for {client_name}, set 'native.{client_name}.permission.{key}' to allow it",
+                    entry.escape_debug()
+                ));
+                continue;
+            }
+            if !mcp.contains(&key) {
+                mcp.push(key);
+            }
+            continue;
+        }
+        let Some(key) = permission_key(base) else {
+            warnings.push(format!(
+                "agent '{agent_esc}': tool '{}' has no {client_name} permission key; left out",
+                base.escape_debug()
+            ));
+            continue;
+        };
+        if specified && key != "task" {
+            warnings.push(format!(
+                "agent '{agent_esc}': tool entry '{}' is not translated; '{key}' stays denied for {client_name}, set 'native.{client_name}.permission.{key}' to allow it",
+                entry.escape_debug()
+            ));
+            continue;
+        }
+        if let Some((_, family)) = SHARED_KEY_FAMILIES.iter().find(|(k, _)| *k == key) {
+            let widens = if key == "edit" { base != "Edit" } else { true };
+            let others: Vec<&str> = family.iter().copied().filter(|n| *n != base && !named(n)).collect();
+            if widens && !others.is_empty() {
+                warnings.push(format!(
+                    "agent '{agent_esc}': tool '{}' becomes {client_name} '{key}', which also allows {}",
+                    base.escape_debug(),
+                    others.join(", ")
+                ));
+            }
+        }
+        if !allowed.contains(&key) {
+            allowed.push(key);
+        }
+    }
+    mcp.sort();
+
+    let has = |k: &str| allowed.contains(&k);
+    let mut block = serde_yaml::Mapping::new();
+    let mut put = |key: &str, value: Value| {
+        block.insert(Value::String(key.to_string()), value);
+    };
+    let allow = || Value::String("allow".to_string());
+    let ask = || Value::String("ask".to_string());
+    put("*", Value::String("deny".to_string()));
+    let file_access = has("read") || has("grep") || has("glob");
+    for key in OPENCODE_V1_PERMISSION_KEYS {
+        match *key {
+            "read" if has("read") => {
+                let mut guard = serde_yaml::Mapping::new();
+                for (pattern, action) in [
+                    ("*", "allow"),
+                    ("*.env", "ask"),
+                    ("*.env.*", "ask"),
+                    ("*.env.example", "allow"),
+                ] {
+                    guard.insert(Value::String(pattern.to_string()), Value::String(action.to_string()));
+                }
+                put("read", Value::Mapping(guard));
+            }
+            "list" if has("list") || file_access => put("list", allow()),
+            "todowrite" | "question" => put(key, allow()),
+            "external_directory" if client == ClientTarget::OpenCode => put(key, ask()),
+            "doom_loop" => put(key, ask()),
+            _ if has(key) && *key != "read" && *key != "list" => put(key, allow()),
+            _ => {}
+        }
+    }
+    for key in mcp {
+        put(&key, allow());
+    }
+    (Some(Value::Mapping(block)), warnings)
+}
+
+/// The derived `permission` field of an agent's frontmatter, appended after
+/// the typed keys; `None` when nothing derives (no `tools`, the client's
+/// opt-out, or a native key set at exactly `permission`).
+pub(crate) fn derived_permission_field(
+    agent: &str,
+    tools: Option<&str>,
+    client: ClientTarget,
+    ctx: &RenderContext,
+    native: &render::NativeLane,
+    warnings: &mut Vec<String>,
+) -> Option<(&'static str, serde_yaml::Value)> {
+    if ctx.options.derive_permission == Some(false) || native.sets_path(&["permission"]) {
+        return None;
+    }
+    let (block, mut derived_warnings) = derive_permission(agent, tools?, client);
+    warnings.append(&mut derived_warnings);
+    block.map(|b| ("permission", b))
+}
 
 /// `opencode.*` agent fields → native OpenCode agent frontmatter
 /// (opencode.ai/docs/agents). `model` shadows the projected canonical
@@ -344,8 +573,8 @@ impl Vendor for OpenCodeVendor {
         root.join(format!("{name}.md"))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
-        render::render_skill_doc(doc, self)
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -353,11 +582,12 @@ impl Vendor for OpenCodeVendor {
         parsed: &ParsedRule,
         _scope: ConfigScope,
         pinned: &str,
+        ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Frontmatter is meaningless to OpenCode — always rewrite to
         // provenance + body. The projection still runs for its typo-guard
         // warnings (an `opencode.*` rule key is unknown by definition).
-        let projection = render::project_rule(&parsed.frontmatter, self)?;
+        let projection = render::project_rule_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         // OpenCode has no per-file rule scoping (Degraded per
@@ -380,30 +610,35 @@ impl Vendor for OpenCodeVendor {
         Ok(Some(RenderedDoc { document, warnings }))
     }
 
-    fn agent_index(&self, parsed: &ParsedAgent, pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // OpenCode agents are always a transform: the filename carries the
         // identity (the canonical `name` is dropped) and only the fields
         // OpenCode reads are emitted — `description` plus the pass-through
         // `model` (caveat documented: OpenCode expects `provider/model-id`;
-        // `opencode.model` overrides). `tools` is dropped with a warning
-        // (deprecated upstream in favor of the object-valued `permission`
-        // — see the vendor capability watchlist).
-        let projection = render::project_agent(&parsed.frontmatter, self)?;
+        // `opencode.model` overrides). `tools` becomes a derived `permission`
+        // block (the `tools` map is deprecated upstream).
+        let projection = render::project_agent_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
-        if projection.cleaned.tools.is_some() {
-            warnings.push(format!(
-                "agent field 'tools' has no OpenCode equivalent (deprecated upstream in favor of 'permission'); dropped for agent '{}'",
-                projection.cleaned.name
-            ));
-        }
-
-        let lifted = drop_invalid_opencode_values(
+        let mut lifted = drop_invalid_opencode_values(
             projection.lifted,
             &mut warnings,
             self.name(),
             projection.cleaned.name.as_str(),
         );
+        lifted.extend(derived_permission_field(
+            projection.cleaned.name.as_str(),
+            projection.cleaned.tools.as_deref(),
+            ClientTarget::OpenCode,
+            ctx,
+            &projection.native,
+            &mut warnings,
+        ));
 
         let mut natives: Vec<(&'static str, serde_yaml::Value)> = vec![(
             "description",
@@ -413,8 +648,14 @@ impl Vendor for OpenCodeVendor {
             natives.push(("model", serde_yaml::Value::String(model.clone())));
         }
 
-        let mut document =
-            render::agent_frontmatter_block(natives, lifted, self.name(), OPENCODE_AGENT_OVERRIDES, &mut warnings);
+        let mut document = render::agent_frontmatter_block(
+            natives,
+            lifted,
+            &projection.native,
+            self.name(),
+            OPENCODE_AGENT_OVERRIDES,
+            &mut warnings,
+        )?;
         document.push_str(&provenance(pinned));
         document.push_str(&parsed.body);
         Ok(Some(RenderedDoc { document, warnings }))
@@ -596,7 +837,7 @@ mod tests {
         let doc = "---\npaths: [\"**/*.rs\"]\n---\n# Rust Style\nbody\n";
         let parsed = RuleFrontmatter::parse_doc(doc, Path::new("r.md")).unwrap();
         let out = OpenCodeVendor
-            .rule_index(&parsed, ConfigScope::Project, "r@sha256:d")
+            .rule_index(&parsed, ConfigScope::Project, "r@sha256:d", &RenderContext::default())
             .unwrap()
             .unwrap();
         // Provenance, the compensating scope notice, then the author's body.
@@ -619,7 +860,7 @@ mod tests {
         // scope notice to render either.
         let parsed = RuleFrontmatter::parse_doc("# Rule\nguidance\n", Path::new("r.md")).unwrap();
         let out = OpenCodeVendor
-            .rule_index(&parsed, ConfigScope::Project, "p")
+            .rule_index(&parsed, ConfigScope::Project, "p", &RenderContext::default())
             .unwrap()
             .unwrap();
         assert!(
@@ -663,27 +904,274 @@ mod tests {
     }
 
     #[test]
-    fn agent_index_drops_name_and_tools_emits_description_and_model() {
+    fn agent_index_drops_name_and_derives_permission_from_tools() {
         let doc = "---\nname: code-reviewer\ndescription: Reviews diffs.\nmodel: sonnet\ntools: Read,Grep\n---\nYou review.\n";
         let out = OpenCodeVendor
-            .agent_index(&parsed_agent(doc), "r@sha256:d")
+            .agent_index(&parsed_agent(doc), "r@sha256:d", &RenderContext::default())
             .unwrap()
             .unwrap();
         assert_eq!(
             out.document,
-            "---\ndescription: Reviews diffs.\nmodel: sonnet\n---\n<!-- generated by grim from r@sha256:d; edits will be overwritten -->\nYou review.\n"
+            "---\ndescription: Reviews diffs.\nmodel: sonnet\npermission:\n  '*': deny\n  read:\n    '*': allow\n    '*.env': ask\n    '*.env.*': ask\n    '*.env.example': allow\n  grep: allow\n  list: allow\n  todowrite: allow\n  question: allow\n  external_directory: ask\n  doom_loop: ask\n---\n<!-- generated by grim from r@sha256:d; edits will be overwritten -->\nYou review.\n"
         );
         assert!(!out.document.contains("name:"), "filename carries the identity");
-        assert!(!out.document.contains("tools"), "tools is deprecated upstream");
-        // The drop is no longer silent — one warning naming the field.
-        assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
-        assert!(out.warnings[0].contains("tools"), "{:?}", out.warnings);
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    }
+
+    #[test]
+    fn agent_index_without_tools_derives_nothing() {
+        let doc = "---\nname: a\ndescription: d\n---\nbody\n";
+        let out = OpenCodeVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
+        assert!(!out.document.contains("permission"), "{}", out.document);
+    }
+
+    #[test]
+    fn the_opt_out_writes_no_derived_block() {
+        let doc = "---\nname: a\ndescription: d\ntools: Read\n---\nbody\n";
+        let ctx = RenderContext {
+            options: crate::install::native::RenderVendorOptions {
+                derive_permission: Some(false),
+            },
+            ..RenderContext::default()
+        };
+        let out = OpenCodeVendor
+            .agent_index(&parsed_agent(doc), "p", &ctx)
+            .unwrap()
+            .unwrap();
+        assert!(!out.document.contains("permission"), "{}", out.document);
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    }
+
+    #[test]
+    fn a_native_permission_key_replaces_the_derived_block() {
+        let doc = "---\nname: a\ndescription: d\ntools: Read\nmetadata:\n  native.opencode.permission: \"edit: ask\"\n---\nbody\n";
+        let ctx = RenderContext {
+            native_active: true,
+            ..RenderContext::default()
+        };
+        let out = OpenCodeVendor
+            .agent_index(&parsed_agent(doc), "p", &ctx)
+            .unwrap()
+            .unwrap();
+        assert!(
+            out.document.contains("permission:\n  edit: ask\n---\n"),
+            "native value only, nothing derived: {}",
+            out.document
+        );
+    }
+
+    #[test]
+    fn a_native_sub_path_changes_one_node_of_the_derived_block() {
+        let doc = "---\nname: a\ndescription: d\ntools: Read\nmetadata:\n  native.opencode.permission.question: deny\n---\nbody\n";
+        let ctx = RenderContext {
+            native_active: true,
+            ..RenderContext::default()
+        };
+        let out = OpenCodeVendor
+            .agent_index(&parsed_agent(doc), "p", &ctx)
+            .unwrap()
+            .unwrap();
+        assert!(out.document.contains("  question: deny\n"), "{}", out.document);
+        assert!(out.document.contains("  external_directory: ask\n"), "{}", out.document);
+    }
+
+    fn derived(tools: &str) -> (Vec<(String, String)>, Vec<String>) {
+        let (block, warnings) = derive_permission("rev", tools, ClientTarget::OpenCode);
+        let rows = match block {
+            Some(serde_yaml::Value::Mapping(m)) => m
+                .iter()
+                .map(|(k, v)| {
+                    (
+                        k.as_str().unwrap_or_default().to_string(),
+                        v.as_str().unwrap_or("map").to_string(),
+                    )
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        (rows, warnings)
+    }
+
+    fn keys(rows: &[(String, String)]) -> Vec<&str> {
+        rows.iter().map(|(k, _)| k.as_str()).collect()
+    }
+
+    #[test]
+    fn write_without_edit_widens_to_the_edit_key_and_warns() {
+        let (rows, warnings) = derived("Read, Write");
+        assert!(keys(&rows).contains(&"edit"), "{rows:?}");
+        assert_eq!(
+            warnings,
+            vec!["agent 'rev': tool 'Write' becomes opencode 'edit', which also allows Edit, NotebookEdit, MultiEdit"]
+        );
+    }
+
+    #[test]
+    fn all_four_edit_names_warn_nothing() {
+        let (_, warnings) = derived("Edit, Write, NotebookEdit, MultiEdit");
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn a_tool_without_a_permission_key_is_left_out_and_warns() {
+        let (rows, warnings) = derived("Read, Monitor");
+        assert!(!keys(&rows).contains(&"monitor"), "{rows:?}");
+        assert_eq!(
+            warnings,
+            vec!["agent 'rev': tool 'Monitor' has no opencode permission key; left out"]
+        );
+    }
+
+    #[test]
+    fn a_specifier_entry_stays_denied_and_names_the_native_key() {
+        let (rows, warnings) = derived("Bash(git *)");
+        assert!(!keys(&rows).contains(&"bash"), "{rows:?}");
+        assert_eq!(
+            warnings,
+            vec![
+                "agent 'rev': tool entry 'Bash(git *)' is not translated; 'bash' stays denied for opencode, set 'native.opencode.permission.bash' to allow it",
+            ]
+        );
+    }
+
+    #[test]
+    fn one_shell_name_widens_to_the_bash_key_and_warns() {
+        let (rows, warnings) = derived("PowerShell");
+        assert!(keys(&rows).contains(&"bash"), "{rows:?}");
+        assert_eq!(
+            warnings,
+            vec!["agent 'rev': tool 'PowerShell' becomes opencode 'bash', which also allows Bash"]
+        );
+    }
+
+    #[test]
+    fn a_comma_inside_a_specifier_does_not_split_the_entry() {
+        let (_, warnings) = derived("Bash(git add, git push)");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("'Bash(git add, git push)'"), "{warnings:?}");
+    }
+
+    #[test]
+    fn an_mcp_name_maps_to_server_and_tool_with_unsafe_characters_replaced() {
+        let (rows, warnings) = derived("mcp__gh.x__y, mcp__srv__*, mcp__only");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let mcp: Vec<&str> = keys(&rows)
+            .into_iter()
+            .filter(|k| !OPENCODE_V1_PERMISSION_KEYS.contains(k) && *k != "*")
+            .collect();
+        assert_eq!(mcp, vec!["gh_x_y", "only_*", "srv_*"]);
+    }
+
+    #[test]
+    fn a_parameterized_mcp_entry_is_not_widened_into_a_grant() {
+        for client in [ClientTarget::OpenCode, ClientTarget::Kilo] {
+            let (block, warnings) = derive_permission("rev", "mcp__srv__tool(filter), mcp__srv(filter)", client);
+            let Some(serde_yaml::Value::Mapping(block)) = block else {
+                panic!("a block derives for {client}");
+            };
+            assert!(
+                block.get("srv_tool").is_none() && block.get("srv_*").is_none(),
+                "{block:?}"
+            );
+            assert_eq!(
+                warnings,
+                vec![
+                    format!(
+                        "agent 'rev': tool entry 'mcp__srv__tool(filter)' is not translated; 'srv_tool' stays denied for {client}, set 'native.{client}.permission.srv_tool' to allow it"
+                    ),
+                    format!(
+                        "agent 'rev': tool entry 'mcp__srv(filter)' is not translated; 'srv_*' stays denied for {client}, set 'native.{client}.permission.srv_*' to allow it"
+                    ),
+                ]
+            );
+        }
+        // Positive control: the unparameterized entry grants.
+        let (rows, warnings) = derived("mcp__srv__tool");
+        assert!(keys(&rows).contains(&"srv_tool") && warnings.is_empty());
+    }
+
+    #[test]
+    fn an_mcp_tool_named_like_a_guard_keeps_the_guard() {
+        let (rows, warnings) = derived("Read, mcp__doom__loop, mcp__external__directory, mcp__srv__tool");
+        let action = |key: &str| rows.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+        assert_eq!(action("doom_loop"), Some("ask"), "{rows:?}");
+        assert_eq!(action("external_directory"), Some("ask"), "{rows:?}");
+        assert_eq!(action("srv_tool"), Some("allow"), "{rows:?}");
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("'mcp__doom__loop'") && warnings[0].contains("'doom_loop' stays denied"));
+        assert!(warnings[1].contains("'mcp__external__directory'"), "{warnings:?}");
+
+        // Kilo's block carries no external_directory; the colliding entry must not add one.
+        let (block, warnings) = derive_permission(
+            "rev",
+            "Read, mcp__doom__loop, mcp__external__directory",
+            ClientTarget::Kilo,
+        );
+        let Some(serde_yaml::Value::Mapping(block)) = block else {
+            panic!("a block derives for kilo");
+        };
+        assert_eq!(block.get("doom_loop").and_then(|v| v.as_str()), Some("ask"));
+        assert!(block.get("external_directory").is_none(), "{block:?}");
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+    }
+
+    #[test]
+    fn an_agent_entry_with_a_type_list_allows_task() {
+        let (rows, warnings) = derived("Agent(a), Task");
+        assert_eq!(keys(&rows).iter().filter(|k| **k == "task").count(), 1, "{rows:?}");
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn a_blank_tools_list_derives_nothing() {
+        assert_eq!(
+            derive_permission("rev", " , ,", ClientTarget::OpenCode),
+            (None, Vec::new())
+        );
+    }
+
+    #[test]
+    fn the_block_lists_keys_in_the_const_order_and_kilo_omits_external_directory() {
+        let (rows, _) = derived("WebSearch, Bash, Read, Edit, Skill");
+        let order: Vec<&str> = keys(&rows)
+            .into_iter()
+            .filter(|k| OPENCODE_V1_PERMISSION_KEYS.contains(k))
+            .collect();
+        let expected: Vec<&str> = OPENCODE_V1_PERMISSION_KEYS
+            .iter()
+            .copied()
+            .filter(|k| order.contains(k))
+            .collect();
+        assert_eq!(order, expected);
+        assert_eq!(keys(&rows)[0], "*");
+        let (kilo, _) = derive_permission("rev", "Read", ClientTarget::Kilo);
+        let kilo = serde_yaml::to_string(&kilo).unwrap();
+        assert!(!kilo.contains("external_directory"), "{kilo}");
+        assert!(kilo.contains("doom_loop: ask"), "{kilo}");
+    }
+
+    #[test]
+    fn settings_permission_keys_are_a_subset_of_the_derivation_keys() {
+        let field = OpenCodeVendor
+            .settings_fields()
+            .iter()
+            .find(|f| f.pointer == "/permission/<tool>")
+            .expect("the permission row exists");
+        for key in field.map_keys.expect("the permission row closes on a key list") {
+            assert!(OPENCODE_V1_PERMISSION_KEYS.contains(key), "{key}");
+        }
     }
 
     #[test]
     fn agent_index_vendor_model_overrides_common_silently() {
         let doc = "---\nname: code-reviewer\ndescription: d\nmodel: sonnet\nmetadata:\n  opencode.model: anthropic/claude-sonnet-4-5\n  opencode.mode: subagent\n  opencode.temperature: \"0.2\"\n---\nbody\n";
-        let out = OpenCodeVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = OpenCodeVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(out.document.contains("model: anthropic/claude-sonnet-4-5"));
         assert!(!out.document.contains("model: sonnet"));
         assert!(out.document.contains("mode: subagent"));
@@ -703,7 +1191,12 @@ mod tests {
             "---\nname: a\ndescription: d\nmetadata:\n  opencode.steps: few\n---\n",
         ] {
             let parsed = crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("a.md")).unwrap();
-            assert!(OpenCodeVendor.agent_index(&parsed, "p").is_err(), "{doc}");
+            assert!(
+                OpenCodeVendor
+                    .agent_index(&parsed, "p", &RenderContext::default())
+                    .is_err(),
+                "{doc}"
+            );
         }
     }
 
@@ -711,7 +1204,10 @@ mod tests {
     fn agent_index_drops_invalid_color_with_warning() {
         let doc = "---\nname: a\ndescription: d\nmetadata:\n  opencode.color: not-a-color\n---\nbody\n";
         let parsed = crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("a.md")).unwrap();
-        let out = OpenCodeVendor.agent_index(&parsed, "p").unwrap().unwrap();
+        let out = OpenCodeVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(!out.document.contains("color:"), "{}", out.document);
         assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
         assert!(out.warnings[0].contains("color"), "{:?}", out.warnings);
@@ -722,7 +1218,10 @@ mod tests {
         for steps in ["0", "-1"] {
             let doc = format!("---\nname: a\ndescription: d\nmetadata:\n  opencode.steps: \"{steps}\"\n---\nbody\n");
             let parsed = crate::skill::AgentFrontmatter::parse_doc(&doc, Path::new("a.md")).unwrap();
-            let out = OpenCodeVendor.agent_index(&parsed, "p").unwrap().unwrap();
+            let out = OpenCodeVendor
+                .agent_index(&parsed, "p", &RenderContext::default())
+                .unwrap()
+                .unwrap();
             assert!(!out.document.contains("steps:"), "{steps}: {}", out.document);
             assert_eq!(out.warnings.len(), 1, "{steps}: {:?}", out.warnings);
             assert!(out.warnings[0].contains("steps"), "{steps}: {:?}", out.warnings);
@@ -737,7 +1236,10 @@ mod tests {
     fn agent_index_drops_unsafe_integer_steps_with_warning() {
         let doc = "---\nname: a\ndescription: d\nmetadata:\n  opencode.steps: \"9007199254740992\"\n---\nbody\n";
         let parsed = crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("a.md")).unwrap();
-        let out = OpenCodeVendor.agent_index(&parsed, "p").unwrap().unwrap();
+        let out = OpenCodeVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(!out.document.contains("steps:"), "{}", out.document);
         assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
         assert!(out.warnings[0].contains("safe integer"), "{:?}", out.warnings);
@@ -750,7 +1252,10 @@ mod tests {
     fn agent_index_escapes_control_chars_in_invalid_color_warning() {
         let doc = "---\nname: a\ndescription: d\nmetadata:\n  opencode.color: \"not\u{202e}color\"\n---\nbody\n";
         let parsed = crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("a.md")).unwrap();
-        let out = OpenCodeVendor.agent_index(&parsed, "p").unwrap().unwrap();
+        let out = OpenCodeVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
         assert!(!out.warnings[0].contains('\u{202e}'), "{:?}", out.warnings);
         assert!(out.warnings[0].contains("\\u{202e}"), "{:?}", out.warnings);
@@ -760,7 +1265,10 @@ mod tests {
     fn agent_index_keeps_valid_hex_color_and_positive_steps() {
         let doc = "---\nname: a\ndescription: d\nmetadata:\n  opencode.color: \"#FF5733\"\n  opencode.steps: \"3\"\n---\nbody\n";
         let parsed = crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("a.md")).unwrap();
-        let out = OpenCodeVendor.agent_index(&parsed, "p").unwrap().unwrap();
+        let out = OpenCodeVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         // Exact bytes, not just `contains` — pins the commit-message claim
         // that a valid `color`/`steps` pair renders unchanged (`steps`
         // precedes `color` because `OPENCODE_AGENT_FIELDS` declares it
@@ -779,7 +1287,10 @@ mod tests {
     fn agent_index_keeps_valid_theme_color() {
         let doc = "---\nname: a\ndescription: d\nmetadata:\n  opencode.color: primary\n---\nbody\n";
         let parsed = crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("a.md")).unwrap();
-        let out = OpenCodeVendor.agent_index(&parsed, "p").unwrap().unwrap();
+        let out = OpenCodeVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert!(out.document.contains("color: primary"), "{}", out.document);
         assert!(out.warnings.is_empty(), "{:?}", out.warnings);
     }
@@ -795,15 +1306,27 @@ mod tests {
     fn agent_index_is_deterministic() {
         let valid = "---\nname: a\ndescription: d\nmetadata:\n  opencode.color: \"#FF5733\"\n  opencode.steps: \"3\"\n---\nbody\n";
         let parsed = crate::skill::AgentFrontmatter::parse_doc(valid, Path::new("a.md")).unwrap();
-        let a = OpenCodeVendor.agent_index(&parsed, "p").unwrap().unwrap();
-        let b = OpenCodeVendor.agent_index(&parsed, "p").unwrap().unwrap();
+        let a = OpenCodeVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
+        let b = OpenCodeVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(a.document, b.document, "regeneration must be byte-identical");
         assert_eq!(a.warnings, b.warnings, "warnings must be byte-identical");
 
         let dropped = "---\nname: a\ndescription: d\nmetadata:\n  opencode.steps: \"0\"\n---\nbody\n";
         let parsed = crate::skill::AgentFrontmatter::parse_doc(dropped, Path::new("a.md")).unwrap();
-        let a = OpenCodeVendor.agent_index(&parsed, "p").unwrap().unwrap();
-        let b = OpenCodeVendor.agent_index(&parsed, "p").unwrap().unwrap();
+        let a = OpenCodeVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
+        let b = OpenCodeVendor
+            .agent_index(&parsed, "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(
             a.document, b.document,
             "regeneration must be byte-identical on the drop path too"
@@ -908,7 +1431,7 @@ mod tests {
         let doc = "---\nmetadata:\n  opencode.future: \"x\"\n---\nbody\n";
         let parsed = RuleFrontmatter::parse_doc(doc, Path::new("r.md")).unwrap();
         let out = OpenCodeVendor
-            .rule_index(&parsed, ConfigScope::Project, "p")
+            .rule_index(&parsed, ConfigScope::Project, "p", &RenderContext::default())
             .unwrap()
             .unwrap();
         assert_eq!(out.warnings.len(), 1);

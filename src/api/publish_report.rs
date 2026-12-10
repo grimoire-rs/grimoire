@@ -10,13 +10,15 @@
 //! JSON format: `{"items": [...], "descriptions": {...}, "announce": ...}`
 //! (uniform `items` envelope, per subsystem-cli-api.md). `items` is the
 //! per-entry array (`{kind, ref, digest, tags, status, pushed_to,
-//! compression, floats_kept, floats_repaired}` — `pushed_to` is always present and `null` unless a
+//! compression, floats_kept, floats_repaired, native_fields}` — `pushed_to` is always present and `null` unless a
 //! `--push-registry` / manifest `push_registry` split was active;
 //! `compression` is `"none"`/`"gzip"` for tar kinds, `null` for bundle,
 //! mcp and failed entries; `floats_kept` is the release's `[{tag, version}]`,
 //! `[]` for skipped and failed entries; `floats_repaired` is the release's
 //! `[{tag, version}]` of floats moved onward to a higher release after the
-//! push, `[]` for skipped and failed entries); `descriptions` is a
+//! push, `[]` for skipped and failed entries; `native_fields` is the artifact's
+//! native vendor fields, `[{client, kind, key, field, class}]`, `[]` when none,
+//! one stderr line per field in plain output); `descriptions` is a
 //! sibling `{"items": [...]}` of published description companions
 //! (`{ref, repository, digest, files}`, digest `null` under `--dry-run`);
 //! `announce` is `{outcome, branch, url, fork}` when the `--announce` step
@@ -28,8 +30,10 @@ use std::io::{self, Write};
 
 use serde::{Serialize, Serializer};
 
+use crate::api::build_report::print_native_field_lines;
 use crate::api::release_report::{KeptFloat, RepairedFloat, kept_float_lines, repaired_float_lines};
 use crate::cli::printer::{Printable, print_table};
+use crate::install::native::NativeField;
 use crate::oci::ArtifactKind;
 
 /// The outcome of publishing one manifest entry.
@@ -188,6 +192,12 @@ pub struct PublishEntry {
     /// version after the push; `[]` for skipped and failed entries.
     /// Additive always-present field.
     pub floats_repaired: Vec<RepairedFloat>,
+    /// The native vendor fields the artifact carries; `[]` when none.
+    /// Additive always-present field.
+    pub native_fields: Vec<NativeField>,
+    /// The artifact's name, which the native-field stderr lines name; never serialized.
+    #[serde(skip)]
+    pub artifact: String,
     /// The version this entry released, which its kept-float stderr lines
     /// name; never serialized.
     #[serde(skip)]
@@ -334,6 +344,9 @@ impl Printable for PublishReport {
         for line in self.kept_lines().into_iter().chain(self.repaired_lines()) {
             let _ = writeln!(io::stderr(), "{line}");
         }
+        for entry in &self.items {
+            print_native_field_lines(&entry.native_fields, &entry.artifact);
+        }
         Ok(())
     }
 
@@ -374,6 +387,8 @@ mod tests {
             floats_kept: Vec::new(),
             floats_repaired: Vec::new(),
             release: String::new(),
+            native_fields: Vec::new(),
+            artifact: String::new(),
         }]);
         let mut buf = Vec::new();
         r.print_plain(&mut buf).unwrap();
@@ -409,6 +424,8 @@ mod tests {
             floats_kept: Vec::new(),
             floats_repaired: Vec::new(),
             release: String::new(),
+            native_fields: Vec::new(),
+            artifact: String::new(),
         }])
         .with_descriptions(vec![PublishDescription {
             reference: "registry.example/acme/s:__grimoire".to_string(),
@@ -460,6 +477,8 @@ mod tests {
             floats_kept: Vec::new(),
             floats_repaired: Vec::new(),
             release: String::new(),
+            native_fields: Vec::new(),
+            artifact: String::new(),
         }]);
         let mut buf = Vec::new();
         r.print_json(&mut buf).unwrap();
@@ -485,6 +504,8 @@ mod tests {
             floats_kept: Vec::new(),
             floats_repaired: Vec::new(),
             release: String::new(),
+            native_fields: Vec::new(),
+            artifact: String::new(),
         }]);
         let v = serde_json::to_value(&r).unwrap();
         assert_eq!(v["items"][0]["floats_kept"], serde_json::json!([]));
@@ -504,6 +525,8 @@ mod tests {
             floats_kept: Vec::new(),
             floats_repaired: Vec::new(),
             release: String::new(),
+            native_fields: Vec::new(),
+            artifact: String::new(),
         };
         let pr = PublishReport::new(vec![entry()]).with_announce(Some(PublishAnnounce {
             outcome: AnnounceStatus::PullRequest,
@@ -545,6 +568,8 @@ mod tests {
             floats_kept: Vec::new(),
             floats_repaired: Vec::new(),
             release: String::new(),
+            native_fields: Vec::new(),
+            artifact: String::new(),
         };
         // Upstream push (no fork): the key is present and explicit null.
         let no_fork = PublishReport::new(vec![entry()]).with_announce(Some(PublishAnnounce {
@@ -590,6 +615,8 @@ mod tests {
             floats_kept: Vec::new(),
             floats_repaired: Vec::new(),
             release: String::new(),
+            native_fields: Vec::new(),
+            artifact: String::new(),
         }])
         .with_announce(Some(PublishAnnounce {
             outcome: AnnounceStatus::UpToDate,

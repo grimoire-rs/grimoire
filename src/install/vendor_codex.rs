@@ -41,6 +41,7 @@
 //! descriptor is skipped with a warning — grim never writes a broken
 //! literal and never inlines a secret.
 
+use crate::install::native::RenderContext;
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -541,7 +542,7 @@ impl Vendor for CodexVendor {
         root.join(format!("{name}.toml"))
     }
 
-    fn skill_index(&self, doc: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn skill_index(&self, doc: &str, ctx: &RenderContext) -> Result<Option<RenderedDoc>, RenderError> {
         // Vendor-aware renderer against an EMPTY registry: byte-identical to
         // the vendor-less universal render, so the shared `.agents/skills` file
         // stays vendor-independent (pinned by
@@ -550,7 +551,7 @@ impl Vendor for CodexVendor {
         // returns `warnings: Vec::new()` unconditionally, so an unknown
         // `codex.*` key would vanish with no diagnostic. Warnings never reach
         // disk.
-        render::render_skill_doc(doc, self)
+        render::render_skill_doc(doc, self, ctx)
     }
 
     fn rule_index(
@@ -558,26 +559,32 @@ impl Vendor for CodexVendor {
         _parsed: &ParsedRule,
         _scope: ConfigScope,
         _pinned: &str,
+        _ctx: &RenderContext,
     ) -> Result<Option<RenderedDoc>, RenderError> {
         // Never called: rules are skipped at the installer's `kind_support`
         // gate. Defensive `None` (would install verbatim) keeps the trait total.
         Ok(None)
     }
 
-    fn agent_index(&self, parsed: &ParsedAgent, pinned: &str) -> Result<Option<RenderedDoc>, RenderError> {
+    fn agent_index(
+        &self,
+        parsed: &ParsedAgent,
+        pinned: &str,
+        ctx: &RenderContext,
+    ) -> Result<Option<RenderedDoc>, RenderError> {
         // Codex agents are always a transform: the canonical Markdown agent
         // becomes a TOML subagent. The filename carries identity but Codex
         // also reads a `name` key; `description` and the body
         // (`developer_instructions`) are required; `model` and the optional
         // `codex.*` knobs are emitted when present. `tools` has no Codex
-        // equivalent — dropped with a warning.
-        let projection = render::project_agent(&parsed.frontmatter, self)?;
+        // equivalent — it installs with every tool, with a warning.
+        let projection = render::project_agent_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
 
         if projection.cleaned.tools.is_some() {
-            warnings.push(format!(
-                "agent field 'tools' has no Codex equivalent; dropped for agent '{}'",
-                projection.cleaned.name
+            warnings.push(render::tools_cannot_limit_warning(
+                projection.cleaned.name.as_str(),
+                self.name(),
             ));
         }
 
@@ -614,6 +621,19 @@ impl Vendor for CodexVendor {
             format: "TOML",
             source: Box::new(e),
         })?;
+
+        let table = if projection.native.is_empty() {
+            table
+        } else {
+            let mut doc = table
+                .parse::<toml_edit::DocumentMut>()
+                .map_err(|e| RenderError::Serialization {
+                    format: "TOML",
+                    source: Box::new(e),
+                })?;
+            projection.native.merge_into_toml(&mut doc, &mut warnings)?;
+            doc.to_string()
+        };
 
         let mut document = toml_provenance(pinned);
         document.push_str(&table);
@@ -1058,7 +1078,7 @@ mod tests {
         let doc =
             "---\nname: code-reviewer\ndescription: Reviews diffs.\nmodel: gpt-5\ntools: Read,Grep\n---\nYou review.\n";
         let out = CodexVendor
-            .agent_index(&parsed_agent(doc), "r@sha256:d")
+            .agent_index(&parsed_agent(doc), "r@sha256:d", &RenderContext::default())
             .unwrap()
             .unwrap();
 
@@ -1081,22 +1101,33 @@ mod tests {
         assert_eq!(table["developer_instructions"].as_str(), Some("You review.\n"));
         assert!(!table.contains_key("tools"), "tools has no Codex equivalent");
         // The drop is surfaced as a warning.
-        assert_eq!(out.warnings.len(), 1);
-        assert!(out.warnings[0].contains("tools"));
+        assert_eq!(
+            out.warnings,
+            vec!["agent 'code-reviewer' for codex: cannot limit tools; installed with every tool"]
+        );
     }
 
     #[test]
     fn agent_index_is_deterministic() {
         let doc = "---\nname: rev\ndescription: d\nmodel: gpt-5\n---\nbody line\n";
-        let a = CodexVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
-        let b = CodexVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let a = CodexVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
+        let b = CodexVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(a.document, b.document, "regeneration must be byte-identical");
     }
 
     #[test]
     fn agent_index_lifts_codex_knobs_and_overrides_model() {
         let doc = "---\nname: rev\ndescription: d\nmodel: gpt-5\nmetadata:\n  codex.model: gpt-5-codex\n  codex.reasoning-effort: high\n  codex.sandbox-mode: workspace-write\n---\nbody\n";
-        let out = CodexVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = CodexVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         // toml 1.x: `.parse::<Value>()` deserializes a single value; a whole
         // document (our comment + table) goes through `toml::from_str`.
         let value: toml::Value = toml::from_str(&out.document).expect("valid TOML");
@@ -1110,7 +1141,11 @@ mod tests {
     #[test]
     fn agent_index_rejects_bad_codex_literal() {
         let doc = "---\nname: rev\ndescription: d\nmetadata:\n  codex.reasoning-effort: turbo\n---\nbody\n";
-        assert!(CodexVendor.agent_index(&parsed_agent(doc), "p").is_err());
+        assert!(
+            CodexVendor
+                .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+                .is_err()
+        );
     }
 
     #[test]
@@ -1120,7 +1155,7 @@ mod tests {
         // paths for `model`, `model_reasoning_effort`, and `sandbox_mode`.
         let doc = "---\nname: minimal-agent\ndescription: Does the bare minimum.\n---\nKeep it simple.\n";
         let out = CodexVendor
-            .agent_index(&parsed_agent(doc), "<pinned>")
+            .agent_index(&parsed_agent(doc), "<pinned>", &RenderContext::default())
             .unwrap()
             .unwrap();
 
@@ -1158,7 +1193,7 @@ mod tests {
             crate::skill::RuleFrontmatter::parse_doc("---\npaths: [\"a\"]\n---\nbody\n", Path::new("r.md")).unwrap();
         assert!(
             CodexVendor
-                .rule_index(&parsed, ConfigScope::Project, "p")
+                .rule_index(&parsed, ConfigScope::Project, "p", &RenderContext::default())
                 .unwrap()
                 .is_none()
         );
@@ -1503,7 +1538,7 @@ mod tests {
             let doc =
                 format!("---\nname: rev\ndescription: d\nmetadata:\n  codex.reasoning-effort: {accepted}\n---\nbody\n");
             let out = CodexVendor
-                .agent_index(&parsed_agent(&doc), "p")
+                .agent_index(&parsed_agent(&doc), "p", &RenderContext::default())
                 .unwrap_or_else(|e| panic!("'{accepted}' must be an accepted reasoning-effort literal: {e}"))
                 .unwrap();
             let value: toml::Value = toml::from_str(&out.document).expect("valid TOML");
@@ -1519,7 +1554,10 @@ mod tests {
         // `xhigh` is a native upstream `ReasoningEffort` variant; the C3.6
         // drop hard-failed a valid value (regression, now restored).
         let doc = "---\nname: rev\ndescription: d\nmetadata:\n  codex.reasoning-effort: xhigh\n---\nbody\n";
-        let out = CodexVendor.agent_index(&parsed_agent(doc), "p").unwrap().unwrap();
+        let out = CodexVendor
+            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .unwrap()
+            .unwrap();
         let value: toml::Value = toml::from_str(&out.document).expect("valid TOML");
         assert_eq!(
             value.as_table().unwrap()["model_reasoning_effort"].as_str(),
@@ -1584,7 +1622,7 @@ mod tests {
         for (name, body) in cases {
             let agent = agent_with_body(name, body);
             let out = CodexVendor
-                .agent_index(&agent, "p")
+                .agent_index(&agent, "p", &RenderContext::default())
                 .unwrap_or_else(|e| panic!("{name}: must render: {e}"))
                 .expect("Codex agents always transform");
 
@@ -1598,7 +1636,10 @@ mod tests {
             );
 
             // Determinism: regenerating from the same input is byte-identical.
-            let again = CodexVendor.agent_index(&agent, "p").unwrap().unwrap();
+            let again = CodexVendor
+                .agent_index(&agent, "p", &RenderContext::default())
+                .unwrap()
+                .unwrap();
             assert_eq!(
                 out.document, again.document,
                 "{name}: regeneration must be byte-identical"

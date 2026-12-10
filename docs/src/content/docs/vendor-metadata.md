@@ -206,8 +206,9 @@ the `CLAUDE_SKILL_FIELDS` constant in `src/install/vendor_claude.rs`.
 | `claude.background` | `background` | bool | `"true"` or `"false"`. Only takes effect with `claude.context: fork`, in Claude Code 2.1.218 and later |
 
 `hooks` is not in this registry. It is an object-valued field that
-cannot be expressed as a single string metadata value; a separate ADR
-governs that surface.
+cannot be expressed as a single string metadata value. Author it as a
+[native key](#native-keys), `native.claude.hooks`, whose value is YAML. On
+Claude it runs commands, so the consumer needs [consent](#native-gate).
 
 ## Agent common fields and override precedence {#agent-overrides}
 
@@ -250,9 +251,10 @@ mapping from the `CLAUDE_AGENT_FIELDS` constant in
 | `claude.auto-compact-window` | `autoCompactWindow` | integer | Sets a token count for when this subagent compacts, from `100000` to `1000000`, in Claude Code 2.1.296 and later. Write a plain integer such as `200000` |
 
 `mcpServers` and `hooks` are not in this registry — both are object-valued
-fields that cannot be expressed as a single string metadata value. This
-exclusion is unchanged; an MCP server is registered as its own
-distributable artifact kind instead — see
+fields that cannot be expressed as a single string metadata value. Author
+either as a [native key](#native-keys); both run commands, so they are
+[gated](#native-gate). To distribute an MCP server on its own, publish it as
+its own artifact kind instead — see
 [MCP Server Artifacts](./mcp-servers.md). Claude's agent-frontmatter
 `hooks` key is unrelated to grim's experimental [hook](./hooks.md) kind,
 which is its own artifact, installed and armed independently of any
@@ -277,7 +279,9 @@ rich native agent frontmatter. Every row maps from the
 | `opencode.color` | `color` | string | A six-digit hex color such as `#FF5733`, or a theme color: `primary`, `secondary`, `accent`, `success`, `warning`, `error`, `info`. grim validates the value at install time and drops it with a warning instead of writing a config OpenCode would reject in its entirety |
 
 `permission` (an object) and the deprecated object-valued `tools` map are
-not in this registry.
+not in this registry. grim derives `permission` from the common `tools` field
+instead, see [Derived OpenCode and Kilo permissions][derived-permission], and
+`native.opencode.permission.<key>` edits that block.
 
 ## The copilot.* agent registry {#copilot-agent-registry}
 
@@ -298,10 +302,10 @@ projectable vendor keys, mapped from `COPILOT_AGENT_FIELDS` in
 | `copilot.model-policy` | `modelPolicy` | enum | `preferred` (default) or `required`; `required` locks dispatch to the authored models |
 
 `infer` (retired upstream in favor of `disable-model-invocation` and
-`user-invocable`) is not in this registry. The object-valued `skills`, `metadata` and `mcp-servers` fields are
-gated on `adr_structured_vendor_metadata.md` acceptance (`FieldType::Json`)
-— `mcp-servers` for the same reason as Claude's `mcpServers` above, see
-[MCP Server Artifacts](./mcp-servers.md).
+`user-invocable`) is not in this registry. The object-valued `skills`,
+`metadata` and `mcp-servers` fields are not typed keys either. Author them as
+[native keys](#native-keys); `mcp-servers` runs commands, like Claude's
+`mcpServers` above, so it is [gated](#native-gate).
 
 ## The codex.* agent registry {#codex-agent-registry}
 
@@ -358,7 +362,12 @@ projectable, mapped from `GEMINI_AGENT_FIELDS` in
 
 [Kilo][kilo-agents-docs] agents use OpenCode's agent format, so they render
 the same way. The file name is the agent name, so the `name` field is
-dropped. The common `tools` field is dropped with a warning. Eight vendor keys
+dropped. Kilo derives a `permission` block from the common `tools` field, as
+OpenCode does but without `external_directory`. Set
+`options.vendors.kilo.derive_permission = false` to opt out. See
+[Derived OpenCode and Kilo permissions][derived-permission].
+
+Eight vendor keys
 are projectable, mapped from `KILO_AGENT_FIELDS` in
 `src/install/vendor_kilo.rs`.
 
@@ -378,7 +387,9 @@ both at install time. An invalid value is dropped with a warning, and the
 agent installs without it.
 The registry has no prompt key: the agent body is the prompt, and Kilo lets
 it override a frontmatter `prompt`. `permission` (an object) is not in this
-registry.
+registry; grim derives it from `tools` as it does for OpenCode, without
+`external_directory`, see [Derived OpenCode and Kilo
+permissions][derived-permission].
 
 ## The junie.* agent registry {#junie-agent-registry}
 
@@ -689,6 +700,177 @@ grim skips this sync entirely instead of falling back to a workspace-local
 would be meaningless glued into a repository, so grim writes nothing rather
 than something wrong.
 
+## Native keys {#native-keys}
+
+A typed `<vendor>.<field>` key covers a field grim knows, as a string, a
+number or a list of words. A harness field outside that set, or one whose value
+is an object, has no typed key. A **native key** carries it: `native.<client>.<path>`
+in the same `metadata` map, with the value written as the YAML the harness
+expects. It works for agents, skills and rules. grim merges it into the
+client's own file at install and touches no other client's.
+
+```yaml
+metadata:
+  native.opencode.permission.question: deny
+  native.claude.hooks: |
+    PreToolUse:
+      - matcher: Bash
+        hooks:
+          - type: command
+            command: ./check.sh
+```
+
+### Grammar {#native-grammar}
+
+| Key | Meaning |
+|---|---|
+| `native.opencode.permission` | client `opencode`, field `permission` |
+| `native.opencode.permission.question` | field `permission`, then its child `question` |
+| `native.opencode` | refused at build, exit 65: write `native.opencode.<field>` |
+| `native.opencode..x` | refused at build, exit 65: an empty path segment |
+| `native.opencod.permission` | plain metadata, with a build warning: no such client |
+| `opencode.temperature` | a typed key, as before |
+
+The client is any name the typed namespaces use. A segment is one or more
+characters other than `.`, with no escape syntax. A harness key that holds a
+dot, such as the pattern `*.env`, goes inside its parent's value. A segment
+with a `,` is refused, because the consent record joins fields with one.
+`native.<client>` alone is not supported, and the build says so.
+
+A native key is active only when the package carries the `native-keys` feature
+token. `grim build` stamps it when at least one key matches the grammar. An
+artifact with no native key carries no token and renders exactly as before.
+A grim that predates the token refuses a tokened package. It exits 65 with an
+"update grim" message, the same as for any other feature it does not know.
+
+### The value {#native-value}
+
+grim reads the value as one YAML document. It checks that document at build, in
+`grim release`, in `grim publish` and in a dev install, and again at install.
+
+| Source | What the harness reads |
+|---|---|
+| `native.opencode.steps: "5"` | the integer 5 |
+| `native.claude.color: blue` | the string `blue` |
+| `native.opencode.some_version: "1.10"` | the float 1.1 |
+| `native.opencode.some_version: \|` then `"1.10"` on the next line | the string `1.10` |
+| `native.opencode.color: "#ff0000"` | null: the second parse reads `#ff0000` as a comment |
+
+Metadata values are strings, so grim parses the string a second time. That is
+why quoting looks doubled.
+
+**Write a value that must keep its quotes, or that starts with `#`, in a `|`
+block.** Write it exactly as the harness file holds it.
+
+A value that parses to null from a non-empty source draws a build warning.
+The warning names the `|` block. Quote a YAML 1.1 boolean such as `yes`, `no`, `on` or
+`off`. grim writes it plain, and a YAML 1.1 reader takes it as a boolean.
+
+Build refuses, with exit 65, any of these:
+
+- a value that is not valid YAML, or that holds more than one document,
+- a duplicate mapping key, or a mapping key that is not a string,
+- a YAML tag such as `!!str` at any depth, or a `<<` merge key,
+- a native key that sets `name`, `metadata` or grim's provenance comment,
+- a `,` inside a path segment, such as `native.claude.a,b`: consent entries
+  join field names on `,`. `grim release` and `grim publish` refuse it too.
+
+Codex also refuses a null, an empty-key table and an integer above the signed
+64-bit range, because TOML cannot hold them. Setting `description` is allowed
+and warns, because search reads the artifact's own description.
+
+### The merge {#native-merge}
+
+grim builds the client's frontmatter in this order: the common fields, the
+typed keys, the [derived permission block][derived-permission], then native keys.
+Native keys apply shortest path first, and ties break on the key text. A key
+replaces the value at its path in place, or appends it when the path is new.
+The result depends only on the set of keys, never on their order in the file.
+
+A deeper key can need a mapping where an earlier value is not one. grim then
+drops that value. The warning reads `metadata key '<key>' replaces the <kind>
+at '<prefix>'; that value is discarded`. With `native.x.a: "1"` and
+`native.x.a.b: "2"`, the result is `a: {b: 2}`.
+
+A native key whose path matches a field grim also types draws a build warning
+that points to the typed key. Prefer the typed key.
+
+### Where a native field lands {#native-landing}
+
+| Output | What happens |
+|---|---|
+| Markdown with YAML frontmatter | merged into the frontmatter mapping |
+| Codex agent | merged into the TOML document, converted from YAML; an existing key keeps its position |
+| Copilot rule | frontmatter written from the merged mapping when a native key applies |
+| OpenCode and Junie rules | no frontmatter exists, so the field is dropped with a warning |
+| A skill on a client that writes the shared `.agents/skills` pool | dropped with a warning, so every pool writer keeps the same bytes |
+
+For the last row, set `options.vendors.<client>.shared_skills = false` to give a
+pool-reading client its own file that can carry the field. Antigravity writes
+the pool at project scope only, and the warning follows the real layout. A
+dropped field is never classified for the gate.
+
+### Consent classes {#native-classes}
+
+Every native field has a class under the grim that reads it:
+
+| Class | Meaning |
+|---|---|
+| `harmless` | the client cannot run a command because of it, such as `model`, `color` or `paths` |
+| `command-running` | the client runs commands because of it, such as `hooks`, `mcpServers` or `mcp_servers` |
+| `unknown` | grim has no row for it; treated as `command-running` for the gate |
+
+`grim build` reports each field's class, and the set is open: a later grim may
+add a value, so a consumer accepts any string. Grim keeps one table per client and
+kind, and the class of a field follows its first path segment.
+
+- A value can widen a harmless field. `permissionMode: bypassPermissions` on
+  Claude, Qoder and Junie, and Codex's `sandbox_mode: danger-full-access` and
+  `approval_policy: never`, classify as `command-running`.
+- A field that holds an object is `unknown` unless grim knows its shape. Only
+  OpenCode and Kilo `permission` and `tools` are bounded: they may hold nothing
+  but `allow`, `ask`, `deny` and booleans.
+- Fields grim has not seen are `unknown`, and a client with no table classifies
+  every field `unknown`. The gap costs friction, not exposure.
+
+The [stability page][stability-native] lists what each class table covers.
+
+### The consent gate {#native-gate}
+
+A `harmless` field installs with no extra step. A `command-running` or
+`unknown` field is **gated**, per client:
+
+1. The consumer sets `[options.experimental] native_keys`, with
+   `grim config set options.experimental.native_keys true`.
+2. The workspace is consented, through `grim consent allow`, `grim add`, an
+   accepted prompt, or `--trust-workspace` for one run.
+
+Without both, grim skips that client's copy, installs the artifact for every
+other client, and exits `0`. The install report names the skip in
+[`clients_skipped`][json-clients-skipped], and `grim status` reads `gated` when
+every selected client is skipped. Consent is one record entry per package,
+`<binding>@<registry>/<repository>#native:<fields>`. A new version that adds a
+gated field changes the entry, so grim asks again. See [Workspace
+consent][hooks-consent].
+
+Withdrawing consent, clearing the flag or passing `--no-trust-workspace`
+removes the unmodified file written for that client on the next install. A file
+you edited by hand stays, with a warning.
+
+### What a build reports {#native-report}
+
+`grim build`, `grim release` and `grim publish` print one stderr line per
+native field in plain output, for example:
+
+<!-- doc-norun: output grim prints, not a command -->
+```text
+native field claude 'hooks' (command-running) in agent 'reviewer': consumers need [options.experimental] native_keys and workspace consent
+```
+<!-- /doc-norun -->
+
+Under `--format json` the lines are not printed. The report's
+[`native_fields`][json-native-fields] array carries them instead.
+
 ## Drift detection for rendered files {#drift}
 
 A rendered `SKILL.md` and a transformed rule are both recorded as
@@ -764,6 +946,11 @@ claude namespace to silence it and gain proper type conversion.
 [settings-format]: ./settings.md#format
 [settings-fields]: ./settings.md#fields
 [stability-unstable]: ./stability.md#unstable
+[derived-permission]: ./agents.md#derived-permission
+[stability-native]: ./stability.md#unstable-native-keys
+[json-clients-skipped]: ./json-interface.md#clients-skipped
+[json-native-fields]: ./json-interface.md#native-fields
+[hooks-consent]: ./hooks.md#consent
 
 [cline-docs]: https://cline.bot
 [droid-docs]: https://factory.ai

@@ -148,6 +148,17 @@ pub enum InstallErrorKind {
     #[error("failed to materialize artifact: {}", escape_controls(.0))]
     MaterializeFailed(String),
 
+    /// A native metadata key the client cannot receive: invalid YAML, a value
+    /// its format cannot hold, or a document that does not serialize. The
+    /// install skips that client alone.
+    #[error("{}", escape_controls(.message))]
+    NativeKeyRefused {
+        /// The raw metadata key (or keys, comma-joined).
+        key: String,
+        /// The warning text.
+        message: String,
+    },
+
     /// Fetched blob bytes did not hash to the pinned digest.
     #[error("blob digest mismatch: expected {expected}, got {actual}")]
     BlobDigestMismatch { expected: Digest, actual: Digest },

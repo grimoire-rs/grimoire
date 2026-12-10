@@ -51,6 +51,16 @@ both the top-level `allowed-tools` and `claude.allowed-tools` warns on the
 collision (metadata wins) — author only the vendor key for a Claude-only
 value, skip the top-level field to avoid the redundant warning.
 
+`claude.disallowed-tools` is a limit only on Claude. Every other client draws
+a warning that it has no equivalent and installs the skill without the limit.
+
+Any other harness field (Claude's `hooks`, for example) is a native key,
+`native.<client>.<path>`, whose value is YAML — see
+[vendor-metadata.md](vendor-metadata.md#native-keys). A skill's native field is
+dropped, with a warning, on every client that writes the shared
+`.agents/skills` pool. A field that runs commands needs the consumer's flag and
+workspace consent.
+
 ## Catalog Metadata
 
 Skills author catalog metadata **inside the `metadata` map** (unlike
@@ -167,6 +177,7 @@ All hard errors exit 65 (DataError) at `grim build` / `grim release`.
 | Known `claude.*` key with a bad literal (`claude.effort: extreme`) | Hard error — publish stops ([projection][projection]) |
 | Typo'd own-namespace key (`claude.efort`) | **Warning + dropped** — silent loss if ignored |
 | Any non-`claude.*` vendor key on a skill (`opencode.*`, `codex.*`, `cursor.*`, `kiro.*`, …) | Always unknown → warning + dropped |
+| `native.<client>` with no field, an empty segment, invalid YAML or a tag | Hard error, exit 65 — see [vendor-metadata.md](vendor-metadata.md#native-keys) |
 | Legacy Claude field at top level (`user-invocable: true`) | Warning only — installs verbatim; migrate to `claude.user-invocable` ([migration][migration]) |
 | `summary`/`keywords` at top level (rule-style) | No error — preserved as unknown keys, but the catalog never sees them |
 

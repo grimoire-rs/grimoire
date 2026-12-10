@@ -89,6 +89,9 @@ pub struct UpdateEntry {
     /// on a `grim update --marketplace` row, `null` on every other row.
     /// Always present; last so every earlier key keeps its position.
     pub plugin: Option<String>,
+    /// Clients whose copy was skipped; always present, `[]` when none.
+    /// Appended after `plugin` so every earlier key keeps its position.
+    pub clients_skipped: Vec<super::install_report::ClientSkipped>,
 }
 
 fn serialize_kind<S: Serializer>(kind: &ArtifactKind, s: S) -> Result<S::Ok, S::Error> {
@@ -198,6 +201,7 @@ mod tests {
             retained: Vec::new(),
             abandoned_entries: Vec::new(),
             refused: false,
+            clients_skipped: Vec::new(),
         }]);
         let mut buf = Vec::new();
         r.print_plain(&mut buf).unwrap();
@@ -224,6 +228,7 @@ mod tests {
                 retained: Vec::new(),
                 abandoned_entries: Vec::new(),
                 refused: false,
+                clients_skipped: Vec::new(),
             },
             UpdateEntry {
                 plugin: None,
@@ -241,6 +246,7 @@ mod tests {
                     element: None,
                 }],
                 refused: true,
+                clients_skipped: Vec::new(),
             },
         ]);
         let mut buf = Vec::new();
@@ -284,6 +290,7 @@ mod tests {
             retained: Vec::new(),
             abandoned_entries: Vec::new(),
             refused: false,
+            clients_skipped: Vec::new(),
         }
     }
 
@@ -308,13 +315,19 @@ mod tests {
         // C-013 / C-031.3: `null` on a normal row, the name on a marketplace
         // row, and last so every pre-existing key keeps its position.
         let normal = serde_json::to_string(&plain_row(ArtifactKind::Rule, "a")).unwrap();
-        assert!(normal.ends_with(r#","refused":false,"plugin":null}"#), "{normal}");
+        assert!(
+            normal.ends_with(r#","refused":false,"plugin":null,"clients_skipped":[]}"#),
+            "{normal}"
+        );
         let mkt = serde_json::to_string(&UpdateEntry {
             plugin: Some("team".to_string()),
             ..plain_row(ArtifactKind::Skill, "hex-plan")
         })
         .unwrap();
-        assert!(mkt.ends_with(r#","refused":false,"plugin":"team"}"#), "{mkt}");
+        assert!(
+            mkt.ends_with(r#","refused":false,"plugin":"team","clients_skipped":[]}"#),
+            "{mkt}"
+        );
         assert!(
             normal.starts_with(r#"{"kind":"rule","name":"a","old":null,"new":"#),
             "earlier keys unchanged: {normal}"

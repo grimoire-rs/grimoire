@@ -121,10 +121,12 @@ tasks:
       that ran no case.
     vars:
       MODULES: >-
+        tests/test_derived_permission.py::test_an_install_by_0_17_0_is_unchanged_until_its_file_is_removed
         tests/test_old_grim_dependencies.py
         tests/test_old_grim_lock_pins.py
         tests/test_old_grim_marketplace_pins.py
         tests/test_old_grim_mods.py
+        tests/test_old_grim_native_keys.py
         tests/test_old_grim_remove_unread.py
         tests/test_old_grim_settings.py
         tests/test_old_grim_skill_plugin_manifest.py

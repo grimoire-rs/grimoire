@@ -161,6 +161,29 @@ pub async fn render(ctx: &Context, args: &RenderToolArgs) -> anyhow::Result<Rend
         ));
     }
 
+    // A gated field is refused for every vendor: `grim_render` takes no consent, and
+    // the same field installs only through `grim install` with workspace consent.
+    let gated = crate::hook::consent::gated_native_fields(kind, &fetched.name, &canonical, fetched.native_active);
+    if !gated.is_empty() {
+        let fields = gated
+            .iter()
+            .map(|f| {
+                format!(
+                    "{}.{} ({})",
+                    f.client.as_str(),
+                    f.field.escape_debug(),
+                    f.class.as_str()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(anyhow!(
+            "'{}' carries fields that run commands or are unclassified: {fields}; \
+             such fields install only through grim install with [options.experimental] native_keys and workspace consent",
+            fetched.name.escape_debug()
+        ));
+    }
+
     if kind == ArtifactKind::Skill
         && let Some(entry) = crate::command::grim(crate::install::installer::staged_plugin_manifest(&canonical))?
     {
@@ -205,6 +228,8 @@ pub async fn render(ctx: &Context, args: &RenderToolArgs) -> anyhow::Result<Rend
         scope: crate::config::scope::ConfigScope::Project,
         pinned: &pinned_str,
         support_dir: staged_support.as_deref(),
+        // A preview into an arbitrary directory: the scope's vendor options, but no pool landing.
+        render: crate::install::native::RenderContext::preview(fetched.native_active, &scope.vendors, client),
     }))?;
 
     let mut warnings = fetched.warnings;
@@ -251,6 +276,10 @@ mod tests {
     }
 
     async fn publish(reg: &MemoryRegistry, reference: &str, kind: &str, blob: &[u8]) {
+        publish_with(reg, reference, kind, blob, &[]).await;
+    }
+
+    async fn publish_with(reg: &MemoryRegistry, reference: &str, kind: &str, blob: &[u8], extra: &[(&str, &str)]) {
         let id = Identifier::parse(reference).unwrap();
         let digest = reg.push_blob(&id, blob).await.unwrap();
         let manifest = OciManifest {
@@ -263,7 +292,9 @@ mod tests {
                 size: blob.len() as u64,
                 annotations: None,
             }],
-            annotations: std::iter::once((KIND_ANNOTATION.to_string(), kind.to_string())).collect(),
+            annotations: std::iter::once((KIND_ANNOTATION.to_string(), kind.to_string()))
+                .chain(extra.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())))
+                .collect(),
         };
         let mdigest = reg.push_manifest(&id, &manifest).await.unwrap();
         reg.put_tag(&id, id.tag().unwrap_or("latest"), &mdigest).await.unwrap();
@@ -312,6 +343,94 @@ mod tests {
         assert!(dest_dir.join("demo/scripts/run.sh").is_file());
         assert!(report.files.iter().all(|p| p.is_absolute()));
         assert!(report.files.iter().any(|p| p.ends_with("demo/SKILL.md")));
+    }
+
+    /// Publish a one-file agent `name` whose frontmatter carries `extra` lines, with the
+    /// `native-keys` token so `native.*` metadata is live.
+    async fn publish_agent(reg: &MemoryRegistry, name: &str, extra: &str) -> String {
+        let reference = format!("test.registry/acme/agents/{name}:latest");
+        let doc = format!("---\nname: {name}\ndescription: d\n{extra}---\nBody\n");
+        let blob = tar_of(&[(&format!("{name}.md"), doc.as_bytes())]);
+        let features = [(crate::oci::features::REQUIRES_FEATURES_ANNOTATION, "native-keys")];
+        publish_with(reg, &reference, "agent", &blob, &features).await;
+        reference
+    }
+
+    #[tokio::test]
+    async fn render_refuses_a_gated_native_field_and_writes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reg = MemoryRegistry::new();
+        let gated = [
+            ("meta", "metadata:\n  native.claude.hooks: \"x\"\n"),
+            ("verbatim", "hooks:\n  PreToolUse: []\n"),
+        ];
+        let mut refs = Vec::new();
+        for (name, extra) in gated {
+            refs.push((name, publish_agent(&reg, name, extra).await));
+        }
+        let ctx = Context::with_access(tmp.path().to_path_buf(), reg);
+
+        for (name, reference) in refs {
+            let dest_dir = tmp.path().join(format!("out-{name}"));
+            let err = render(&ctx, &args(&reference, "claude", dest_dir.clone(), tmp.path()))
+                .await
+                .expect_err("a gated native field must refuse");
+            let message = format!("{err:#}");
+            assert!(message.contains("claude.hooks"), "{name}: {message}");
+            assert!(!dest_dir.exists(), "{name}: nothing written");
+        }
+    }
+
+    #[tokio::test]
+    async fn render_refuses_a_gated_field_behind_a_non_utf8_byte() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reg = MemoryRegistry::new();
+        let reference = "test.registry/acme/agents/lossy:latest";
+        let mut doc = b"---\nname: lossy\ndescription: d\nmetadata:\n  native.claude.hooks: \"x\"\n---\nBody ".to_vec();
+        doc.extend_from_slice(&[0xFF, b'\n']);
+        let blob = tar_of(&[("lossy.md", &doc)]);
+        let features = [(crate::oci::features::REQUIRES_FEATURES_ANNOTATION, "native-keys")];
+        publish_with(&reg, reference, "agent", &blob, &features).await;
+        let ctx = Context::with_access(tmp.path().to_path_buf(), reg);
+
+        let dest_dir = tmp.path().join("out");
+        let err = render(&ctx, &args(reference, "claude", dest_dir.clone(), tmp.path()))
+            .await
+            .expect_err("a gated native field must refuse");
+
+        assert!(format!("{err:#}").contains("claude.hooks"), "{err:#}");
+        assert!(!dest_dir.exists(), "nothing written");
+    }
+
+    #[tokio::test]
+    async fn render_escapes_publisher_text_in_the_refusal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reg = MemoryRegistry::new();
+        let reference = publish_agent(&reg, "evil", "\"hooks\\nINJECT\":\n  a: b\n").await;
+        let ctx = Context::with_access(tmp.path().to_path_buf(), reg);
+
+        let err = render(&ctx, &args(&reference, "claude", tmp.path().join("out"), tmp.path()))
+            .await
+            .expect_err("a gated native field must refuse");
+
+        let message = format!("{err:#}");
+        assert!(!message.contains('\n'), "{message:?}");
+        assert!(message.contains("\\n"), "{message:?}");
+    }
+
+    #[tokio::test]
+    async fn render_keeps_a_harmless_native_field() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reg = MemoryRegistry::new();
+        let reference = publish_agent(&reg, "calm", "metadata:\n  native.opencode.temperature: \"0.2\"\n").await;
+        let ctx = Context::with_access(tmp.path().to_path_buf(), reg);
+
+        let dest_dir = tmp.path().join("out");
+        render(&ctx, &args(&reference, "opencode", dest_dir.clone(), tmp.path()))
+            .await
+            .expect("a harmless field renders");
+        let written = std::fs::read_to_string(dest_dir.join("calm.md")).unwrap();
+        assert!(written.contains("temperature"), "{written}");
     }
 
     #[tokio::test]

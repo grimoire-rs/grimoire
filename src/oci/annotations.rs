@@ -436,6 +436,19 @@ pub fn kind_from_manifest(manifest: &OciManifest) -> Option<ArtifactKind> {
         })
 }
 
+/// List the `native-keys` feature when `metadata` carries a native key, so a
+/// grim that does not read it refuses the artifact at fetch.
+fn stamp_native_keys(
+    a: &mut BTreeMap<String, String>,
+    kind: ArtifactKind,
+    name: &str,
+    metadata: &BTreeMap<String, String>,
+) {
+    if !crate::install::native::scan(kind, name, metadata).fields.is_empty() {
+        crate::oci::features::add_feature(a, crate::oci::features::NATIVE_KEYS_FEATURE);
+    }
+}
+
 /// Build the manifest annotation map for a skill.
 ///
 /// `fallback_source` is the release reference used for
@@ -527,6 +540,7 @@ pub fn annotations_for_skill(
     if let Some(replaced_by) = fm.metadata.get("replaced-by").and_then(|v| normalize_deprecated(v)) {
         a.insert(REPLACED_BY_ANNOTATION.to_string(), replaced_by);
     }
+    stamp_native_keys(&mut a, ArtifactKind::Skill, fm.name.as_str(), &fm.metadata);
     a
 }
 
@@ -603,6 +617,7 @@ pub fn annotations_for_rule(
     {
         a.insert(REPLACED_BY_ANNOTATION.to_string(), replaced_by);
     }
+    stamp_native_keys(&mut a, ArtifactKind::Rule, name, &fm.metadata);
     a
 }
 
@@ -690,6 +705,7 @@ pub fn annotations_for_agent(
     if let Some(replaced_by) = fm.metadata.get("replaced-by").and_then(|v| normalize_deprecated(v)) {
         a.insert(REPLACED_BY_ANNOTATION.to_string(), replaced_by);
     }
+    stamp_native_keys(&mut a, ArtifactKind::Agent, fm.name.as_str(), &fm.metadata);
     a
 }
 
@@ -2268,5 +2284,54 @@ mod tests {
             });
             assert_eq!(source.as_deref(), Some(expected), "{raw}");
         }
+    }
+
+    // ── native-keys feature token ───────────────────────────────────
+
+    const FEATURES_KEY: &str = crate::oci::features::REQUIRES_FEATURES_ANNOTATION;
+
+    #[test]
+    fn native_keys_token_is_stamped_for_each_kind_exactly_when_a_native_key_exists() {
+        let native = "metadata:\n  native.opencode.permission: |\n    ask: allow\n";
+        let plain = "metadata:\n  native.opencod.permission: x\n  keywords: a\n";
+        let skill = |meta: &str| {
+            let doc = format!("---\nname: s\ndescription: d\n{meta}---\n");
+            let fm = SkillFrontmatter::parse_doc(&doc, Path::new("SKILL.md")).unwrap();
+            annotations_for_skill(&fm, "1.0.0", None, None, &Default::default())
+        };
+        let rule = |meta: &str| {
+            let doc = format!("---\n{meta}---\n# R\nbody\n");
+            let parsed = RuleFrontmatter::parse_doc(&doc, Path::new("r.md")).unwrap();
+            annotations_for_rule(
+                "r",
+                &parsed.frontmatter,
+                &parsed.body,
+                "1.0.0",
+                None,
+                None,
+                &Default::default(),
+            )
+        };
+        let agent = |meta: &str| {
+            let doc = format!("---\nname: a\ndescription: d\n{meta}---\nbody\n");
+            let parsed = AgentFrontmatter::parse_doc(&doc, Path::new("a.md")).unwrap();
+            annotations_for_agent(&parsed.frontmatter, "1.0.0", None, None, &Default::default())
+        };
+        for (kind, with, without) in [
+            ("skill", skill(native), skill(plain)),
+            ("rule", rule(native), rule(plain)),
+            ("agent", agent(native), agent(plain)),
+        ] {
+            assert_eq!(with[FEATURES_KEY], "native-keys", "{kind}");
+            assert!(!without.contains_key(FEATURES_KEY), "{kind}");
+        }
+    }
+
+    #[test]
+    fn native_keys_token_merges_with_a_token_already_stamped() {
+        let metadata = BTreeMap::from([("native.codex.sandbox_mode".to_string(), "read-only".to_string())]);
+        let mut a = BTreeMap::from([(FEATURES_KEY.to_string(), "dependencies".to_string())]);
+        stamp_native_keys(&mut a, ArtifactKind::Agent, "a", &metadata);
+        assert_eq!(a[FEATURES_KEY], "dependencies,native-keys");
     }
 }

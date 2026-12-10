@@ -15,11 +15,17 @@ use super::text::{escape_controls, registry_text};
 /// Manifest annotation listing the features a reader must understand.
 pub const REQUIRES_FEATURES_ANNOTATION: &str = "com.grimoire.requires-features";
 /// Features this grim understands. Membership is a two-way door; the key is not.
-pub const KNOWN_FEATURES: &[&str] = &["dependencies", "mods", MOD_CLAUDE_MANIFEST_FEATURE];
+pub const KNOWN_FEATURES: &[&str] = &["dependencies", "mods", MOD_CLAUDE_MANIFEST_FEATURE, NATIVE_KEYS_FEATURE];
 /// Feature token a manifest carries when a bundle member or `requires` edge names a mod.
 pub const MODS_FEATURE: &str = "mods";
 /// Feature token a mod carries when its `mod.toml` sets `[claude] manifest`.
 pub const MOD_CLAUDE_MANIFEST_FEATURE: &str = "mod-claude-manifest";
+/// Feature token a manifest carries when `native.<client>.*` metadata is a native key.
+///
+/// A change to what the token means ships as `native-keys-2`, never as an edit
+/// to this token, because a manifest already published under `native-keys` is
+/// read under the meaning it was published with.
+pub const NATIVE_KEYS_FEATURE: &str = "native-keys";
 /// Longest accepted annotation value.
 pub const MAX_FEATURES_ANNOTATION_BYTES: usize = 1024;
 /// Most feature names an annotation may list.
@@ -210,6 +216,13 @@ pub fn add_feature(annotations: &mut std::collections::BTreeMap<String, String>,
     names.sort();
     names.dedup();
     annotations.insert(REQUIRES_FEATURES_ANNOTATION.to_string(), names.join(","));
+}
+
+/// Whether the annotation's comma list names `feature`.
+pub fn feature_listed(annotations: &std::collections::BTreeMap<String, String>, feature: &str) -> bool {
+    annotations
+        .get(REQUIRES_FEATURES_ANNOTATION)
+        .is_some_and(|v| v.split(',').map(str::trim).any(|name| name == feature))
 }
 
 /// `[a-z0-9]+(-[a-z0-9]+)*`.

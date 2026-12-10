@@ -191,6 +191,12 @@ pub trait OciAccess: Send + Sync {
 
     /// Point `tag` in `repo`'s registry at `manifest_digest`.
     async fn put_tag(&self, repo: &Identifier, tag: &str, manifest_digest: &Digest) -> Result<(), AccessError>;
+
+    /// A view of this access that answers from its local store alone and
+    /// never reaches a registry; `None` when it keeps no store to read.
+    fn store_only(&self) -> Option<std::sync::Arc<dyn OciAccess>> {
+        None
+    }
 }
 
 /// A shared seam as an access a [`bounded_access::BoundedAccess`] can wrap:
@@ -245,6 +251,10 @@ impl OciAccess for std::sync::Arc<dyn OciAccess> {
 
     async fn put_tag(&self, repo: &Identifier, tag: &str, manifest_digest: &Digest) -> Result<(), AccessError> {
         self.as_ref().put_tag(repo, tag, manifest_digest).await
+    }
+
+    fn store_only(&self) -> Option<std::sync::Arc<dyn OciAccess>> {
+        self.as_ref().store_only()
     }
 }
 

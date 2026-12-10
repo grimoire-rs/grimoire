@@ -61,17 +61,33 @@ The same record also gates the experimental [settings][settings-consent] and
 [mod][mods] kinds. Every entry has the form `<binding>@<registry>/<repository>`
 with no kind prefix. The kinds are [unstable][stability-unstable] until 1.0.
 
+It gates one more thing, which is not a kind. A skill, rule or agent whose
+[native fields](./vendor-metadata.md#native-gate) run commands, or that grim has
+not classified, needs the record too, together with
+`[options.experimental] native_keys`. So does a top-level key of a Claude Code or
+Qoder agent that [runs commands](./agents.md#verbatim-keys). Such a package adds
+one entry, `<binding>@<registry>/<repository>#native:<client.field,...>`.
+A version that adds a gated field changes the entry, and grim asks again.
+
+A field that is harmless needs neither the flag nor the record. Withdrawing the record removes the unmodified file written for that client on
+the next install.
+
 Exactly three actions write a consent record:
 
 - `grim consent allow`, run in the workspace. It records every hook and settings
   package the workspace declares, whatever the feature flags say.
+  It also records each skill, rule and agent in the lock whose native fields are
+  gated, read from the local store, and names any package the store lacks.
 - `grim add`, because typing the reference is the declaration gesture. It
   records ahead of its install, so a failed install keeps its consent along with
   its declaration. It covers only
-  [the hooks and settings packages that add brings][cmd-add]. An
+  [the hooks and settings packages that add brings][cmd-add], and, with
+  `native_keys` on, the packages whose native fields are gated. An
   [Install in `grim tui`][cmd-tui] that declares a row counts as the same
   action for a hook.
-- An accepted interactive prompt during `grim install` or `grim update`.
+- An accepted interactive prompt during `grim install` or `grim update`. One
+  prompt per command covers hooks, settings, mods and native fields together,
+  and names each in its own words.
 
 `grim install` and `grim update` never write one on their own. Without a
 terminal to ask on, they arm nothing. Nor does an Update in `grim tui`, or an

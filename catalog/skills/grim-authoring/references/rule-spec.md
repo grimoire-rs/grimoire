@@ -130,7 +130,11 @@ published rule lands differently per client:
 | Codex · Gemini · Zed · Amp · everyone else | **Declined** — no ownable path-scoped surface (always-on `AGENTS.md`/`GEMINI.md` hierarchies, or a UI-managed surface with no on-disk path); grim warns, skips, and writes no file |
 
 OpenCode never sees rule frontmatter at all — anything that must reach
-OpenCode belongs in the body. Two authoring consequences of the rest:
+OpenCode belongs in the body. A native key
+(`native.<client>.<path>`, see [vendor-metadata.md](vendor-metadata.md#native-keys))
+on a rule is dropped with a warning on OpenCode and Junie, because neither
+writes frontmatter. Copilot writes frontmatter from the merged mapping when a
+native key applies. Two authoring consequences of the rest:
 Cursor and Antigravity split their `globs` string on **every** comma, including one inside
 a `{a,b}` brace alternation, so author `src/**/*.rs` and `src/**/*.toml`
 as two patterns rather than `src/**/*.{rs,toml}`; and when the audience

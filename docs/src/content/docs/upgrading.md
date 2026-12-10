@@ -18,6 +18,8 @@ effect and called out as breaking where it appears. Three more are what grim
 and which [logo][ref-logo-svg] a package publishes.
 Two more arrived in 0.17.0: the [consent record is asked again](#consent-reask),
 and [a skill can no longer carry a Claude plugin manifest](#skill-plugin-manifest).
+In the release after 0.17.1, [a top-level agent key that runs commands needs
+consent](#upgrade-agent-keys) on Claude Code and Qoder, a security tightening.
 
 ## The TUI shows a bundle's update on the bundle row {#tui-bundle-row}
 
@@ -251,6 +253,104 @@ hidden from `--help` and go away with 1.0.0.
 
 A script or a CI step that calls the old spelling fails until you switch it.
 Downgrading brings the old spelling back.
+
+## Native keys and OpenCode permissions {#upgrade-native-keys}
+
+Authors can set any harness field with a [native
+key](./vendor-metadata.md#native-keys). OpenCode and Kilo agents get a
+`permission` block derived from `tools`. Almost none of it changes what you have
+installed. Three things you may notice are below. [Stability](./stability.md#unstable-native-keys)
+lists the surface that stays Unstable.
+
+### The derived block appears at the next materialization {#upgrade-derived-permission}
+
+An OpenCode or Kilo agent that sets `tools` used to install without any limit,
+because both clients ignore `tools`. It now installs with a
+[derived `permission` block](./agents.md#derived-permission) that denies every
+tool you did not list. An agent that relied on the missing limit loses the tools
+it never named.
+
+Grim does not rewrite an intact file on `grim install`. The block reaches an
+installed agent at its next materialization, which is one of these:
+
+- `grim update <name>` after the publisher releases a new version,
+- removing the installed file and running `grim install`, which rewrites it from
+  the current grim, and `grim status` then reads it as installed.
+
+There is no single command that re-materializes every intact output. `--force`
+rewrites only files that drifted. The route works per output file, so refresh the
+OpenCode file and the Kilo file separately.
+
+To keep an agent as it was, turn the derivation off before that happens:
+
+```sh
+grim config set options.vendors.opencode.derive_permission false
+grim config set options.vendors.kilo.derive_permission false
+```
+
+The opt-out acts at the same materialization. The block also sets
+`question: allow`, which widens OpenCode's default for an agent run as the
+primary. The [agents page](./agents.md#derived-permission) says why.
+
+Agents with `tools` also draw new build and install warnings on clients that
+cannot enforce the list. They change no exit code. See [Tool limits per
+client](./agents.md#tool-limits).
+
+### Two build and upgrade residuals {#upgrade-native-residuals}
+
+Both follow from adding the native lane to a grammar that was free text.
+
+- `grim build`, `grim release` and `grim publish` now exit `65` on a source with
+  an invalid `native.<client>` key, for example `native.opencode: x`, which has no
+  field. A key that was plain metadata before can now fail the build. Rename it or
+  write it with a field after `native.<client>.`.
+- A locked path source, or a dev install, whose `metadata` holds plain
+  `native.<client>.<path>` keys has no feature token to say they are plain. On
+  upgrade grim reads them as native keys, so they render into the client file or
+  fail the build with the exit above. A registry package keeps its keys plain until
+  its publisher rebuilds it.
+
+A grim older than this release refuses a registry package that carries the
+`native-keys` token, with exit `65` and a message to update grim. Packages
+without a native key are unaffected.
+
+## A top-level agent key that runs commands needs consent {#upgrade-agent-keys}
+
+Claude Code and Qoder agents install any top-level frontmatter key grim does not
+model, as written. A `hooks:` or `mcpServers:` mapping in an agent therefore ran
+commands in your client the moment the file landed. Since this release grim
+**gates** that: this is a security tightening, and an agent that installed before
+may now be skipped for those two clients.
+
+Which keys are affected:
+
+- `hooks` and `mcpServers`, and any key that runs commands,
+- `permissionMode: bypassPermissions`,
+- any key grim has not classified.
+
+A known harmless key such as `color` or `effort` installs as before, and so does
+every agent for any other client. The next `grim install` skips an affected agent
+for Claude Code and Qoder with a warning, and removes the file it wrote earlier
+unless you edited it. The row stays `installed` for the other clients, and the
+skip shows in [`clients_skipped`](./json-interface.md#clients-skipped).
+
+Pick one step to restore it:
+
+1. Turn the flag on and consent to the workspace:
+
+   ```sh
+   grim config set options.experimental.native_keys true
+   grim consent allow
+   ```
+
+2. In CI, where there is no record, pass the answer for one run, after turning
+   the flag on: `grim install --trust-workspace`.
+3. Remove the key from the agent source, release it again, and update.
+
+To catch the skip in a pipeline, assert that no row of `grim install --format json`
+carries a non-empty `clients_skipped`. The CI answer is [`--trust-workspace`](./hooks.md#trust-flags).
+A grim older than this release still installs such an agent unchanged, because a
+verbatim key carries no feature token.
 
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
 

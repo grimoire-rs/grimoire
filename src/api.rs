@@ -61,7 +61,7 @@ pub use hook_report::{HookConsentAction, HookConsentReport, HookListEntry, HookL
 #[allow(unused_imports)]
 pub use init_report::InitReport;
 #[allow(unused_imports)]
-pub use install_report::{InstallEntry, InstallReport};
+pub use install_report::{ClientSkipped, InstallEntry, InstallReport};
 #[allow(unused_imports)]
 pub use lock_report::{LockEntry, LockReport};
 #[allow(unused_imports)]

@@ -2615,6 +2615,7 @@ mod tests {
             short_id_default: "ghcr.io/grimoire-rs".to_string(),
             scope: ConfigScope::Project,
             warnings: Vec::new(),
+            vendors: std::collections::BTreeMap::new(),
         }
     }
 

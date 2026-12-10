@@ -187,7 +187,15 @@ pub async fn run(ctx: &Context, args: &UpdateArgs) -> anyhow::Result<(UpdateRepo
     // C-112: the hook policy is resolved against the **new** lock, after
     // the relock — and before the lock is saved, so a failure here (an
     // unloadable global config, 78) leaves nothing on disk changed.
-    let policies = super::hook_consent::resolve(ctx, &scope, &new_lock, args.hook_trust.flag())?;
+    let policies = super::hook_consent::resolve_native(
+        ctx,
+        &scope,
+        &new_lock,
+        args.hook_trust.flag(),
+        &access,
+        scope.config_dir(),
+    )
+    .await?;
 
     // Read once for the conflict check below and the install target after it.
     let global = super::global_clients(ctx, scope.scope, &scope.options.clients);
@@ -310,6 +318,7 @@ pub async fn run(ctx: &Context, args: &UpdateArgs) -> anyhow::Result<(UpdateRepo
         retained,
         halted,
         kept_beside,
+        clients_skipped: native_skipped,
     } = install_all_before_reap(
         install_lock.as_ref().unwrap_or(&new_lock),
         &access,
@@ -501,6 +510,15 @@ pub async fn run(ctx: &Context, args: &UpdateArgs) -> anyhow::Result<(UpdateRepo
         &pruned,
         &reaped,
     );
+    if !native_skipped.is_empty() {
+        let mut items = report.into_items();
+        for (kind, name, skipped) in native_skipped {
+            if let Some(row) = items.iter_mut().find(|row| row.kind == kind && row.name == name) {
+                row.clients_skipped = skipped;
+            }
+        }
+        report = UpdateReport::new(items);
+    }
     let dropped = named
         .as_ref()
         .map(|_| refused_dropped(&settings.pieces, &new_lock))
@@ -1725,6 +1743,7 @@ fn build_report(
                 // The lock diff cannot see the installer's verdict; the
                 // refusal loop flips this via `mark_refused` afterwards.
                 refused: false,
+                clients_skipped: Vec::new(),
             }
         })
         .collect();
@@ -1749,6 +1768,7 @@ fn build_report(
         abandoned_entries: p.abandoned_entries.clone(),
         // A pruned orphan left the lock; the installer never saw it.
         refused: false,
+        clients_skipped: Vec::new(),
     }));
 
     UpdateReport::new(entries)

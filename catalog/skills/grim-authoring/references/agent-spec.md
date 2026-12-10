@@ -70,16 +70,16 @@ whether your audience is in that set:
 | Client | Registry | Emit |
 |---|---|---|
 | Claude Code | `claude.*` (richest) | The canonical format itself — a plain agent installs byte-identical, no provenance comment |
-| OpenCode | `opencode.*` | Drops `name` (the filename is its identity) and drops `tools` with a warning (deprecated upstream in favor of `permission`) |
+| OpenCode | `opencode.*` | Drops `name` (the filename is its identity) and drops `tools`, deriving a `permission` block from it instead (see Tool limits below) |
 | Copilot | `copilot.*` | Emits `name`, `description`, `model`, and `tools` as a YAML list; `copilot.disable-model-invocation`/`copilot.user-invocable` (bool) and `copilot.target` (`vscode` \| `github-copilot`), `copilot.include-custom-instructions` (bool), `copilot.reasoning-effort`, `copilot.models` (comma list) and `copilot.model-policy` (`preferred` \| `required`) project straight through |
 | Codex | `codex.*` | **TOML** (see below) |
-| Cursor | `cursor.*` | Markdown frontmatter; the common `tools` has no equivalent and is dropped with a warning |
+| Cursor | `cursor.*` | Markdown frontmatter; the common `tools` has no equivalent and is dropped with a warning (`cannot limit tools; installed with every tool`) |
 | Gemini CLI | `gemini.*` | Markdown frontmatter; Gemini loads agents only when its `experimental.enableAgents` setting is on (the default) |
 | Junie | `junie.*` | Markdown frontmatter; `tools` emitted as a YAML list; `junie.permission-mode`, `junie.reasoning-level`, `junie.max-turns` lift to `permissionMode`, `reasoningLevel`, `maxTurns`. Junie accepts only names matching `[a-z][a-z0-9_-]*` — a name with a leading digit or a `.` is skipped for Junie with a warning, never renamed |
 | Droid | `droid.*` | Markdown frontmatter at `.factory/droids/`; `tools` emitted as a YAML list of tool ids, `model` verbatim (`inherit` included), `droid.reasoning-effort` → `reasoningEffort`. A name containing `.` is skipped for Droid with a warning; a dotted frontmatter `name` under an accepted binding is written as the binding name. A lone `tools` category still renders as a list, which Droid reads as a tool id |
 | Antigravity | *(none yet)* | Markdown frontmatter; `tools` emitted as a YAML list (upstream types it `string[]`). The namespace is reserved but its agent registry is empty, so an `antigravity.*` key warns and drops |
-| Goose | *(none)* | Markdown frontmatter at `.goose/agents/`; `name`, `description` and `model` only, `tools` dropped with a warning |
-| Kilo | `kilo.*` | OpenCode's shape: drops `name` (the filename is its identity) and drops `tools` with a warning; `kilo.mode`, `kilo.temperature`, `kilo.steps` and friends lift. At global scope an agent whose body holds `{env:` or `{file:` is skipped for Kilo with a warning, since Kilo expands them there; project scope writes the body as published |
+| Goose | *(none)* | Markdown frontmatter at `.goose/agents/`; `name`, `description` and `model` only, `tools` dropped with the same `cannot limit tools` warning |
+| Kilo | `kilo.*` | OpenCode's shape: drops `name` (the filename is its identity) and drops `tools`, deriving a `permission` block from it; `kilo.mode`, `kilo.temperature`, `kilo.steps` and friends lift. At global scope an agent whose body holds `{env:` or `{file:` is skipped for Kilo with a warning, since Kilo expands them there; project scope writes the body as published |
 | Qoder | *(none yet)* | Claude's shape — a plain agent installs byte-identical, no provenance comment. The namespace is reserved but its agent registry is empty, so a `qoder.*` key warns and drops |
 
 Every emit but Claude's carries a provenance comment. **Every other
@@ -96,7 +96,7 @@ populated one.
 
 Codex emits its TOML at `.codex/agents/<name>.toml`. The body becomes
 `developer_instructions`; `name` and `description` map directly; `model`
-is optional; `tools` is dropped with a warning. Its three keys —
+is optional; `tools` is dropped with the `cannot limit tools` warning. Its three keys —
 `codex.model`, `codex.reasoning-effort` (`ultra` | `max` | `xhigh` |
 `high` | `medium` | `low` | `minimal` | `none` | `persistent` — Codex
 before 0.138 skips an agent file carrying `max`, `ultra` or `persistent`;
@@ -104,13 +104,59 @@ before 0.138 skips an agent file carrying `max`, `ultra` or `persistent`;
 (`read-only` | `workspace-write` | `danger-full-access`) — live in
 `metadata` like any vendor key.
 
+## Tool limits
+
+The common `tools` field is a limit only where the client can enforce it:
+
+- **Claude Code, Qoder, Junie** read it as a limit.
+- **OpenCode and Kilo** ignore `tools`. grim derives a `permission` block
+  from it: `"*": deny`, then `allow` per tool you listed, a guarded `read`
+  that still asks about `.env` files, and four extra keys (`todowrite`,
+  `question`, `doom_loop`, plus `external_directory: ask` on OpenCode only).
+  `question: allow` widens OpenCode's default `question: deny` for an agent
+  run as the primary. A tool with no permission key is left out with a
+  warning, and an entry such as `Bash(git *)` stays denied with a warning that
+  names the `native.opencode.permission.<key>` key that allows it.
+  An `mcp__<server>__<tool>` entry whose key equals one the block sets itself
+  (`*`, `doom_loop`) is not translated, with a warning.
+- **Codex, Cursor, Goose** cannot limit tools. grim drops `tools` and warns
+  the agent installs with every tool.
+- **Copilot, Gemini, Droid, Antigravity** receive the names as written. grim
+  warns that the client may not limit them. Gemini's loader, read at source
+  and not run, rejects an agent whose `tools` holds a Claude name, so leave
+  `tools` off an agent meant for Gemini.
+
+A consumer opts out of the derived block with
+`options.vendors.opencode.derive_permission = false` (same for `kilo`). A
+native key `native.opencode.permission.<key>` edits one key of the block, and
+`native.opencode.permission` replaces the whole block.
+
+## Native fields
+
+A harness field with no typed key, or an object value, is authored as
+`native.<client>.<path>` in `metadata`, with the value written as YAML (use a
+`|` block for exact bytes). See [vendor-metadata.md](vendor-metadata.md) for the
+grammar, the build errors and the consent rule. It works for agents, skills and
+rules.
+
+## Top-level keys on Claude Code and Qoder
+
+Claude Code and Qoder copy a top-level frontmatter key grim does not model into
+their file as written. A key that runs commands (`hooks`, `mcpServers`,
+`permissionMode: bypassPermissions`) or that grim has not classified now needs
+`[options.experimental] native_keys` and workspace consent on the consumer's
+side, or grim skips the agent for those two clients. A harmless key such as
+`color` is unaffected. `grim build` warns about each gated key.
+
 Full matrix: [emit matrix][emit-matrix] · [client compatibility][clients].
 
 ## Limitations
 
-- **No object-valued vendor fields** — `metadata` is string-valued, so
-  Claude's `mcpServers`/`hooks`, OpenCode's `permission`, and Copilot's
-  `mcp-servers` cannot be authored; add them post-install.
+- **Object-valued vendor fields have no typed key** — `metadata` is
+  string-valued, so Claude's `mcpServers`/`hooks`, OpenCode's `permission`
+  and Copilot's `mcp-servers` are not `<vendor>.<field>` keys. Author them
+  as native keys (see Native fields below). A field that runs commands needs
+  the consumer's consent.
 - **No support directory, and no packed companions** — an agent installs
   as exactly one file (`<name>.md`, or `<name>.toml` for Codex), and since
   grim 0.16.0 the package is that `.md` alone. A sibling directory sharing

@@ -8,7 +8,7 @@ namespace — `claude.*`, `opencode.*`, `copilot.*`, `codex.*`, `cursor.*`,
 artifact, or a publish failed or warned on a vendor key.
 
 Contents: [Mental Model](#mental-model) · [Outcome Classes](#outcome-classes) ·
-[Literal Discipline](#literal-discipline) ·
+[Literal Discipline](#literal-discipline) · [Native Keys](#native-keys) ·
 [Where the Registries Live](#where-the-registries-live) ·
 [Support Skill Options](#support-skill) · [Worked Example](#worked-example) · [Legacy Migration](#legacy-migration)
 
@@ -87,8 +87,46 @@ conversion is what fails publishes:
 - **comma list / string** — never fail.
 
 Object-valued native fields (Claude's `hooks`/`mcpServers`, OpenCode's
-`permission`, Copilot's `mcp-servers`) cannot be expressed as a string
-and are **not authorable at all**.
+`permission`, Copilot's `mcp-servers`) have no typed key. Author them as
+[native keys](#native-keys).
+
+## Native Keys
+
+`native.<client>.<path>` in `metadata` carries a harness field grim does not
+type. The value is YAML, parsed a second time from the string, so quoting is
+doubled: write any value that must keep its quotes, or that starts with `#`,
+in a `|` block exactly as the harness file holds it.
+
+```yaml
+metadata:
+  native.opencode.permission.question: deny
+  native.claude.hooks: |
+    PreToolUse:
+      - matcher: Bash
+        hooks:
+          - type: command
+            command: ./check.sh
+```
+
+- `native.<client>.<field>` needs a field. `native.<client>` alone is refused.
+- A path segment holds no `.` and no `,`. A harness key with a dot goes inside
+  its parent's YAML value.
+- Keys merge shortest path first, so `native.x.a.b` edits inside
+  `native.x.a`. A native key at exactly `permission` replaces OpenCode's derived
+  block.
+- `grim build` exits `65` for a key with no field, an empty segment, invalid
+  YAML, a YAML tag or `<<` merge key, a non-string mapping key, or a key that
+  sets `name`, `metadata` or the provenance comment.
+- The build stamps the `native-keys` feature token. An older grim refuses the
+  package with "update grim".
+- A field that runs commands (`hooks`, `mcpServers`) or that grim has not
+  classified is **gated**. The consumer needs
+  `[options.experimental] native_keys` and workspace consent, or grim skips that
+  client with a warning. A harmless field (`color`, `model`) installs freely.
+- Skill fields are dropped on clients that write the shared `.agents/skills`
+  pool, and rule fields on OpenCode and Junie, each with a warning.
+
+`grim build --format json` lists each field in `native_fields` with its class.
 
 ## Where the Registries Live
 

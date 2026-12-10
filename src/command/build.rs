@@ -25,6 +25,7 @@ use crate::oci::annotations::{
 use crate::oci::bundle::BundleMember;
 use crate::oci::git_provenance::{GitMode, GitProvenance};
 use crate::oci::settings::SettingsDocument;
+use crate::skill::local_pack::check_native_keys;
 use crate::skill::rule_frontmatter::RuleFrontmatter;
 use crate::skill::{
     SkillName, pack_agent_file, pack_rule_file, pack_skill_dir, validate_agent_file, validate_rule_file,
@@ -153,6 +154,8 @@ pub struct PackedArtifact {
     pub tar: Vec<u8>,
     /// The OCI annotations for `version`.
     pub annotations: std::collections::BTreeMap<String, String>,
+    /// The native vendor fields the artifact carries, sorted by key.
+    pub native_fields: Vec<crate::install::native::NativeField>,
 }
 
 /// Detect the artifact kind from `path` and an optional `--kind`.
@@ -251,6 +254,7 @@ fn pack_hook_dir(
         name: manifest.name,
         tar,
         annotations,
+        native_fields: Vec::new(),
     })
 }
 
@@ -309,6 +313,7 @@ fn pack_mod(
         name: manifest.name,
         tar,
         annotations,
+        native_fields: Vec::new(),
     })
 }
 
@@ -525,6 +530,7 @@ pub fn validate_and_pack(
             for warning in warnings {
                 tracing::warn!("{}: {warning}", path.display());
             }
+            let native_fields = super::grim(check_native_keys(path, kind, fm.name.as_str(), &fm.metadata, None))?;
             validate_repository(path, fm.metadata.get("repository").map(String::as_str))?;
             validate_replaced_by(path, fm.metadata.get("replaced-by").map(String::as_str))?;
             refuse_repeated_requires_key(&path.join("SKILL.md"))?;
@@ -541,13 +547,19 @@ pub fn validate_and_pack(
                 name: fm.name.to_string(),
                 tar,
                 annotations,
+                native_fields,
             })
         }
         ArtifactKind::Rule => {
             let fm = super::grim(validate_rule_file(path))?;
             // Same gate for rules (`copilot.exclude-agent` today).
-            let warnings =
-                super::grim(crate::install::render::validate_rule_metadata(&fm).map_err(metadata_invalid(path)))?;
+            let stem = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let warnings = super::grim(
+                crate::install::render::validate_rule_metadata(&fm, &stem).map_err(metadata_invalid(path)),
+            )?;
             for warning in warnings {
                 tracing::warn!("{}: {warning}", path.display());
             }
@@ -568,6 +580,7 @@ pub fn validate_and_pack(
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "rule".to_string());
+            let native_fields = super::grim(check_native_keys(path, kind, &name, &fm.metadata, None))?;
             validate_repository(
                 path,
                 crate::oci::annotations::string_from_extra(&fm, "repository").as_deref(),
@@ -590,6 +603,7 @@ pub fn validate_and_pack(
                 name,
                 tar,
                 annotations,
+                native_fields,
             })
         }
         ArtifactKind::Agent => {
@@ -600,6 +614,13 @@ pub fn validate_and_pack(
             for warning in warnings {
                 tracing::warn!("{}: {warning}", path.display());
             }
+            let native_fields = super::grim(check_native_keys(
+                path,
+                kind,
+                fm.name.as_str(),
+                &fm.metadata,
+                Some(&fm.extra),
+            ))?;
             validate_repository(path, fm.metadata.get("repository").map(String::as_str))?;
             validate_replaced_by(path, fm.metadata.get("replaced-by").map(String::as_str))?;
             refuse_repeated_requires_key(path)?;
@@ -616,6 +637,7 @@ pub fn validate_and_pack(
                 name: fm.name.to_string(),
                 tar,
                 annotations,
+                native_fields,
             })
         }
     }
@@ -1025,7 +1047,8 @@ pub async fn run(_ctx: &Context, args: &BuildArgs) -> anyhow::Result<(BuildRepor
         args.path.clone(),
         layer_digest,
         packed.annotations.len(),
-    );
+    )
+    .with_native_fields(packed.native_fields);
     Ok((report, ExitCode::Success))
 }
 
