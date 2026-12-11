@@ -21,6 +21,112 @@ publish and install. The TUI now [names rows by their index placement](#v0-17-0-
 0.17.1 then grows the experimental hooks: they [arm on six more
 clients](#v0-17-1-hook-clients), [run at a client's own events](#v0-17-1-hook-native)
 and [return richer answers](#v0-17-1-hook-io).
+0.17.2 lets an author [set any harness field](#v0-17-2-native-keys), makes
+OpenCode and Kilo [honour an agent's `tools`](#v0-17-2-derived-permission), and
+moves consent to [`grim consent`](#v0-17-2-consent-command).
+
+### 0.17.2 — 2026-12-11 {#v0-17-2}
+
+0.17.2 lets an author [set any harness field with a native key](#v0-17-2-native-keys),
+and OpenCode and Kilo agents now [honour `tools`](#v0-17-2-derived-permission).
+Two changes may need action. The consent verbs [moved to `grim consent`](#v0-17-2-consent-command),
+and an agent key that runs commands [needs consent](#v0-17-2-agent-keys) on
+Claude Code and Qoder. The TUI [shows a bundle's update on the bundle
+row](#v0-17-2-tui-bundle). See also the [smaller improvements](#v0-17-2-more).
+
+#### Set any harness field with a native key {#v0-17-2-native-keys}
+
+A typed `<vendor>.<field>` key reaches only the fields grim models. A harness
+field outside that set, or one whose value is an object, had no key. A
+`native.<client>.<path>` metadata key now carries it on an agent, a skill or a
+rule. Grim reads the value as YAML and writes it at that path, in that client's
+file only.
+
+```yaml
+metadata:
+  native.opencode.permission.question: deny
+```
+
+`grim build`, `grim release` and `grim publish` list each field with its class
+in a `native_fields` array, and exit `65` on a key they cannot read. A field
+classed `command-running` or `unknown` installs only with
+`[options.experimental] native_keys` on and workspace consent. Without them grim
+skips that client's copy, exits `0` and names the skip in `clients_skipped`.
+
+A grim older than 0.17.2 refuses a registry package that carries a native key,
+with exit `65`. Native keys are [Unstable][stability-native-keys]. See
+[native keys][native-keys], [the consent gate][native-gate] and
+[the upgrade note][up-native-keys].
+
+#### OpenCode and Kilo agents honour `tools` {#v0-17-2-derived-permission}
+
+Both clients ignore the `tools` field, so an agent limited to `Read,Grep` for
+Claude ran with every tool there. Grim now writes a `permission` block derived
+from `tools`: a catch-all deny, then an allow for each tool you named.
+
+An installed agent gets the block at its next materialization, such as a
+`grim update <name>` after a new release. A plain `grim install` leaves an
+intact file alone. The agent then loses the tools it never named. To keep it as
+it was, opt out per client first:
+
+```sh
+grim config set options.vendors.opencode.derive_permission false
+grim config set options.vendors.kilo.derive_permission false
+```
+
+Clients that cannot enforce a tool list now warn at build and install, with no
+exit code change. See [derived permissions][agents-derived-permission],
+[tool limits per client][agents-tool-limits] and [the upgrade
+note][up-derived-permission].
+
+#### Consent moved to `grim consent` {#v0-17-2-consent-command}
+
+One workspace consent record covers hooks, settings and mods, so the verbs are
+now `grim consent allow` and `grim consent revoke`. `grim hook` keeps
+`grim hook list`.
+
+The old spellings `grim hook allow`, `grim hook revoke`, `grim hook deny` and
+`grim consent list` do nothing, exit `64` and name the new command. A script or
+a CI step that calls one fails until you switch it. The record, the report
+JSON, the exit codes and the `--trust-workspace` flags did not change. See
+[`grim consent`][consent-command] and [the upgrade note][up-consent-command].
+
+#### An agent key that runs commands needs consent (breaking) {#v0-17-2-agent-keys}
+
+Claude Code and Qoder agents install any top-level frontmatter key grim does
+not model, as written. An agent with a `hooks:` or `mcpServers:` key therefore
+ran commands in your client the moment the file landed. Grim now gates such a
+key behind `[options.experimental] native_keys` and workspace consent.
+
+Without them the next `grim install` skips that agent for those two clients
+and warns. It removes the file it wrote earlier unless you edited it, and
+lists the skip in `clients_skipped`. Other clients and known harmless keys such
+as `color` are unaffected. To restore the agent:
+
+```sh
+grim config set options.experimental.native_keys true
+grim consent allow
+```
+
+In CI, turn the flag on and pass `--trust-workspace` on the run. See
+[top-level keys][agents-verbatim-keys] and [the upgrade note][up-agent-keys].
+
+#### The TUI shows a bundle's update on the bundle row {#v0-17-2-tui-bundle}
+
+A newer pin for a member that only a bundle provides used to replace that
+member's `via-bundle` badge, and the bundle row kept reading installed. The
+declared bundle row now reads `outdated` when its own tag moved or such a
+member has a newer pin, and the member keeps `via-bundle`.
+
+Press `u` on the bundle row to update the bundle and its own members. The CLI
+is unchanged. See [`grim tui`][tui] and [the upgrade note][up-tui-bundle-row].
+
+#### Smaller improvements {#v0-17-2-more}
+
+- The configuration page states how deep a browse filter pattern reaches.
+  `acme/**` matches everything below `acme`, not `acme` itself. See [browse
+  filters][config-browse-filters].
+- `serde_json` moved to 1.0.157 to clear three RUSTSEC advisories.
 
 ### 0.17.1 — 2026-12-05 {#v0-17-1}
 
@@ -1426,3 +1532,16 @@ the full commit-level record back to the first tagged release.
 [up-publish-pin]: ./upgrading.md#publish-pinned-plan
 [up-pin-range]: ./upgrading.md#pin-range-claim
 [up-relocated-roots]: ./upgrading.md#relocated-roots
+[native-keys]: ./vendor-metadata.md#native-keys
+[native-gate]: ./vendor-metadata.md#native-gate
+[stability-native-keys]: ./stability.md#unstable-native-keys
+[agents-derived-permission]: ./agents.md#derived-permission
+[agents-tool-limits]: ./agents.md#tool-limits
+[agents-verbatim-keys]: ./agents.md#verbatim-keys
+[consent-command]: ./commands.md#consent
+[config-browse-filters]: ./configuration.md#browse-filters
+[up-native-keys]: ./upgrading.md#upgrade-native-keys
+[up-derived-permission]: ./upgrading.md#upgrade-derived-permission
+[up-consent-command]: ./upgrading.md#hooks-consent-command
+[up-agent-keys]: ./upgrading.md#upgrade-agent-keys
+[up-tui-bundle-row]: ./upgrading.md#tui-bundle-row

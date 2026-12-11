@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.2] - 2026-12-11
+
+### Added
+
+- Move the consent verbs to grim consent *(consent)*
+- Add native vendor keys and a derived OpenCode permission block *(install)*
+
+### Documentation
+
+- Record the index views decision and design *(agents)*
+- State the browse filter depth idioms *(config)*
+- State that a browse filter's p/** leaves out p itself *(catalog)*
+- Name 0.17.2 for the consent move, native keys and the agent-key gate
+
+### Fixed
+
+- Bump serde_json to 1.0.157 for three RUSTSEC advisories *(deps)*
+- Show a bundle's update on its row and update its members with it *(tui)*
+
 ## [0.17.1] - 2026-12-05
 
 ### Added
@@ -1228,6 +1247,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Make release-update.sh executable; add rolling-release regression tests
 - Contact loopback registries over plain HTTP on any port
 
+[0.17.2]: https://github.com/grimoire-rs/grimoire/compare/v0.17.1..v0.17.2
 [0.17.1]: https://github.com/grimoire-rs/grimoire/compare/v0.17.0..v0.17.1
 [0.17.0]: https://github.com/grimoire-rs/grimoire/compare/v0.16.1..v0.17.0
 [0.16.1]: https://github.com/grimoire-rs/grimoire/compare/v0.16.0..v0.16.1
