@@ -342,7 +342,7 @@ There is no `telemetry.sdk.*`, `host.name`, `process.*` or `user.*` key.
 | Key | Type | Presence | Example |
 |---|---|---|---|
 | `grim.command.name` | string | always | `install` |
-| `grim.command.subcommand` | string | only for `config`, `export` and `hook` | `registry add` |
+| `grim.command.subcommand` | string | only for `config`, `consent`, `export` and `hook` | `registry add` |
 | `grim.command.duration` | double, seconds | always | `0.412` |
 | `process.exit.code` | int | always | `0` |
 | `error.type` | string | only when the exit code is not 0 | `stale-lock` |

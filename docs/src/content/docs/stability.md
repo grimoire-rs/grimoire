@@ -827,7 +827,7 @@ They are the always-present `native_fields` array of the `build`, `release` and
 `update` and `add` reports, and the closed `reason` slugs in that array. The
 `class` value is an open set, so a consumer must accept a value it does not know.
 
-The class tables read like this at this release:
+The class tables read like this in 0.17.2:
 
 | What | Where |
 |---|---|
@@ -954,14 +954,14 @@ these steps:
 A known harmless key such as `color` or `effort` is unaffected, and so is every
 other client. The change breaks an install that worked. It departs from the freeze, for the
 same security reason as
-[the plugin manifest refusal](#promise-skill-plugin-manifest). A file grim wrote before this
-release stays until the next `grim install`. That run removes it for the skipped
+[the plugin manifest refusal](#promise-skill-plugin-manifest). A file grim wrote before
+0.17.2 stays until the next `grim install`. That run removes it for the skipped
 client, unless you edited the file.
 
 The skip appears as a warning and as an
 entry in [`clients_skipped`](./json-interface.md#clients-skipped).
 
-A grim older than this release still installs such an agent as before, because
+A grim older than 0.17.2 still installs such an agent as before, because
 the package carries no feature token. See [the upgrade note](./upgrading.md#upgrade-agent-keys).
 
 ## Known limitations {#limitations}

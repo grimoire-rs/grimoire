@@ -2500,8 +2500,8 @@ the hooks, settings and mods a workspace declares."
   [native fields](./vendor-metadata.md#native-gate) are gated, read from the local
   store. A package the store lacks records nothing and is named in a warning, so
   run `grim install` first, then `grim consent allow` again.
-  Its help reads "Consent to the hooks and settings this workspace
-  declares". The record lives at
+  Its help reads "Consent to the hooks, settings and mods this workspace
+  declares." The record lives at
   `$GRIM_HOME/consent/<workspace-key>.json`, machine-local and keyed
   by the resolved workspace path.
 

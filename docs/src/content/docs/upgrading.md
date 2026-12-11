@@ -18,12 +18,15 @@ effect and called out as breaking where it appears. Three more are what grim
 and which [logo][ref-logo-svg] a package publishes.
 Two more arrived in 0.17.0: the [consent record is asked again](#consent-reask),
 and [a skill can no longer carry a Claude plugin manifest](#skill-plugin-manifest).
-In the release after 0.17.1, [a top-level agent key that runs commands needs
-consent](#upgrade-agent-keys) on Claude Code and Qoder, a security tightening.
+Four more arrived in 0.17.2. [Consent moved to `grim consent`](#hooks-consent-command),
+and [a top-level agent key that runs commands needs consent](#upgrade-agent-keys)
+on Claude Code and Qoder, a security tightening. [Native keys and OpenCode
+permissions](#upgrade-native-keys) add a derived `permission` block, and
+[the TUI shows a bundle's update on the bundle row](#tui-bundle-row).
 
 ## The TUI shows a bundle's update on the bundle row {#tui-bundle-row}
 
-In `grim tui`, a member that only a bundle provides keeps `via-bundle` when a
+Since 0.17.2, in `grim tui`, a member that only a bundle provides keeps `via-bundle` when a
 newer pin exists, and the declared bundle row reads `outdated` instead. The
 bundle row also reads `outdated` when the bundle's own tag moved. A member
 that is also declared directly still reads `outdated` itself.
@@ -34,8 +37,10 @@ requires. The CLI is unchanged.
 
 ## Hooks since 0.17.1 {#hooks-after-0-17}
 
-Hook behaviour that you may notice after upgrading from grim 0.17.0. Hooks are
-[experimental](./stability.md#unstable), so these can still move.
+Hook behaviour that you may notice after upgrading from grim 0.17.0. The
+[consent move](#hooks-consent-command) arrived in 0.17.2 and covers settings and
+mods too. Hooks are [experimental](./stability.md#unstable), so these can still
+move.
 
 ### A Codex deny blocks the tool call {#hooks-codex-deny-blocks}
 
@@ -240,9 +245,10 @@ affected.
 
 ### Consent moved to `grim consent` {#hooks-consent-command}
 
-`grim hook allow` and `grim hook revoke` are now [`grim consent allow` and
-`grim consent revoke`][commands-consent], and `grim hook` keeps only
-`grim hook list`. The consent record, the report JSON and the exit codes did
+Since 0.17.2, `grim hook allow` and `grim hook revoke` are
+[`grim consent allow` and `grim consent revoke`][commands-consent], and
+`grim hook` keeps only `grim hook list`. The verbs cover the hooks, settings and
+mods the workspace declares. The consent record, the report JSON and the exit codes did
 not change, and `grim consent` no longer works as an alias of `grim hook`.
 
 **What you will see.** `grim hook allow`, `grim hook revoke`, `grim hook deny`
@@ -256,7 +262,7 @@ Downgrading brings the old spelling back.
 
 ## Native keys and OpenCode permissions {#upgrade-native-keys}
 
-Authors can set any harness field with a [native
+Since 0.17.2, authors can set any harness field with a [native
 key](./vendor-metadata.md#native-keys). OpenCode and Kilo agents get a
 `permission` block derived from `tools`. Almost none of it changes what you have
 installed. Three things you may notice are below. [Stability](./stability.md#unstable-native-keys)
@@ -310,7 +316,7 @@ Both follow from adding the native lane to a grammar that was free text.
   fail the build with the exit above. A registry package keeps its keys plain until
   its publisher rebuilds it.
 
-A grim older than this release refuses a registry package that carries the
+A grim older than 0.17.2 refuses a registry package that carries the
 `native-keys` token, with exit `65` and a message to update grim. Packages
 without a native key are unaffected.
 
@@ -318,7 +324,7 @@ without a native key are unaffected.
 
 Claude Code and Qoder agents install any top-level frontmatter key grim does not
 model, as written. A `hooks:` or `mcpServers:` mapping in an agent therefore ran
-commands in your client the moment the file landed. Since this release grim
+commands in your client the moment the file landed. Since 0.17.2 grim
 **gates** that: this is a security tightening, and an agent that installed before
 may now be skipped for those two clients.
 
@@ -349,7 +355,7 @@ Pick one step to restore it:
 
 To catch the skip in a pipeline, assert that no row of `grim install --format json`
 carries a non-empty `clients_skipped`. The CI answer is [`--trust-workspace`](./hooks.md#trust-flags).
-A grim older than this release still installs such an agent unchanged, because a
+A grim older than 0.17.2 still installs such an agent unchanged, because a
 verbatim key carries no feature token.
 
 ## A publish with a pinned entry plans first {#publish-pinned-plan}
