@@ -389,7 +389,9 @@ else:
 
 - `*` and `?` stop at a `/`; only `**` crosses one (the gitignore dialect).
   `acme/*` matches `acme/foo`, not `acme/foo/bar`. Matching is
-  case-sensitive. A backslash escapes the next metacharacter (`acme\*x`
+  case-sensitive. `acme/**` is everything below `acme` but **not** `acme`
+  itself, so to hide a whole subtree and its root repository put the bare
+  `acme` in `exclude`. A backslash escapes the next metacharacter (`acme\*x`
   matches the literal `acme*x`), and does so identically on every platform
   including Windows — a committed `grimoire.toml` means one thing on every
   checkout.
