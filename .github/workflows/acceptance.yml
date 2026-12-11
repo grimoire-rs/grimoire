@@ -81,7 +81,7 @@ jobs:
           [ "$BINARY_FILE" = grim ] || mv -f "test/bin/$BINARY_FILE" test/bin/grim
           chmod +x test/bin/grim
       - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Setup Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
       - name: Setup OCX
