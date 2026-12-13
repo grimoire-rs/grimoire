@@ -84,6 +84,30 @@ them. Until then ocx installs them without a check, because the index does not
 yet require signatures. The GitHub release archives carry build provenance
 attestations instead. See [pre-built binaries][binaries].
 
+## Canary builds {#canary-builds}
+
+A canary is a build of the `main` branch. One is published after each commit
+that passes verification. Use it to try a fix before its release. A canary is
+not a release, and old ones are deleted.
+
+The tag is `X.Y.Z-canary`, where `X.Y.Z` is the version on `main`. That is
+the last release until the next one is prepared. The tag follows each new
+build. Name it to install a canary:
+
+<!-- doc-norun: needs network and a published canary build -->
+```sh
+ocx --global add grimoire/cli:0.17.2-canary
+```
+<!-- /doc-norun -->
+
+Each build also has a fixed tag, `X.Y.Z-canary_<timestamp>`. A daily cleanup
+keeps three builds, so a fixed tag stops resolving after a few commits.
+The [grim package page][ocx-grim] lists the current tags.
+
+A canary carries the same signature and SBOM attestation as a release, from the
+same workflow. The commands in [Verify the package](#verify-ocx-package) check
+a canary when given its tag.
+
 ## Install script
 
 If you would rather not adopt ocx, the Grimoire site hosts a one-line
