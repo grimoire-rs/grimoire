@@ -336,6 +336,7 @@ jobs:
       plan: ${{ needs.plan.outputs.val }}
     secrets: inherit
     permissions:
+      "actions": "read"
       "contents": "read"
       "id-token": "write"
       "packages": "write"

@@ -1,7 +1,8 @@
 name: Release the OCX package
 description: >-
-  Repackage the released archives as OCX packages, push, sign, attest and verify every
-  platform, move the floating tags, announce. Called only by the `release-ocx.yml` workflow.
+  Repackage the released archives (or, in canary mode, a dry run's) as OCX packages, push,
+  sign, attest and verify every platform, move the floating tags, announce. Called only by
+  the `release-ocx.yml` workflow.
 
 # Repackage the freshly built musl / darwin / windows archives as OCX packages,
 # push the multi-platform package to `ghcr.io/grimoire-rs/grimoire/cli` under a
@@ -38,17 +39,30 @@ description: >-
 # `ocx package test` smoke therefore covers linux/amd64 (the one platform this
 # runner can execute) — enough to validate the platform-independent packaging.
 #
+# Canary mode publishes a `release.yml` dry run of main instead of a release:
+# the same steps on that run's archives, tagged `X.Y.Z-canary_<timestamp>` with
+# `X.Y.Z` from that commit's `Cargo.toml`. `cascade repair` then moves only the
+# rolling `X.Y.Z-canary` tag (a pre-release build cascades into its own
+# pre-release, never `X.Y.Z`, `X.Y`, `X` or `latest`), and the index rows are
+# ephemeral so `prune.yml` may delete them.
+#
 # The calling job must have checked out the repository (packaging files,
 # CATALOG.md, this action) and grant `contents: read`, `packages: write`,
-# `id-token: write`. A composite action cannot read `secrets`, so both tokens
+# `id-token: write`, plus `actions: read` for canary mode. A composite action cannot read `secrets`, so both tokens
 # come in as inputs; constants are written to the job environment below.
 
 inputs:
-  tag:
-    description: Release tag to publish, vX.Y.Z
+  mode:
+    description: release (publish the released `tag`) or canary (publish the dry run `run-id`)
     required: true
+  tag:
+    description: "release: the tag to publish, vX.Y.Z"
+    required: false
+  run-id:
+    description: "canary: id of a successful `release.yml` dry run of main"
+    required: false
   github-token:
-    description: GITHUB_TOKEN; authenticates the GHCR push and the release download
+    description: GITHUB_TOKEN; authenticates the GHCR push and the archive download
     required: true
   announce-token:
     description: Token for the `ocx-sh/index` announce pull request
@@ -82,30 +96,88 @@ runs:
         version: "0.6.8"
         project: "" # binary-only; the root ocx.toml is the test toolchain, not needed here
 
-    - name: Resolve release tag
+    - name: Resolve what to publish
       id: ver
       shell: bash
       env:
+        MODE: ${{ inputs.mode }}
         RELEASE_TAG: ${{ inputs.tag }}
+        RUN_ID: ${{ inputs.run-id }}
+        GH_TOKEN: ${{ inputs.github-token }}
       run: |
         set -euo pipefail
-        # RELEASE_TAG arrives through `env:`, never from an expression spliced
+        # The inputs arrive through `env:`, never from an expression spliced
         # into this script (blocks GitHub Actions script injection from the
-        # free-form dispatch input).
-        if ! [[ "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-          echo "::error::tag '$RELEASE_TAG' is not a clean release version (vX.Y.Z)"
-          exit 1
-        fi
-        echo "tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-        echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+        # free-form dispatch inputs).
+        case "$MODE" in
+          release)
+            if ! [[ "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::tag '$RELEASE_TAG' is not a clean release version (vX.Y.Z)"
+              exit 1
+            fi
+            ref="refs/tags/${RELEASE_TAG}"
+            version="${RELEASE_TAG#v}"
+            build="$version"
+            ;;
+          canary)
+            if ! [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::run id '$RUN_ID' is not a number"
+              exit 1
+            fi
+            # Anyone who may dispatch can name any run. Only this repository's
+            # own `release.yml`, dispatched on main and green, built what a
+            # release would ship; anything else would be signed as if it had.
+            run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+              --jq '[.path, .event, .head_branch, .conclusion, .head_repository.full_name, .head_sha] | @tsv')"
+            IFS=$'\t' read -r path event branch conclusion repo sha <<< "$run"
+            if [[ "${path%%@*}" != ".github/workflows/release.yml" || "$event" != "workflow_dispatch" \
+              || "$branch" != "main" || "$conclusion" != "success" || "$repo" != "$GITHUB_REPOSITORY" ]]; then
+              echo "::error::run $RUN_ID is not a successful dispatched release.yml run on main of $GITHUB_REPOSITORY"
+              exit 1
+            fi
+            # A release run already published these archives under its own tag.
+            host="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --paginate \
+              --jq '.jobs[] | select(.name == "host") | .conclusion')"
+            if [[ "$host" != "skipped" ]]; then
+              echo "::error::run $RUN_ID is a release, not a dry run (host: '${host:-absent}')"
+              exit 1
+            fi
+            # A dry run can be dispatched on any main commit; a canary is a verified one.
+            green="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify-basic.yml/runs?head_sha=${sha}&event=push&status=success&per_page=1" \
+              --jq .total_count)"
+            if [[ "$green" -lt 1 ]]; then
+              echo "::error::commit $sha has no green verify-basic push run"
+              exit 1
+            fi
+            ref="$sha"
+            version="$(gh api "repos/$GITHUB_REPOSITORY/contents/Cargo.toml?ref=${sha}" \
+              -H 'Accept: application/vnd.github.raw' \
+              | python3 -c 'import sys, tomllib; print(tomllib.loads(sys.stdin.read())["workspace"]["package"]["version"])')"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Cargo.toml version '$version' at $sha is not X.Y.Z"
+              exit 1
+            fi
+            build="${version}-canary"
+            ;;
+          *)
+            echo "::error::mode '$MODE' is neither release nor canary"
+            exit 1
+            ;;
+        esac
+        {
+          echo "ref=${ref}"
+          echo "version=${version}"
+          echo "build=${build}"
+        } >> "$GITHUB_OUTPUT"
 
-    # The SBOM describes the released tag's source, not main's: a separate
-    # directory, so the main checkout keeps supplying the packaging files.
+    # The SBOM describes the published source (the released tag, or the dry
+    # run's commit), not main's: a separate directory, so the main checkout
+    # keeps supplying the packaging files.
     # `external/` holds path dependencies, hence the submodules.
-    - name: Checkout the released source
+    - name: Checkout the published source
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        ref: refs/tags/${{ steps.ver.outputs.tag }}
+        ref: ${{ steps.ver.outputs.ref }}
         path: tagsrc
         submodules: recursive
         persist-credentials: false
@@ -148,18 +220,31 @@ runs:
         : > "$tags_file"
         echo "TAGS_FILE=$tags_file" >> "$GITHUB_ENV"
 
-    - name: Download release archives (musl + darwin + windows)
+    - name: Download the archives (musl + darwin + windows)
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
-        TAG: ${{ steps.ver.outputs.tag }}
+        MODE: ${{ inputs.mode }}
+        TAG: ${{ inputs.tag }}
+        RUN_ID: ${{ inputs.run-id }}
       run: |
         set -euo pipefail
-        gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-          -p 'grimoire-*-linux-musl.tar.gz' \
-          -p 'grimoire-*-apple-darwin.tar.gz' \
-          -p 'grimoire-*-pc-windows-msvc.zip' \
-          -D dl --clobber
+        if [[ "$MODE" == canary ]]; then
+          # cargo-dist uploads one artifact per target; `gh` unpacks each into
+          # its own directory, and the repackage step reads a flat `dl/`.
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            -p 'artifacts-build-local-*' -D "$RUNNER_TEMP/dry-run"
+          mkdir -p dl
+          find "$RUNNER_TEMP/dry-run" -type f \( -name 'grimoire-*-linux-musl.tar.gz' \
+            -o -name 'grimoire-*-apple-darwin.tar.gz' \
+            -o -name 'grimoire-*-pc-windows-msvc.zip' \) -exec mv -f {} dl/ \;
+        else
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            -p 'grimoire-*-linux-musl.tar.gz' \
+            -p 'grimoire-*-apple-darwin.tar.gz' \
+            -p 'grimoire-*-pc-windows-msvc.zip' \
+            -D dl --clobber
+        fi
 
     - name: Repackage, smoke-test, sign, publish and verify all platforms
       shell: bash
@@ -168,7 +253,9 @@ runs:
         # provision. Hostname dots become underscores in OCX_AUTH_<host>_*.
         OCX_AUTH_ghcr_io_USER: ${{ github.actor }}
         OCX_AUTH_ghcr_io_TOKEN: ${{ inputs.github-token }}
+        MODE: ${{ inputs.mode }}
         VERSION: ${{ steps.ver.outputs.version }}
+        BUILD: ${{ steps.ver.outputs.build }}
       run: |
         set -euo pipefail
 
@@ -189,8 +276,13 @@ runs:
         # Freeze ONE UTC build-timestamp so every platform shares the published
         # tag and collapses into a single multi-platform OCI image index.
         ts="$(date -u +%Y%m%d%H%M%S)"
-        identifier="${PUSH_REPOSITORY}:${VERSION}_${ts}"
+        identifier="${PUSH_REPOSITORY}:${BUILD}_${ts}"
         echo "publishing ${identifier}"
+
+        # A keep tag pins the manifest past its tag's deletion, so pruning a
+        # canary pushed with one would free no storage.
+        push_flags=()
+        if [[ "$MODE" != release ]]; then push_flags+=(--no-keep-tag); fi
 
         # Phase 1 — repackage every platform into a bin/-layout OCX bundle;
         # natively smoke-test the one platform this Linux runner can execute.
@@ -259,6 +351,7 @@ runs:
             --sbom "tagsrc/grim-${target}.cdx.json" \
             --annotation "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
             --tags-file "$TAGS_FILE" \
+            "${push_flags[@]}" \
             "pkg-${target}.tar.xz"
         done
 
@@ -318,6 +411,7 @@ runs:
       shell: bash
       env:
         OCX_ANNOUNCE_TOKEN: ${{ inputs.announce-token }}
+        MODE: ${{ inputs.mode }}
         # Announce re-observes every curated tag on the physical repository
         # the index root points at, so it reads GHCR as well as writing the
         # pull request — without this it is anonymous, and a package that is
@@ -338,6 +432,9 @@ runs:
         # ocx-sh/index and opens the pull request from there. It still lands as
         # a pull request — that is what the index's governance gate and its
         # refresh/new-package labelling run on.
-        ocx package announce "$PACKAGE" \
-          --tags-file "$TAGS_FILE" \
-          --index-repo ocx-sh/index
+        # Only a release adds durable rows: prune refuses a tag whose row
+        # lacks the ephemeral marker (exit 81), so a canary announced without
+        # it could never be removed.
+        flags=(--tags-file "$TAGS_FILE" --index-repo ocx-sh/index)
+        if [[ "$MODE" != release ]]; then flags+=(--ephemeral); fi
+        ocx package announce "$PACKAGE" "${flags[@]}"
