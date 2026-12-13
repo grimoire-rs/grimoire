@@ -13,6 +13,7 @@ x-shared:
     - '../taskfile.yml'
     - '../taskfiles/**/*.yml'
     - '../.github/workflows/**'
+    - '../.github/actions/**'
     - '../.agents/plans/*.md'
     - exclude: '**/__pycache__/**'
     - exclude: '**/.venv/**'
@@ -33,12 +34,12 @@ tasks:
       - bash scripts/statusline-install.sh
 
   tests:
-    desc: Validate AI configuration structural integrity (.claude/tests/test_ai_config.py) and the upstream staleness script
+    desc: Validate AI configuration structural integrity (.claude/tests/test_ai_config.py), the upstream staleness script and the release workflow guards
     dir: '{{.TASKFILE_DIR}}'
     cmds:
       - mkdir -p {{.REPORTS_DIR}}
       - >
-        uv run --directory tests pytest test_ai_config.py test_upstream_stale.py -v
+        uv run --directory tests pytest test_ai_config.py test_upstream_stale.py test_workflows.py -v
         --junitxml={{.REPORTS_DIR}}/tests.junit.xml
     sources: *claude-sources
     generates:

@@ -27,8 +27,10 @@ post-announce-jobs = ["./release-ocx", "./publish-catalog"]
 # Both custom jobs push to GHCR — the called workflows declare
 # `packages: write`, which the caller must grant (a reusable workflow can only
 # downscope the caller's permissions). `release-ocx` also signs and attests
-# keyless, which needs the OIDC token: `id-token: write`.
-github-custom-job-permissions = { "release-ocx" = { contents = "read", packages = "write", id-token = "write" }, "publish-catalog" = { contents = "read", packages = "write" } }
+# keyless, which needs the OIDC token: `id-token: write`. Its canary mode
+# downloads a dry run's archives, so the workflow declares `actions: read`; a
+# release never uses it, but without the grant here the call is refused.
+github-custom-job-permissions = { "release-ocx" = { actions = "read", contents = "read", packages = "write", id-token = "write" }, "publish-catalog" = { contents = "read", packages = "write" } }
 # Release by manual dispatch from main, not by tag push: a tag-push run would put
 # `@refs/tags/vX.Y.Z` in every signing certificate, a different identity each release.
 # `release.yml` stays pure generator output; the signing job is the called workflow

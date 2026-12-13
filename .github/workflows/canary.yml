@@ -1,0 +1,112 @@
+name: Canary
+
+# Publishes a canary build of main after every green `Basic Verification` push
+# run. The generated `release.yml` builds and `release-ocx.yml` signs, so the
+# one job dispatches both and waits in between:
+#
+#   1. dispatch `release.yml` with `tag=dry-run` (cargo-dist builds every
+#      target and publishes nothing);
+#   2. wait for that run;
+#   3. dispatch `release-ocx.yml` in canary mode with the run's id; it
+#      repackages the run's archives.
+#
+# `workflow_run` is the trigger on purpose. This file checks out no code and
+# runs none from the triggering run, so the trigger's fork-code risk does not
+# apply; the job only dispatches workflows on main.
+on:
+  workflow_run:
+    workflows: ["Basic Verification"]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# One group per triggering run: in a shared group a waiting run is replaced by
+# the next one, and every pull request's verification queues a run here, so a
+# canary would be dropped without a trace.
+concurrency:
+  group: canary-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    name: Build and publish the canary
+    # `branches: [main]` alone also matches a fork pull request whose head branch is called `main`.
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    # A dry run takes about 30 minutes; the job only sleeps meanwhile.
+    timeout-minutes: 90
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUNS: repos/${{ github.repository }}/actions/workflows/release.yml/runs?branch=main&event=workflow_dispatch
+    steps:
+      # `workflow_dispatch` takes a ref, not a SHA: without the tip check a canary
+      # could build a commit whose own verification is still running or red.
+      - name: Dispatch release.yml as a dry run on main
+        id: build
+        run: |
+          set -euo pipefail
+          tip="$(gh api "repos/$GH_REPO/commits/main" --jq .sha)"
+          if [[ "$tip" != "$HEAD_SHA" ]]; then
+            echo "main moved to $tip since $HEAD_SHA was verified; that commit's own run dispatches."
+            exit 0
+          fi
+          before="$(gh api "$RUNS&per_page=1" --jq '.workflow_runs[0].id // 0')"
+          gh workflow run release.yml --ref main -f tag=dry-run
+          # The dispatch answers without the run it started. That run is newer
+          # than `before`, was started by this token and builds the verified commit.
+          run_id=""
+          for _ in $(seq 1 30); do
+            sleep 10
+            run_id="$(gh api "$RUNS&per_page=20" --jq "[.workflow_runs[]
+              | select(.id > $before and .head_sha == \"$HEAD_SHA\" and .triggering_actor.login == \"github-actions[bot]\")
+              | .id] | max // empty")"
+            if [[ -n "$run_id" ]]; then break; fi
+          done
+          if [[ -z "$run_id" ]]; then
+            echo "::error::no release.yml dry run of $HEAD_SHA appeared; main moved during the dispatch, or the dispatch was lost"
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      # Polling, not a `workflow_run` trigger on `Release`: a run dispatched with
+      # `GITHUB_TOKEN` raises no `workflow_run` event, so that job would never start.
+      - name: Wait for the dry run
+        if: ${{ steps.build.outputs.run_id != '' }}
+        env:
+          RUN_ID: ${{ steps.build.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          while :; do
+            state="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq '.status + " " + (.conclusion // "")')"
+            if [[ "${state%% *}" == "completed" ]]; then break; fi
+            sleep 30
+          done
+          if [[ "${state#* }" != "success" ]]; then
+            echo "::error::release.yml dry run $RUN_ID ended '${state#* }': main does not build as a release"
+            exit 1
+          fi
+
+      - name: Dispatch release-ocx.yml in canary mode on main
+        if: ${{ steps.build.outputs.run_id != '' }}
+        env:
+          RUN_ID: ${{ steps.build.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          # Two dry runs can finish out of order; publishing the older one last
+          # would move the rolling canary tag backwards. Only finished runs
+          # count, so a newer run that fails does not cost this one its canary.
+          newest="$(gh api "$RUNS&status=success&per_page=1" --jq '.workflow_runs[0].id')"
+          if [[ "$newest" != "$RUN_ID" ]]; then
+            echo "Run $newest is newer than $RUN_ID and already finished; its build is the canary."
+            exit 0
+          fi
+          gh workflow run release-ocx.yml --ref main -f mode=canary -f run_id="$RUN_ID"

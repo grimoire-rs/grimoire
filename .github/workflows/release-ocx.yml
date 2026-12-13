@@ -19,6 +19,11 @@ name: Release OCX package
 #
 # Order guarantee: no floating tag (`X.Y.Z`, `X.Y`, `X`, `latest`) moves before
 # every platform is pushed, signed, attested and verified (details in the action).
+#
+# Canary mode (`mode=canary`, dispatched by `canary.yml`) publishes the archives
+# of a `release.yml` dry run of main as `X.Y.Z-canary_<timestamp>`, under the
+# same identity. It moves only the rolling `X.Y.Z-canary` tag and announces
+# ephemeral index rows; `prune.yml` removes old canaries.
 
 on:
   workflow_call:
@@ -30,12 +35,24 @@ on:
         type: string
   workflow_dispatch:
     inputs:
+      mode:
+        description: release (re)publishes a released tag; canary publishes a dry run of main
+        type: choice
+        options: [release, canary]
+        default: release
       tag:
-        description: Release tag to (re)publish, e.g. v0.2.0
-        required: true
+        description: "release: the tag to (re)publish, e.g. v0.2.0"
+        required: false
+        type: string
+      run_id:
+        description: "canary: id of the successful release.yml dry run to publish"
+        required: false
         type: string
 
 permissions:
+  # Canary mode reads the dry run and downloads its archives. Granted by the
+  # caller as well (`github-custom-job-permissions`), or a release is refused.
+  actions: read
   contents: read
   # The GHCR push authenticates as the job token. A called workflow can only
   # narrow what its caller grants, so `release.yml` has to grant this too —
@@ -48,15 +65,16 @@ permissions:
 
 concurrency:
   # Serialize publishes per tag — never cancel a half-finished registry push.
-  group: release-ocx-${{ inputs.tag || fromJson(inputs.plan).announcement_tag }}
+  # Canaries share one group of their own, so one cannot evict a waiting release.
+  group: release-ocx-${{ inputs.mode == 'canary' && 'canary' || inputs.tag || fromJson(inputs.plan).announcement_tag }}
   cancel-in-progress: false
 
 jobs:
   release-ocx:
     # A pre-release tag (contains `-`) skips when cargo-dist calls this workflow;
-    # a direct dispatch (`inputs.tag` set) always runs. `github.event_name` cannot
+    # a direct dispatch (no `inputs.plan`) always runs. `github.event_name` cannot
     # tell the two apart: it is the caller's event, `workflow_dispatch`, in both.
-    if: ${{ inputs.tag || !contains(fromJson(inputs.plan).announcement_tag, '-') }}
+    if: ${{ !inputs.plan || !contains(fromJson(inputs.plan).announcement_tag, '-') }}
     runs-on: ubuntu-latest
     steps:
       # Signing from any other ref would mint a different certificate identity
@@ -81,7 +99,9 @@ jobs:
       - name: Release the OCX package
         uses: ./.github/actions/release-ocx
         with:
+          mode: ${{ inputs.mode || 'release' }}
           # Called by cargo-dist: the tag comes from the plan; dispatched directly: the `tag` input.
-          tag: ${{ inputs.tag || fromJson(inputs.plan).announcement_tag }}
+          tag: ${{ inputs.tag || (inputs.plan && fromJson(inputs.plan).announcement_tag) || '' }}
+          run-id: ${{ inputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           announce-token: ${{ secrets.OCX_ANNOUNCE_TOKEN }}

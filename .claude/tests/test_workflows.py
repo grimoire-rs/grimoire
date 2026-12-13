@@ -65,3 +65,71 @@ def test_release_ocx_starts_with_the_main_only_guard_and_uses_the_action() -> No
     assert "Require the main branch" in first
     assert "refs/heads/main" in first and "::error::" in first
     assert "uses: ./.github/actions/release-ocx" in text
+
+
+def _code(name: str) -> str:
+    """A workflow without its comment lines."""
+    lines = (WORKFLOWS / name).read_text().splitlines()
+    return "\n".join(line for line in lines if not line.lstrip().startswith("#")) + "\n"
+
+
+def _steps(name: str, job: str) -> list[str]:
+    """The step items of one job, as text."""
+    text = (WORKFLOWS / name).read_text()
+    body = re.split(
+        r"(?m)^  [\w-]+:\s*$", text.split(f"\n  {job}:\n", 1)[1], maxsplit=1
+    )[0]
+    return re.split(r"(?m)^      - ", body.split("\n    steps:\n", 1)[1])[1:]
+
+
+def test_canary_only_dispatches_and_runs_no_repository_code() -> None:
+    # `workflow_run` runs with a write token in the base repository: a checkout
+    # or any action here would run beside it on a fork-triggered event.
+    code = _code("canary.yml")
+    assert "uses:" not in code
+    assert "\npermissions: {}\n" in code
+    granted = re.findall(r"(?m)^      (\w[\w-]*): (\w+)$", code)
+    assert granted == [("actions", "write"), ("contents", "read")]
+    assert re.findall(r"gh workflow run .*", code) == [
+        "gh workflow run release.yml --ref main -f tag=dry-run",
+        'gh workflow run release-ocx.yml --ref main -f mode=canary -f run_id="$RUN_ID"',
+    ]
+    # `branches: [main]` also matches a fork pull request whose head branch is `main`.
+    same_repo = "workflow_run.head_repository.full_name == github.repository"
+    assert same_repo in code
+    assert "github.event.workflow_run.event == 'push'" in code
+    # A run dispatched with `GITHUB_TOKEN` raises no `workflow_run` event, so a
+    # job waiting for the dry run's own event never starts: the job polls.
+    assert '    workflows: ["Basic Verification"]\n' in code
+
+
+def test_a_canary_is_published_ephemeral_and_unpinned() -> None:
+    # A keep tag or a durable index row makes a canary impossible to prune.
+    action = (ROOT / ".github" / "actions" / "release-ocx" / "action.yml").read_text()
+    assert 'if [[ "$MODE" != release ]]; then push_flags+=(--no-keep-tag); fi' in action
+    assert 'if [[ "$MODE" != release ]]; then flags+=(--ephemeral); fi' in action
+    assert 'build="${version}-canary"' in action
+    # The dry run a canary names is checked before anything is signed.
+    for guard in (
+        '"$event" != "workflow_dispatch"',
+        '"$branch" != "main"',
+        '"$host" != "skipped"',
+    ):
+        assert guard in action
+
+
+def test_prune_guards_main_and_announces_before_it_prunes() -> None:
+    text = _code("prune.yml")
+    steps = _steps("prune.yml", "canary")
+    assert "refs/heads/main" in steps[0] and "REPOSITORY_ID" in steps[0]
+    order = [
+        i
+        for i, step in enumerate(steps)
+        if "ocx package announce --ephemeral --tags-file" in step
+    ]
+    prune = [i for i, step in enumerate(steps) if "ocx package prune " in step]
+    assert len(order) == 1 and len(prune) == 1 and order[0] < prune[0]
+    assert "ocx package announce --refresh" in steps[-1] and "!cancelled()" in steps[-1]
+    # `--force` deletes durable release tags too.
+    assert "--force" not in text
+    assert "continue-on-error" not in text
