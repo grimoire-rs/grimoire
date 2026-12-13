@@ -5,6 +5,9 @@ paths:
   - CHANGELOG.md
   - .github/workflows/verify-deep.yml
   - .github/workflows/release.yml
+  - .github/workflows/release-ocx.yml
+  - .github/workflows/canary.yml
+  - .github/workflows/prune.yml
   - .github/workflows/publish-catalog.yml
 ---
 
@@ -159,6 +162,22 @@ declared, an unsigned version fails to install with exit 79. So:
 1. signed release (the first dispatch release, with `release-ocx.yml` signing);
 2. backfill every older version;
 3. only then a `publishers` PR on `ocx-sh/index` naming both identities.
+
+### Canary Builds
+
+Every green `main` commit is published as `ocx.sh/grimoire/cli:X.Y.Z-canary`
+(`X.Y.Z` from `Cargo.toml`; builds are `X.Y.Z-canary_<UTC>`), signed as a release is.
+
+- **`canary.yml`** (`workflow_run`; no checkout, no action): a green `Basic
+  Verification` push run on the main tip dispatches `release.yml -f tag=dry-run`,
+  polls it (a bot-dispatched run raises no `workflow_run` event), then
+  dispatches `release-ocx.yml -f mode=canary -f run_id=<id>`.
+- **`release-ocx.yml` canary mode** accepts only a successful dispatched
+  `release.yml` run on main with `host` skipped and a green `verify-basic` push
+  run on its commit (a hand-dispatched dry run qualifies). It pushes with
+  `--no-keep-tag`, moves only the rolling tag and announces `--ephemeral`.
+- **`prune.yml`** (daily) keeps the newest 3 canaries (`scripts/release_prune_select.py`).
+  There is no `-pr<N>` or `-dev` track as in ocx: both need a second package and identity.
 
 ### Catalog Publish
 

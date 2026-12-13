@@ -85,7 +85,9 @@ Build binary **once** in smoke job, upload with `compression-level: 0` and `rete
 - **OIDC for cloud auth** — not static credentials
 - **No self-hosted runners for public repos**
 
-Elevated `id-token: write` (keyless Sigstore signing) lives in two workflows only: `release-ocx.yml` (called from the dispatched `release.yml`, signing in the `release-ocx` composite action) and `backfill.yml`. Both refuse any ref but `refs/heads/main`, because the certificate identity names it; `backfill.yml` also sits behind the `release-backfill` environment. Add no third signer without a new, documented identity ([workflow-release.md](./workflow-release.md)).
+Elevated `id-token: write` (keyless Sigstore signing) lives in two workflows only: `release-ocx.yml` (called from the dispatched `release.yml`, signing in the `release-ocx` composite action) and `backfill.yml`. Both refuse any ref but `refs/heads/main`, because the certificate identity names it; `backfill.yml` also sits behind the `release-backfill` environment. Add no third signer without a new, documented identity ([workflow-release.md](./workflow-release.md)). A canary is signed by `release-ocx.yml` in its canary mode, so it adds none.
+
+`canary.yml` is the one `workflow_run` workflow. That trigger runs with a write token in the base repository even for a fork's run, so the file checks out nothing, uses no action and only dispatches; `.claude/tests/test_workflows.py` pins it.
 
 ### 6. Concurrency
 
@@ -97,7 +99,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 ```
 
-Exception: a reusable workflow (`acceptance.yml`) declares none. Inside it `github.workflow` is the caller's name, so the same group collides with the caller's and GitHub cancels the run as a deadlock. The caller's block covers its jobs.
+Exceptions: `canary.yml` groups per triggering run and `prune.yml`, `backfill.yml` and `release-ocx.yml` use a fixed group that never cancels (reasons in each file). A reusable workflow (`acceptance.yml`) declares none. Inside it `github.workflow` is the caller's name, so the same group collides with the caller's and GitHub cancels the run as a deadlock. The caller's block covers its jobs.
 
 ### 7. The embedded hook launcher is size-gated
 
