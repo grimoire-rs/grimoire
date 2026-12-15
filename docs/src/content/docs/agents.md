@@ -231,7 +231,8 @@ For the last row no live run showed whether the client enforces the list, so
 grim hedges instead of claiming a limit. A skill's `claude.disallowed-tools`
 behaves alike. Only Claude applies it, and every other client draws
 `skill '<name>' for <client>: 'claude.disallowed-tools' has no equivalent;
-installed without the limit`. At build the line names the clients together.
+installed without the limit`. At build the line names the clients together; an
+install prints it per installed client, a dev install included.
 
 ## Derived OpenCode and Kilo permissions {#derived-permission}
 
@@ -372,7 +373,9 @@ Four cases warn and never widen:
   no permission block is derived`.
 - An `mcp__<server>__<tool>` entry whose key equals one the block sets itself
   is not translated. Examples are `*`, or `doom_loop` from `mcp__doom__loop`. The
-  block keeps its own value, such as `doom_loop: ask`, and the warning names the entry.
+  block keeps its own value, such as `doom_loop: ask`. The warning names the entry,
+  says the key is a permission guard that is not widened, and names the
+  `native.<client>.permission.<key>` key that allows it.
 
 ### Override or turn it off {#derived-permission-override}
 

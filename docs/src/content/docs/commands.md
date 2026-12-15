@@ -989,7 +989,9 @@ that run commands, or that grim has not classified. It installs for a client onl
 with the `native_keys` flag and the workspace's consent.
 The same gate covers a [top-level key](./agents.md#verbatim-keys) of a Claude Code or Qoder
 agent. Without both, `install`, `update` and `add` skip that one client and
-install the artifact for the others. The exit stays `0`.
+install the artifact for the others. The exit stays `0`. The consent prompt
+lists only a package that a selected client (`--client`, or detection) would
+receive a gated field for; `grim consent allow` still covers every declared package.
 
 One warning names the
 artifact, the client and the field, for example:
@@ -3111,7 +3113,8 @@ added trailing newline — so it pipes.
 
 A `--vendor` projection renders with the scope's
 [`[options.vendors.<name>]`](./configuration.md#options-vendors) table, as
-`grim install` does. With `derive_permission = false`, an OpenCode or Kilo
+`grim install` does. Outside a project, with no scope to resolve, it reads the
+global config's table. With `derive_permission = false`, an OpenCode or Kilo
 agent previews with no derived permission list or block. With
 `options.vendors.opencode.format = "v1"`, an OpenCode agent previews the V1
 `permission` block instead of the V2 `permissions` list.
@@ -3485,6 +3488,10 @@ an error. It is named in the plugin's `README.md` and in the JSON
 report's `omitted` array. An export whose every member is omitted for a
 given client exits `65` (`EmptyPlugin`) rather than writing an empty
 plugin.
+
+A gated field a Claude or Qoder plugin carries draws a warning that the client's
+plugin trust applies. That covers `native.` keys and the top-level agent keys those
+clients copy verbatim, such as `hooks` and `mcpServers`.
 
 A hook is never exported, because it needs grim at run time. It is omitted
 `not-representable` for the Claude family and `no-format-surface` for Agent

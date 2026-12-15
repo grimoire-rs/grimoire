@@ -737,6 +737,7 @@ metadata:
 | `native.opencode.permission.question` | field `permission`, then its child `question` |
 | `native.opencode` | refused at build, exit 65: write `native.opencode.<field>` |
 | `native.opencode..x` | refused at build, exit 65: an empty path segment |
+| `native.opencode.a,b` | refused at build, exit 65: a `,` in a path segment, which native keys do not support |
 | `native.opencod.permission` | plain metadata, with a build warning: no such client |
 | `opencode.temperature` | a typed key, as before |
 
