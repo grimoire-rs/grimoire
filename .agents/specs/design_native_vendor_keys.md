@@ -368,7 +368,7 @@ change one.
 | W13 | `metadata key '<key>' parses as null; a value starting with '#' needs a '\|' block` | C2 | build | 0 |
 | W14 | `agent '<n>': tool '<name>' becomes <c> '<key>', which also allows <other Claude names>` | C7 | build, install | 0 |
 | W15 | `agent '<n>': tool '<name>' has no <c> permission key; left out` | C7 | build, install | 0 |
-| W16 | `agent '<n>': tool entry '<entry>' is not translated; '<key>' stays denied for <c>, set 'native.<c>.permission.<key>' to allow it` | C7 | build, install | 0 |
+| W16 | `agent '<n>': tool entry '<entry>' is not translated; '<key>' stays denied for <c>, set 'native.<c>.permission.<key>' to allow it`; an MCP tool whose key collides with a guard (`doom_loop`, `external_directory`) reads `... is not translated; '<key>' is a permission guard and is not widened for <c>, set 'native.<c>.permission.<key>' to allow it` | C7 | build, install | 0 |
 | W17 | `agent '<n>': 'tools' is empty; no permission block is derived` | C7 | build | 0 |
 | W18 | `metadata key '<key>' sets 'description'; search and describe read the artifact's own description, so the two now differ` | C1, D18 | build | 0 |
 | W19 | `<k> '<n>' for <c>: consent for native field '<field>' ended; the installed file was changed locally and is kept, remove it by hand` | C6 Withdrawal, output modified | install, update | 0 |

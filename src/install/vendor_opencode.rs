@@ -151,6 +151,28 @@ fn not_translated_warning(
     }
 }
 
+/// The warning for an MCP tool entry whose key is one the derivation decides itself.
+///
+/// Such a key is `ask`, or absent for the client, so "stays denied" would be false.
+fn guard_collision_warning(
+    agent_esc: &dyn std::fmt::Display,
+    entry: &str,
+    key: &str,
+    client_name: &str,
+    generation: FormatGeneration,
+) -> String {
+    let entry = entry.escape_debug();
+    match generation {
+        FormatGeneration::V1 => format!(
+            "agent '{agent_esc}': tool entry '{entry}' is not translated; '{key}' is a permission guard and is not widened for {client_name}, set 'native.{client_name}.permission.{key}' to allow it"
+        ),
+        FormatGeneration::V2 => format!(
+            "agent '{agent_esc}': tool entry '{entry}' is not translated; '{}' is a permission guard and is not widened for {client_name}, set 'native.{client_name}.permissions' to write the rule list yourself",
+            v2_action(key)
+        ),
+    }
+}
+
 /// The Claude tool names that share one permission key, with the key.
 const SHARED_KEY_FAMILIES: &[(&str, &[&str])] = &[
     ("edit", &["Edit", "Write", "NotebookEdit", "MultiEdit"]),
@@ -256,7 +278,13 @@ pub(crate) fn derive_permission(
             }
             // An MCP key equal to a key the derivation decides itself would overwrite that decision.
             if key == "*" || OPENCODE_V1_PERMISSION_KEYS.contains(&key.as_str()) {
-                warnings.push(not_translated_warning(&agent_esc, entry, &key, client_name, generation));
+                warnings.push(guard_collision_warning(
+                    &agent_esc,
+                    entry,
+                    &key,
+                    client_name,
+                    generation,
+                ));
                 continue;
             }
             if !mcp.contains(&key) {
@@ -1498,8 +1526,13 @@ mod tests {
         assert_eq!(action("external_directory"), Some("ask"), "{rows:?}");
         assert_eq!(action("srv_tool"), Some("allow"), "{rows:?}");
         assert_eq!(warnings.len(), 2, "{warnings:?}");
-        assert!(warnings[0].contains("'mcp__doom__loop'") && warnings[0].contains("'doom_loop' stays denied"));
+        assert!(
+            warnings[0].contains("'mcp__doom__loop'")
+                && warnings[0].contains("'doom_loop' is a permission guard and is not widened for"),
+            "{warnings:?}"
+        );
         assert!(warnings[1].contains("'mcp__external__directory'"), "{warnings:?}");
+        assert!(warnings.iter().all(|w| !w.contains("stays denied")), "{warnings:?}");
 
         // Kilo's block carries no external_directory; the colliding entry must not add one.
         let (block, warnings) = derive_permission(
@@ -1514,6 +1547,27 @@ mod tests {
         assert_eq!(block.get("doom_loop").and_then(|v| v.as_str()), Some("ask"));
         assert!(block.get("external_directory").is_none(), "{block:?}");
         assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings
+                .iter()
+                .all(|w| !w.contains("stays denied") && w.contains("is a permission guard")),
+            "{warnings:?}"
+        );
+
+        // V2 has no `permission.<key>`; the fix line names the rule list instead.
+        let (_, warnings) = derive_permission(
+            "rev",
+            "Read, mcp__external__directory",
+            ClientTarget::OpenCode,
+            FormatGeneration::V2,
+        );
+        assert_eq!(
+            warnings,
+            vec![
+                "agent 'rev': tool entry 'mcp__external__directory' is not translated; 'external_directory' is a permission guard and is not widened for opencode, set 'native.opencode.permissions' to write the rule list yourself"
+                    .to_string()
+            ]
+        );
     }
 
     #[test]
