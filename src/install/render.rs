@@ -1303,6 +1303,19 @@ fn pooled_skill_warnings(fm: &SkillFrontmatter) -> Vec<String> {
 /// The first [`RenderError`] from any target — a known key with a bad
 /// literal must fail the publish before the artifact reaches a registry.
 pub fn validate_namespaced_metadata(fm: &SkillFrontmatter) -> Result<Vec<String>, RenderError> {
+    let mut warnings = lint_namespaced_metadata(fm)?;
+    warnings.extend(disallowed_tools_warning(fm));
+    Ok(warnings)
+}
+
+/// [`validate_namespaced_metadata`] without the line naming every client a
+/// `claude.disallowed-tools` limit misses: a dev install packs before its
+/// client set is known, and the install itself warns per rendered client.
+///
+/// # Errors
+///
+/// As [`validate_namespaced_metadata`].
+pub fn lint_namespaced_metadata(fm: &SkillFrontmatter) -> Result<Vec<String>, RenderError> {
     let mut warnings = Vec::new();
     let ctx = build_context(ArtifactKind::Skill, fm.name.as_str(), &fm.metadata);
     for target in ClientTarget::ALL {
@@ -1320,7 +1333,6 @@ pub fn validate_namespaced_metadata(fm: &SkillFrontmatter) -> Result<Vec<String>
             warnings.push(w);
         }
     }
-    warnings.extend(disallowed_tools_warning(fm));
     // agentskills cap: `compatibility`, if provided, must be 1-500 characters
     // (https://github.com/agentskills/agentskills/blob/main/docs/specification.mdx).
     // Additive: warn only, never fails the publish (Principle 9).
@@ -1556,6 +1568,17 @@ mod tests {
         assert!(line.starts_with("skill 's' for "), "{line}");
         assert!(line.contains("codex") && line.contains("cursor"), "{line}");
         assert!(!line.contains("claude,") && !line.contains(" claude:"), "{line}");
+    }
+
+    #[test]
+    fn lint_omits_the_disallowed_tools_client_list_that_build_keeps() {
+        let skill = fm(DISALLOWED_SKILL);
+        let has_line = |w: &Vec<String>| {
+            w.iter()
+                .any(|w| w.contains("'claude.disallowed-tools' has no equivalent"))
+        };
+        assert!(!has_line(&lint_namespaced_metadata(&skill).expect("valid")));
+        assert!(has_line(&validate_namespaced_metadata(&skill).expect("valid")));
     }
 
     #[test]

@@ -169,7 +169,7 @@ pub fn pack_local_artifact(kind: ArtifactKind, path: &Path) -> Result<(String, V
         )),
         ArtifactKind::Skill => {
             let fm = validate_skill_dir(path)?;
-            let warnings = crate::install::render::validate_namespaced_metadata(&fm).map_err(metadata_invalid)?;
+            let warnings = crate::install::render::lint_namespaced_metadata(&fm).map_err(metadata_invalid)?;
             for warning in warnings {
                 tracing::warn!("{}: {warning}", path.display());
             }
