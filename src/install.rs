@@ -99,7 +99,7 @@ pub use prune::{PruneError, PruneOutcome, PrunedArtifact, prune_orphans};
 #[allow(unused_imports)]
 pub use render::{RenderError, RenderedSkill, validate_namespaced_metadata};
 #[allow(unused_imports)]
-pub use status_badge::{StatusBadge, derive_badge};
+pub use status_badge::{Held, StatusBadge, derive_badge};
 #[allow(unused_imports)]
 pub use target::InstallTarget;
 #[allow(unused_imports)]

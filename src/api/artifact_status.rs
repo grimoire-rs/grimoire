@@ -289,6 +289,44 @@ impl HookArmingCause {
         }
     }
 
+    /// Whether the install gate refuses a hook for this cause, so an install
+    /// records no output for any client. Every other cause is raised at
+    /// convergence, after the record is written, and leaves the install work.
+    pub fn refuses_install(self) -> bool {
+        match self {
+            Self::BindingNameReserved
+            | Self::FeatureFlagOff
+            | Self::InsecureTransport
+            | Self::ConsentDrifted
+            | Self::WorkspaceNotConsented => true,
+            Self::GrimHomeRelative
+            | Self::GrimHomeInWorkspace
+            | Self::LauncherPathControlCharacter
+            | Self::DispatchLockHeld
+            | Self::ClientTrustPending
+            | Self::ClientHasNoHookSurface
+            | Self::NotRegistered
+            | Self::SurfaceUserOwned
+            | Self::PlatformUnsupported
+            | Self::LauncherUnwritable
+            | Self::LauncherPathOccupied
+            | Self::LauncherPathUnquotable
+            | Self::GrimHomeShared
+            | Self::NoApplicableSettings
+            | Self::ClientConfigAbsent
+            | Self::LocalFileTracked
+            | Self::SettingsRootRelative
+            | Self::SettingsRootInWorkspace
+            | Self::ModFilesTracked
+            | Self::ModFilesPresent
+            | Self::ModDisabledInClient
+            | Self::ModPluginApiUnsupported
+            | Self::ModClientUnsupported
+            | Self::ModNameReserved
+            | Self::ClientHooksDisabled => false,
+        }
+    }
+
     /// The distinguishing, remedy-bearing message.
     ///
     /// Every string is distinct and every one names an action the user can
@@ -951,6 +989,24 @@ mod tests {
             assert_eq!(serde_json::to_string(&cause).unwrap(), format!("\"{token}\""));
         }
         assert_eq!(HookArmingCause::ALL.len(), 30);
+    }
+
+    #[test]
+    fn only_the_gate_causes_refuse_an_install() {
+        let refusing: Vec<HookArmingCause> = HookArmingCause::ALL
+            .into_iter()
+            .filter(|c| c.refuses_install())
+            .collect();
+        assert_eq!(
+            refusing,
+            [
+                HookArmingCause::FeatureFlagOff,
+                HookArmingCause::WorkspaceNotConsented,
+                HookArmingCause::ConsentDrifted,
+                HookArmingCause::InsecureTransport,
+                HookArmingCause::BindingNameReserved,
+            ]
+        );
     }
 
     /// Only the held dispatch lock is transient. Telling a user to retry a

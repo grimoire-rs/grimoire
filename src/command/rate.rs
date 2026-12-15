@@ -683,6 +683,7 @@ async fn resolve_row(ctx: &Context, reference: &str) -> anyhow::Result<(String, 
         roots: &roots,
         active: &crate::install::client_target::ClientTarget::ALL,
         target: None,
+        held: &crate::install::status_badge::Held::default(),
     };
     let results = load_rows(ctx, &registries, &access, &badges, Refresh::No).await?;
     // A cached listing can hold a row its stats document never reached (the

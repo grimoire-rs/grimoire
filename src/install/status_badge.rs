@@ -61,6 +61,45 @@ impl std::fmt::Display for StatusBadge {
     }
 }
 
+/// What a plain `grim install` records nothing for now: hook clients whose
+/// verdict is a cause the install gate refuses on, and settings packages held
+/// whole.
+#[derive(Debug, Default)]
+pub struct Held {
+    hook_clients: BTreeSet<(String, String)>,
+    settings: BTreeSet<String>,
+}
+
+impl Held {
+    /// Hold `client` of the hook `name`.
+    pub fn hold_hook_client(&mut self, name: &str, client: &str) {
+        self.hook_clients.insert((name.to_string(), client.to_string()));
+    }
+
+    /// Hold the settings package `name` whole.
+    pub fn hold_settings(&mut self, name: &str) {
+        self.settings.insert(name.to_string());
+    }
+
+    /// Whether an install leaves `client` of this hook alone.
+    pub fn client(&self, kind: ArtifactKind, name: &str, client: &str) -> bool {
+        kind == ArtifactKind::Hook && self.hook_clients.contains(&(name.to_string(), client.to_string()))
+    }
+
+    /// Whether an install writes nothing of this artifact: a held settings
+    /// package, or a hook every expected client of which is held.
+    pub fn whole(&self, kind: ArtifactKind, name: &str, target: &InstallTarget) -> bool {
+        match kind {
+            ArtifactKind::Settings => self.settings.contains(name),
+            ArtifactKind::Hook => {
+                let clients = crate::install::expected_outputs::expected_clients(kind, name, target);
+                !clients.is_empty() && clients.iter().all(|c| self.client(kind, name, c.as_str()))
+            }
+            _ => false,
+        }
+    }
+}
+
 /// Derive the badge for the repository `registry/repository` from the
 /// scope's lock and install-state.
 ///
@@ -85,6 +124,10 @@ impl std::fmt::Display for StatusBadge {
 /// soundly answerable; `target` asks what an install would do, which is.
 /// `None` skips the pending check entirely (callers without a resolvable
 /// scope keep the pre-existing four-badge behaviour).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the lock, the install state and the held verdicts each arrive whole"
+)]
 pub fn derive_badge(
     registry: &str,
     repository: &str,
@@ -93,6 +136,7 @@ pub fn derive_badge(
     roots: &AnchorRoots,
     active: &[ClientTarget],
     target: Option<&InstallTarget>,
+    held: &Held,
 ) -> StatusBadge {
     let Some(lock) = lock else {
         return StatusBadge::NotInstalled;
@@ -100,13 +144,17 @@ pub fn derive_badge(
     let Some(locked) = find_by_repo(lock, registry, repository) else {
         return find_bundle_by_repo(lock, registry, repository).map_or(StatusBadge::NotInstalled, |row| {
             let mut visited = BTreeSet::from([row.name.as_str()]);
-            bundle_badge(lock, row, state, roots, active, target, &mut visited)
+            bundle_badge(lock, row, state, roots, active, target, held, &mut visited)
         });
     };
-    artifact_badge(locked, registry, repository, state, roots, active, target)
+    artifact_badge(locked, registry, repository, state, roots, active, target, held)
 }
 
 /// The badge of one locked artifact: the ladder [`derive_badge`] documents.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the lock, the install state and the held verdicts each arrive whole"
+)]
 fn artifact_badge(
     locked: &LockedArtifact,
     registry: &str,
@@ -115,6 +163,7 @@ fn artifact_badge(
     roots: &AnchorRoots,
     active: &[ClientTarget],
     target: Option<&InstallTarget>,
+    held: &Held,
 ) -> StatusBadge {
     let Some(record) = state.iter_records().find(|r| {
         r.source
@@ -164,8 +213,9 @@ fn artifact_badge(
     // Intact and at the locked pin — the only thing left that an install
     // would still do is materialize an output the record never covered.
     let pending = target.is_some_and(|t| {
-        !crate::install::expected_outputs::pending_outputs(Some(record), record.kind, &record.name, t, roots, None)
-            .is_empty()
+        crate::install::expected_outputs::pending_outputs(Some(record), record.kind, &record.name, t, roots, None)
+            .iter()
+            .any(|(client, _)| !held.client(record.kind, &record.name, client.as_str()))
             || mod_client_unwritten(record, locked, t)
     });
     if pending {
@@ -205,6 +255,10 @@ pub(crate) fn mod_client_unwritten(
 /// bundle rows. Any `modified` member wins, then `outdated`, then a member an
 /// install would still write (`not-installed` or `pending`) gives `pending`.
 /// `visited` ends a malformed cyclic lock.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the lock, the install state and the held verdicts each arrive whole"
+)]
 fn bundle_badge<'a>(
     lock: &'a GrimoireLock,
     row: &'a LockedBundle,
@@ -212,6 +266,7 @@ fn bundle_badge<'a>(
     roots: &AnchorRoots,
     active: &[ClientTarget],
     target: Option<&InstallTarget>,
+    held: &Held,
     visited: &mut BTreeSet<&'a str>,
 ) -> StatusBadge {
     let (mut modified, mut outdated, mut pending) = (false, false, false);
@@ -219,7 +274,7 @@ fn bundle_badge<'a>(
         let badge = if member.kind == ArtifactKind::Bundle {
             match lock.bundles.iter().find(|b| b.name == member.name) {
                 Some(nested) if visited.insert(nested.name.as_str()) => {
-                    bundle_badge(lock, nested, state, roots, active, target, visited)
+                    bundle_badge(lock, nested, state, roots, active, target, held, visited)
                 }
                 Some(_) => continue,
                 None => StatusBadge::NotInstalled,
@@ -230,7 +285,24 @@ fn bundle_badge<'a>(
                 .find(|a| a.kind == member.kind && a.name == member.name)
             {
                 Some(artifact) => match artifact.source.pinned() {
-                    Some(p) => artifact_badge(artifact, p.registry(), p.repository(), state, roots, active, target),
+                    Some(p) => {
+                        let badge = artifact_badge(
+                            artifact,
+                            p.registry(),
+                            p.repository(),
+                            state,
+                            roots,
+                            active,
+                            target,
+                            held,
+                        );
+                        if badge == StatusBadge::NotInstalled
+                            && target.is_some_and(|t| held.whole(member.kind, &member.name, t))
+                        {
+                            continue;
+                        }
+                        badge
+                    }
                     None => continue,
                 },
                 None => StatusBadge::NotInstalled,
@@ -410,6 +482,7 @@ mod tests {
             &roots(ws),
             &[ClientTarget::Claude],
             None,
+            &Held::default(),
         )
     }
 
@@ -465,6 +538,7 @@ mod tests {
                 &roots(ws),
                 &[ClientTarget::Codex],
                 Some(&target),
+                &Held::default(),
             )
         };
 
@@ -562,7 +636,16 @@ mod tests {
         });
         let active = [ClientTarget::Copilot, ClientTarget::Kiro];
 
-        let badge = derive_badge("localhost:5000", repo, Some(&lock), &state, &roots, &active, None);
+        let badge = derive_badge(
+            "localhost:5000",
+            repo,
+            Some(&lock),
+            &state,
+            &roots,
+            &active,
+            None,
+            &Held::default(),
+        );
 
         assert_eq!(badge, StatusBadge::Installed);
     }
@@ -623,6 +706,7 @@ mod tests {
                 &roots,
                 &[ClientTarget::Claude],
                 Some(&target),
+                &Held::default(),
             )
         };
 
@@ -631,6 +715,114 @@ mod tests {
 
         std::fs::write(&file, b"hand edited\n").unwrap();
         assert_eq!(badge('a'), StatusBadge::Modified, "a local edit still wins");
+    }
+
+    fn hook_target(ws: &std::path::Path) -> InstallTarget {
+        InstallTarget::new(
+            ws,
+            crate::config::scope::ConfigScope::Global,
+            vec![ClientTarget::Claude, ClientTarget::Codex],
+        )
+    }
+
+    fn hook_lock() -> GrimoireLock {
+        let mut lock = lock_with("acme/x", 'a');
+        lock.skills.clear();
+        lock.hooks.push(LockedArtifact::direct(
+            "x".to_string(),
+            ArtifactKind::Hook,
+            pinned("acme/x", 'a'),
+        ));
+        lock
+    }
+
+    fn held_hook(clients: &[&str]) -> Held {
+        let mut held = Held::default();
+        for client in clients {
+            held.hold_hook_client("x", client);
+        }
+        held
+    }
+
+    /// A bundle whose only unwritten member is a hook every expected client of
+    /// which is held is no install work; the same lock without the hold is.
+    #[test]
+    fn a_bundle_of_a_fully_held_hook_reads_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let target = hook_target(ws);
+        let mut lock = hook_lock();
+        lock.bundles
+            .push(bundle_row("suite", "acme/suite", &[(ArtifactKind::Hook, "x")], false));
+        let empty = InstallState::empty(std::path::Path::new("/tmp/s.json"));
+        let badge = |held: &Held| {
+            derive_badge(
+                "localhost:5000",
+                "acme/suite",
+                Some(&lock),
+                &empty,
+                &roots(ws),
+                &[ClientTarget::Claude],
+                Some(&target),
+                held,
+            )
+        };
+
+        assert_eq!(badge(&held_hook(&["claude", "codex"])), StatusBadge::Installed);
+        assert_eq!(badge(&Held::default()), StatusBadge::Pending);
+        assert_eq!(
+            badge(&held_hook(&["claude"])),
+            StatusBadge::Pending,
+            "one client still writes"
+        );
+    }
+
+    /// A hook recorded for Claude whose other expected client is held has no
+    /// pending output left.
+    #[test]
+    fn a_held_client_of_a_recorded_hook_is_not_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        std::fs::write(ws.join("x.md"), b"canonical\n").unwrap();
+        let target = hook_target(ws);
+        let mut record = state_with("acme/x", 'a', ws, "x.md")
+            .iter_records()
+            .next()
+            .unwrap()
+            .clone();
+        record.kind = ArtifactKind::Hook;
+        let mut st = InstallState::empty(std::path::Path::new("/tmp/s.json"));
+        st.record(record);
+        let lock = hook_lock();
+        let badge = |held: &Held| {
+            derive_badge(
+                "localhost:5000",
+                "acme/x",
+                Some(&lock),
+                &st,
+                &roots(ws),
+                &[ClientTarget::Claude],
+                Some(&target),
+                held,
+            )
+        };
+
+        assert_eq!(badge(&Held::default()), StatusBadge::Pending);
+        assert_eq!(badge(&held_hook(&["codex"])), StatusBadge::Installed);
+    }
+
+    #[test]
+    fn whole_needs_every_expected_client_held_and_only_a_hook_or_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = hook_target(dir.path());
+
+        assert!(held_hook(&["claude", "codex"]).whole(ArtifactKind::Hook, "x", &target));
+        assert!(!held_hook(&["claude"]).whole(ArtifactKind::Hook, "x", &target));
+        assert!(!held_hook(&["claude", "codex"]).whole(ArtifactKind::Skill, "x", &target));
+        let mut settings = Held::default();
+        settings.hold_settings("x");
+        assert!(settings.whole(ArtifactKind::Settings, "x", &target));
+        assert!(!settings.whole(ArtifactKind::Hook, "x", &target));
     }
 
     /// A mod lock row serving `served`, recorded with a Claude output only.
@@ -688,6 +880,7 @@ mod tests {
             &roots(ws),
             &[ClientTarget::Claude],
             Some(&target),
+            &Held::default(),
         )
     }
 
@@ -774,6 +967,7 @@ mod tests {
                 &roots(ws),
                 &[ClientTarget::Claude],
                 None,
+                &Held::default(),
             ),
             StatusBadge::Installed
         );
@@ -792,7 +986,8 @@ mod tests {
                 &st,
                 &roots,
                 &[ClientTarget::Claude],
-                None
+                None,
+                &Held::default()
             ),
             StatusBadge::NotInstalled
         );
@@ -806,6 +1001,7 @@ mod tests {
                 &roots,
                 &[ClientTarget::Claude],
                 None,
+                &Held::default(),
             ),
             StatusBadge::NotInstalled
         );
@@ -831,6 +1027,7 @@ mod tests {
                 &roots,
                 &[ClientTarget::Claude],
                 None,
+                &Held::default(),
             ),
             StatusBadge::Installed
         );
@@ -844,6 +1041,7 @@ mod tests {
                 &roots,
                 &[ClientTarget::Claude],
                 None,
+                &Held::default(),
             ),
             StatusBadge::Outdated
         );
@@ -858,6 +1056,7 @@ mod tests {
                 &roots,
                 &[ClientTarget::Claude],
                 None,
+                &Held::default(),
             ),
             StatusBadge::Modified
         );
@@ -943,6 +1142,7 @@ mod tests {
                 &roots,
                 &[ClientTarget::Claude],
                 None,
+                &Held::default(),
             ),
             StatusBadge::Installed,
             "an installed agent must badge as Installed, not NotInstalled"
@@ -1017,6 +1217,7 @@ mod tests {
                 &roots(ws),
                 &[ClientTarget::Claude],
                 None,
+                &Held::default(),
             ),
             StatusBadge::Installed,
             "an installed MCP server must badge as Installed, not NotInstalled"
@@ -1075,6 +1276,7 @@ mod tests {
             &no_claude_roots,
             &[ClientTarget::Claude],
             None,
+            &Held::default(),
         );
         assert_eq!(
             badge,
