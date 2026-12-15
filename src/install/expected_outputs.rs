@@ -60,6 +60,11 @@ pub fn expected_clients(kind: ArtifactKind, name: &str, target: &InstallTarget) 
         .collect()
 }
 
+/// Whether no selected client hosts `kind`: an install writes nothing and records zero outputs.
+pub fn unhosted(kind: ArtifactKind, name: &str, target: &InstallTarget) -> bool {
+    !matches!(kind, ArtifactKind::Mod | ArtifactKind::Settings) && expected_clients(kind, name, target).is_empty()
+}
+
 /// The outputs an install would write **now** that `record` does not already
 /// account for, as `(client, destination)` pairs sorted by client name — the
 /// order is a promise of `grim status --format json`, so it is fixed here at
@@ -672,6 +677,21 @@ mod tests {
             None,
         );
         assert!(pending.is_empty(), "{pending:?}");
+    }
+
+    /// No selected client hosts a rule under the generic fallback or Codex, so
+    /// an install writes nothing; a skill is hosted by both, and a mod is
+    /// written by its own phase.
+    #[test]
+    fn unhosted_names_the_kinds_no_selected_client_hosts() {
+        let dir = tempfile::tempdir().unwrap();
+        let agents = InstallTarget::new(dir.path(), ConfigScope::Project, vec![ClientTarget::Agents]);
+        let codex = InstallTarget::new(dir.path(), ConfigScope::Project, vec![ClientTarget::Codex]);
+        for target in [&agents, &codex] {
+            assert!(unhosted(ArtifactKind::Rule, "r", target), "{:?}", target.clients());
+            assert!(!unhosted(ArtifactKind::Skill, "r", target), "{:?}", target.clients());
+            assert!(!unhosted(ArtifactKind::Mod, "r", target), "{:?}", target.clients());
+        }
     }
 
     /// Settings pieces land through their own phase, never through a path a

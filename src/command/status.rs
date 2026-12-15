@@ -637,6 +637,7 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
                     &active,
                     lock_matches_config,
                     &hashes,
+                    Some(&target),
                 )
             },
             lock_matches_config,
@@ -881,6 +882,7 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
                         &active,
                         lock_matches_config,
                         &hashes,
+                        Some(&target),
                     )
                 },
                 lock_matches_config,
@@ -4215,7 +4217,17 @@ pub fn derive_state(
     lock_matches_config: bool,
 ) -> ArtifactStatus {
     let hashes = OutputHashes::default();
-    derive_state_with(kind, name, locked, state, roots, active, lock_matches_config, &hashes)
+    derive_state_with(
+        kind,
+        name,
+        locked,
+        state,
+        roots,
+        active,
+        lock_matches_config,
+        &hashes,
+        None,
+    )
 }
 
 /// [`derive_state`] reading each output's current hash through the run's `hashes`.
@@ -4232,6 +4244,7 @@ fn derive_state_with(
     active: &[ClientTarget],
     lock_matches_config: bool,
     hashes: &OutputHashes,
+    target: Option<&InstallTarget>,
 ) -> ArtifactStatus {
     if !lock_matches_config {
         return ArtifactStatus::Stale;
@@ -4242,6 +4255,15 @@ fn derive_state_with(
     let Some(record) = state.get(kind, name) else {
         return ArtifactStatus::Missing;
     };
+    // A record with no output at all, for a kind no selected client hosts, is
+    // what an install leaves; there is no footprint to read.
+    if record.outputs.is_empty() && target.is_some_and(|t| crate::install::expected_outputs::unhosted(kind, name, t)) {
+        return if record.source.eq_content(&locked.source) {
+            ArtifactStatus::Installed
+        } else {
+            ArtifactStatus::Outdated
+        };
+    }
     let fence = report_fence(record, state);
     match footprint_with(record, roots, active, fence.as_ref(), hashes) {
         Footprint::Fenced => ArtifactStatus::NotArmed,
@@ -4697,8 +4719,17 @@ fn adoption_candidates_with(
         .filter(|a| match state.get(a.kind, &a.name) {
             Some(rec) => {
                 !rec.source.eq_content(&a.source)
-                    && derive_state_with(a.kind, &a.name, Some(a), state, roots, active, true, hashes)
-                        == ArtifactStatus::Modified
+                    && derive_state_with(
+                        a.kind,
+                        &a.name,
+                        Some(a),
+                        state,
+                        roots,
+                        active,
+                        true,
+                        hashes,
+                        Some(target),
+                    ) == ArtifactStatus::Modified
             }
             None => true,
         })
@@ -10683,6 +10714,7 @@ mod proof_memo_tests {
             &active,
             true,
             &hashes,
+            None,
         );
 
         assert!(nodes.is_empty(), "{nodes:?}");
@@ -10691,6 +10723,48 @@ mod proof_memo_tests {
             .get(ArtifactKind::Rule, "style")
             .map_or(0, |record| record.outputs.len());
         assert_eq!((outputs, hashes.read()), (1, 1), "one hash for each output");
+    }
+
+    /// A record with zero outputs for a kind no selected client hosts is the
+    /// install's own outcome: `installed` at the locked pin, `outdated` at
+    /// another, and still `missing` where the target is unknown.
+    #[tokio::test]
+    async fn an_empty_record_of_an_unhosted_kind_reads_installed() {
+        let world = World::new().await;
+        let codex = InstallTarget::new(world.dir.path(), ConfigScope::Project, vec![ClientTarget::Codex]);
+        let rule = world.lock.rules.first().unwrap();
+        let mut state = InstallState::empty(&world.dir.path().join("empty.json"));
+        state.record(crate::install::install_state::InstallRecord {
+            kind: ArtifactKind::Rule,
+            name: "style".to_string(),
+            source: rule.source.clone(),
+            dev: false,
+            outputs: Vec::new(),
+        });
+        let hashes = OutputHashes::default();
+        let read = |locked: Option<&LockedArtifact>, target: Option<&InstallTarget>| {
+            derive_state_with(
+                ArtifactKind::Rule,
+                "style",
+                locked,
+                &state,
+                &world.roots,
+                &[ClientTarget::Codex],
+                true,
+                &hashes,
+                target,
+            )
+        };
+        assert_eq!(read(Some(rule), Some(&codex)), ArtifactStatus::Installed);
+
+        let other = Identifier::new_registry("style", "localhost:5000").clone_with_digest(Algorithm::Sha256.hash(b"x"));
+        let moved = LockedArtifact::direct(
+            "style".to_string(),
+            ArtifactKind::Rule,
+            PinnedIdentifier::try_from(other).unwrap(),
+        );
+        assert_eq!(read(Some(&moved), Some(&codex)), ArtifactStatus::Outdated);
+        assert_eq!(read(Some(rule), None), ArtifactStatus::Missing);
     }
 
     /// A store that cannot be opened proves nothing, writes nothing, and hands
