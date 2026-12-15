@@ -83,7 +83,7 @@ E6 = ("native.claude.name", "x", "cannot set")
 E7 = ("native.opencode.x", "1: a", "mapping key that is not a string")
 
 # A comma would read as two fields in the consent record's entry.
-ECOMMA = ("native.claude.foo,claude.hooks", "x", "has a ',' in a path segment")
+E8 = ("native.claude.foo,claude.hooks", "x", "has a ',' in a path segment")
 
 REFUSED = {
     "E1": E1,
@@ -94,7 +94,7 @@ REFUSED = {
     "E5": E5,
     "E6": E6,
     "E7": E7,
-    "comma": ECOMMA,
+    "E8": E8,
 }
 
 

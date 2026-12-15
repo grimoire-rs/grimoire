@@ -53,7 +53,7 @@ fn refuse_native_keys(
 }
 
 /// Refuse a local skill, rule or agent whose native keys a build would refuse
-/// (`E1` to `E7`), without logging a warning or packing: the publish pass that
+/// (`E1` to `E8`), without logging a warning or packing: the publish pass that
 /// must fail before any entry is pushed.
 ///
 /// # Errors
