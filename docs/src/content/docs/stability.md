@@ -746,8 +746,8 @@ The same entry carries `outputs_pending` — the outputs an install *would*
 write that the record does not yet cover, in the same `{client, path}`
 shape. It is the supported way to detect **materialization drift**, which
 has two causes: a client installed after the fact, or a layout move not yet
-migrated. An output deleted out from under grim is not one of them — that
-entry reads `state: missing` instead. `outputs_pending` is derived from the
+migrated. An output deleted out from under grim, or a hook the install gate
+refuses, is not one of them — a deleted output reads `state: missing` instead. `outputs_pending` is derived from the
 same seam the installer uses to decide whether a pass is a no-op.
 Remediation is `grim install`; `outputs_pending` never moves `state` and
 never affects the exit code.

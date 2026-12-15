@@ -477,7 +477,8 @@ registry reads run within the same fixed bounds as `status` (10 s a call,
 first failure). Confirm the details in the [status section][status-adoption].
 
 `grim status` reports each declared artifact's state: `installed`,
-`outdated`, `modified`, `missing`, or `stale`. A hook row adds three more:
+`outdated`, `modified`, `missing`, or `stale`. A row whose install record holds
+zero outputs, because no selected client can host its kind, reads `installed`. A hook row adds three more:
 `gated` (feature flag off, or consent missing or drifted), `not-armed` (a
 host-level refusal such as `insecure-transport`, a relative or nested
 `GRIM_HOME`, a client unverified on Windows, or a surface grim cannot register) and
@@ -516,7 +517,10 @@ write right now that the record does not already cover?** Same
 things fill it, both real install work — a client that gained support since
 the last install (you installed another AI client, or configured one), and a
 render-layout move (reported at the new path). A recorded output whose file
-was deleted is not one of them; that entry reads `state: missing`. This is
+was deleted is not one of them; that entry reads `state: missing`. Neither is
+a client for which the install gate refuses a hook (`feature-flag-off`,
+`workspace-not-consented`, `consent-drifted`, `insecure-transport`,
+`binding-name-reserved`): an install writes nothing for it. This is
 *materialization drift*: the artifact is intact at
 its locked pin, so `state` correctly reads `installed` while an install
 still has files to write, and no other field can see it. Unlike

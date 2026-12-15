@@ -24,6 +24,34 @@ on Claude Code and Qoder, a security tightening. [Native keys and OpenCode
 permissions](#upgrade-native-keys) add a derived `permission` block, and
 [the TUI shows a bundle's update on the bundle row](#tui-bundle-row).
 
+One more arrived in 0.17.3: [work grim could never do no longer shows as
+missing or pending](#unwritable-pending).
+
+## Work grim could never do no longer shows as missing or pending {#unwritable-pending}
+
+Since 0.17.3, three status values stop reporting work that `grim install`
+cannot do. Nothing else changes: no JSON key, no new value, no exit code.
+
+- A row an install already ran for reads `installed` in `grim status` when its
+  record holds zero outputs, because no selected client can host its kind. It
+  read `missing` before. A rule in a project with no detected client is one
+  case, and a rule in a Codex-only project is another. `outputs` stays `[]`. A
+  row with no install record, or whose recorded file is gone, still reads
+  `missing`.
+- `outputs_pending` on a hook row leaves out a client while the install gate
+  refuses the hook: `feature-flag-off`, `workspace-not-consented`,
+  `consent-drifted`, `insecure-transport` or `binding-name-reserved`. The
+  client is listed again once the gate clears, until `grim install` runs.
+- A bundle badge in `grim search --format json`, the MCP `grim_search` tool and
+  the TUI no longer reads `pending` for three kinds of member. They are a
+  member no selected client can host, a hook member the install gate refuses,
+  and a settings member that reads `gated` or `not-armed`. Such a bundle reads
+  `installed`.
+
+A script that matched `missing` or `pending` on these rows sees
+`installed`, or an empty `outputs_pending`, from 0.17.3. A gated hook member keeps its own
+`not-installed` badge in search and the TUI, and `grim status` names the gate.
+
 ## The TUI shows a bundle's update on the bundle row {#tui-bundle-row}
 
 Since 0.17.2, in `grim tui`, a member that only a bundle provides keeps `via-bundle` when a
