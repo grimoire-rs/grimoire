@@ -382,6 +382,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn render_refuses_a_gated_native_field_of_a_skill() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reg = MemoryRegistry::new();
+        let reference = "test.registry/acme/skills/gated:latest";
+        let doc = "---\nname: gated\ndescription: d\nmetadata:\n  native.claude.hooks: \"x\"\n---\nBody\n";
+        let blob = tar_of(&[("gated/SKILL.md", doc.as_bytes())]);
+        let features = [(crate::oci::features::REQUIRES_FEATURES_ANNOTATION, "native-keys")];
+        publish_with(&reg, reference, "skill", &blob, &features).await;
+        let ctx = Context::with_access(tmp.path().to_path_buf(), reg);
+
+        let dest_dir = tmp.path().join("out");
+        let err = render(&ctx, &args(reference, "claude", dest_dir.clone(), tmp.path()))
+            .await
+            .expect_err("a gated native field must refuse");
+
+        assert!(format!("{err:#}").contains("claude.hooks"), "{err:#}");
+        assert!(!dest_dir.exists(), "nothing written");
+    }
+
+    #[tokio::test]
+    async fn render_refuses_a_gated_native_field_of_a_rule() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reg = MemoryRegistry::new();
+        let reference = "test.registry/acme/rules/gated:latest";
+        let doc = "---\ndescription: d\nmetadata:\n  native.claude.hooks: \"x\"\n---\nBody\n";
+        let blob = tar_of(&[("gated.md", doc.as_bytes())]);
+        let features = [(crate::oci::features::REQUIRES_FEATURES_ANNOTATION, "native-keys")];
+        publish_with(&reg, reference, "rule", &blob, &features).await;
+        let ctx = Context::with_access(tmp.path().to_path_buf(), reg);
+
+        let dest_dir = tmp.path().join("out");
+        let err = render(&ctx, &args(reference, "claude", dest_dir.clone(), tmp.path()))
+            .await
+            .expect_err("a gated native field must refuse");
+
+        assert!(format!("{err:#}").contains("claude.hooks"), "{err:#}");
+        assert!(!dest_dir.exists(), "nothing written");
+    }
+
+    #[tokio::test]
+    async fn render_refuses_a_verbatim_hooks_key_for_qoder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reg = MemoryRegistry::new();
+        let reference = publish_agent(&reg, "verbatim", "hooks:\n  PreToolUse: []\n").await;
+        let ctx = Context::with_access(tmp.path().to_path_buf(), reg);
+
+        let dest_dir = tmp.path().join("out");
+        let err = render(&ctx, &args(&reference, "qoder", dest_dir.clone(), tmp.path()))
+            .await
+            .expect_err("a gated verbatim key must refuse");
+
+        assert!(format!("{err:#}").contains("qoder.hooks"), "{err:#}");
+        assert!(!dest_dir.exists(), "nothing written");
+    }
+
+    #[tokio::test]
     async fn render_refuses_a_gated_field_behind_a_non_utf8_byte() {
         let tmp = tempfile::tempdir().unwrap();
         let reg = MemoryRegistry::new();
