@@ -55,13 +55,14 @@ use crate::install::client_target::ClientTarget;
 use crate::install::install_state::{Exempt, InstallState};
 use crate::install::mod_store;
 use crate::install::path_anchor::AnchorRoots;
-use crate::install::status_badge::StatusBadge;
+use crate::install::status_badge::{Held, StatusBadge};
 use crate::install::target::{InstallTarget, active_clients};
 use crate::lock::grimoire_lock::GrimoireLock;
 use crate::lock::lock_io;
 use crate::oci::artifact_kind::ArtifactKind;
 
 use super::scope_resolution;
+use super::status;
 
 /// `grim search` arguments.
 #[derive(Debug, Args)]
@@ -167,14 +168,16 @@ pub async fn run(ctx: &Context, args: &SearchArgs) -> anyhow::Result<(SearchRepo
     // then browse every configured registry through the shared catalog
     // service (the single seam `search`/`tui`/`mcp` share). A registry given
     // via `--registry` collapses the set to exactly that registry.
-    let (registries, lock, state, roots, active, target, cfg_show_deprecated, min_relevance) =
+    let (registries, lock, state, roots, active, target, scope, cfg_show_deprecated, min_relevance) =
         resolve_scope(ctx, args)?;
+    let held = held_best_effort(ctx, scope.as_ref(), lock.as_ref(), &state, &active, target.as_ref()).await;
     let badges = BadgeContext {
         lock: lock.as_ref(),
         state: &state,
         roots: &roots,
         active: &active,
         target: target.as_ref(),
+        held: &held,
     };
     // Loaded once, then filtered, scored, ranked and paged over *borrowed*
     // entries: only the returned page is ever cloned into a row, so a search
@@ -587,8 +590,19 @@ fn deprecated_row_visible(show: bool, deprecated: bool, installed: bool) -> bool
 
 /// What [`resolve_scope`] hands back: the ordered browse set, the badge
 /// inputs (lock, install state, anchor roots, active clients, and the
-/// install target the `Pending` badge needs), and the scope's
-/// `show_deprecated` default.
+/// install target the `Pending` badge needs), the resolved scope the held
+/// hook and settings verdicts read, and the scope's `show_deprecated` default.
+/// What [`load_badges_best_effort`] hands back, ahead of `show_deprecated`.
+type BestEffortBadges = (
+    Option<GrimoireLock>,
+    InstallState,
+    AnchorRoots,
+    Vec<ClientTarget>,
+    Option<InstallTarget>,
+    Option<scope_resolution::ResolvedScope>,
+    u32,
+);
+
 type SearchScope = (
     Vec<crate::config::ResolvedRegistry>,
     Option<GrimoireLock>,
@@ -596,6 +610,7 @@ type SearchScope = (
     AnchorRoots,
     Vec<ClientTarget>,
     Option<InstallTarget>,
+    Option<scope_resolution::ResolvedScope>,
     bool,
     u32,
 );
@@ -649,8 +664,18 @@ fn resolve_scope(ctx: &Context, args: &SearchArgs) -> anyhow::Result<SearchScope
         // never a `_catalog`-gated registry.
         let registries =
             crate::config::resolve_registries(&args.registry, &[], None, &[], None, super::FALLBACK_INDEX, None);
-        let (lock, state, roots, active, target, min_relevance) = load_badges_best_effort(ctx, args);
-        return Ok((registries, lock, state, roots, active, target, false, min_relevance));
+        let (lock, state, roots, active, target, scope, min_relevance) = load_badges_best_effort(ctx, args);
+        return Ok((
+            registries,
+            lock,
+            state,
+            roots,
+            active,
+            target,
+            scope,
+            false,
+            min_relevance,
+        ));
     }
 
     let scope = match scope_resolution::resolve_in(ctx, args.global, args.config.as_deref(), args.workspace.as_deref())
@@ -677,6 +702,7 @@ fn resolve_scope(ctx: &Context, args: &SearchArgs) -> anyhow::Result<SearchScope
                 InstallState::empty(std::path::Path::new("")),
                 roots,
                 ClientTarget::ALL.to_vec(),
+                None,
                 None,
                 false,
                 global_options.resolved().search_min_relevance,
@@ -705,9 +731,10 @@ fn resolve_scope(ctx: &Context, args: &SearchArgs) -> anyhow::Result<SearchScope
         registries,
         lock,
         state,
-        scope.roots,
+        scope.roots.clone(),
         active,
         target,
+        Some(scope),
         show_deprecated,
         min_relevance,
     ))
@@ -722,17 +749,7 @@ fn resolve_scope(ctx: &Context, args: &SearchArgs) -> anyhow::Result<SearchScope
 /// else the default. Best-effort like the badges — the `--registry` path
 /// must keep working past a broken config, so a config that fails to load
 /// costs only the setting, announced by one warning naming the file.
-fn load_badges_best_effort(
-    ctx: &Context,
-    args: &SearchArgs,
-) -> (
-    Option<GrimoireLock>,
-    InstallState,
-    AnchorRoots,
-    Vec<ClientTarget>,
-    Option<InstallTarget>,
-    u32,
-) {
+fn load_badges_best_effort(ctx: &Context, args: &SearchArgs) -> BestEffortBadges {
     let scope = match scope_resolution::resolve_in(ctx, args.global, args.config.as_deref(), args.workspace.as_deref())
     {
         Ok(scope) => scope,
@@ -755,6 +772,7 @@ fn load_badges_best_effort(
                 roots,
                 ClientTarget::ALL.to_vec(),
                 None,
+                None,
                 min_relevance,
             );
         }
@@ -768,7 +786,64 @@ fn load_badges_best_effort(
     let active = active_clients(&scope.workspace, scope.scope, &global_clients);
     let target = install_target_best_effort(&scope, &global_clients);
     let min_relevance = scope.options.resolved().search_min_relevance;
-    (lock, state, scope.roots, active, target, min_relevance)
+    (
+        lock,
+        state,
+        scope.roots.clone(),
+        active,
+        target,
+        Some(scope),
+        min_relevance,
+    )
+}
+
+/// What a plain install would not write for a hook or settings package the
+/// lock holds. Built only when the lock declares one; every failure is
+/// logged at `debug` and holds nothing, since a browse never fails on it.
+async fn held_best_effort(
+    ctx: &Context,
+    scope: Option<&scope_resolution::ResolvedScope>,
+    lock: Option<&GrimoireLock>,
+    state: &InstallState,
+    active: &[ClientTarget],
+    target: Option<&InstallTarget>,
+) -> Held {
+    let (Some(scope), Some(target)) = (scope, target) else {
+        return Held::default();
+    };
+    let hooks = status::declares_a_hook(scope, lock);
+    let settings = status::declares_settings(&scope.set, lock);
+    if !hooks && !settings {
+        return Held::default();
+    }
+    let hook_inputs = if hooks {
+        status::HookArmingInputs::resolve(ctx, scope, target, lock)
+            .inspect_err(|err| tracing::debug!("hook verdicts unavailable for the badges: {err:#}"))
+            .ok()
+    } else {
+        None
+    };
+    let settings_inputs = if settings {
+        status::SettingsArmingInputs::resolve(ctx, scope, target, lock, state)
+            .await
+            .inspect_err(|err| tracing::debug!("settings verdicts unavailable for the badges: {err:#}"))
+            .ok()
+    } else {
+        None
+    };
+    status::held(
+        &status::HeldScope {
+            lock,
+            state,
+            roots: &scope.roots,
+            active,
+            target,
+            grim_home: ctx.grim_home(),
+            lock_matches_config: status::lock_matches_config(&scope.set, lock),
+        },
+        hook_inputs.as_ref(),
+        settings_inputs.as_ref(),
+    )
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ import os
 from pathlib import Path
 
 import pytest
-from src.helpers import make_bundle, make_hook, write_config
+from src.helpers import make_artifact, make_bundle, make_hook, write_config
 from src.registry import REGISTRY_HOST
 
 # The arming tests below drive the launcher and Claude's registration, both of
@@ -457,3 +457,78 @@ def test_removing_a_directly_declared_hook_drops_it_from_the_lock(
         "the undeclared hook must leave the lock, or install re-arms it:\n"
         + (project_dir / "grimoire.lock").read_text(encoding="utf-8")
     )
+
+
+# ── A gated hook member leaves no pending work ──────────────────────────
+
+
+def _gated_hook_bundle(project_dir: Path, unique_repo: str, *, flag: bool):
+    """Publish a skill+hook bundle and declare it; ``flag`` enables hooks."""
+    skill = make_artifact(
+        f"{unique_repo}/member",
+        "skill",
+        {"member/SKILL.md": "---\nname: member\n---\n# m\n"},
+        tag="1",
+    )
+    hook = make_hook(f"{unique_repo}/hooks/shell-guard", "shell-guard", tag="1")
+    bundle = make_bundle(
+        f"{unique_repo}/bundles/guard-stack",
+        [("skill", "member", skill.fq), ("hook", "shell-guard", hook.fq)],
+        tag="1.0.0",
+    )
+    write_config(
+        project_dir,
+        bundles={"guard-stack": bundle.fq},
+        options={"experimental": "{ hooks = true }"} if flag else None,
+    )
+
+
+def _bundle_badge(runner, unique_repo: str) -> str:
+    rows = runner.json(
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
+    )["items"]
+    match = [
+        r for r in rows if r["repo"].endswith(f"{unique_repo}/bundles/guard-stack")
+    ]
+    assert match, f"expected the bundle in results, got {rows}"
+    return match[0]["status"]
+
+
+def test_a_gated_hook_member_leaves_no_pending_work(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    """A hook held back by the feature flag is gated, not pending: its row
+    lists no pending outputs and the bundle reads ``installed``."""
+    _gated_hook_bundle(project_dir, unique_repo, flag=False)
+    runner = grim_at(project_dir)
+    runner.run("lock")
+    runner.run("install")
+
+    row = _hook_row(runner, "shell-guard")
+    assert row["state"] == "gated", row
+    causes = {a["client"]: a["cause"] for a in row["arming"]}
+    assert causes.get("claude") == "feature-flag-off", row
+    assert row["outputs_pending"] == [], row
+    assert _bundle_badge(runner, unique_repo) == "installed"
+
+
+def test_an_unconsented_hook_member_leaves_no_pending_work(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    """A hook held back for want of workspace consent is gated, not pending:
+    its row lists no pending outputs and the bundle reads ``installed``."""
+    _gated_hook_bundle(project_dir, unique_repo, flag=True)
+    runner = grim_at(project_dir)
+    runner.run("lock")
+    runner.run("install")
+
+    row = _hook_row(runner, "shell-guard")
+    assert row["state"] == "gated", row
+    causes = {a["client"]: a["cause"] for a in row["arming"]}
+    assert causes.get("claude") == "workspace-not-consented", row
+    assert row["outputs_pending"] == [], row
+    assert _bundle_badge(runner, unique_repo) == "installed"

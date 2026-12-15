@@ -5917,7 +5917,7 @@ mod tests {
         use crate::cli::exit_code::ExitCode;
         use crate::install::prune::prune_orphans;
         use crate::install::settings_store;
-        use crate::install::status_badge::{StatusBadge, derive_badge};
+        use crate::install::status_badge::{Held, StatusBadge, derive_badge};
         use crate::lock::grimoire_lock::{GrimoireLock, LockMetadata};
         use crate::lock::lock_version::LockVersion;
         use crate::lock::locked_artifact::LockedArtifact;
@@ -6154,6 +6154,7 @@ mod tests {
                     &project.roots(),
                     &[ClientTarget::Claude],
                     None,
+                    &Held::default(),
                 )
             };
             assert_eq!(badge(&state), StatusBadge::NotInstalled);

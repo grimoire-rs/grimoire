@@ -81,6 +81,7 @@ use crate::install::progress::InstallProgress;
 use crate::install::settings_phase::{RootFence, SettingsDecline, recorded_refusal, report_fence, settings_surface};
 use crate::install::settings_store;
 use crate::install::settings_writer;
+use crate::install::status_badge::Held;
 use crate::install::target::{InstallTarget, active_clients, clients_note};
 use crate::install::vendor::McpConfigFormat;
 use crate::lock::effective_set::{EffectiveGraph, NodeKey};
@@ -682,6 +683,7 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
             ctx.grim_home(),
         );
         warn_unarmed(decl.kind, &decl.name, &arming);
+        let hook_held = refusing_clients(&arming);
         if let Some(state) = hook_row_state(&arming) {
             entry_state = state;
         }
@@ -708,6 +710,7 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
             native_gated = verdicts.iter().map(|v| v.client.clone()).collect();
             arming = verdicts;
         }
+        native_gated.extend(hook_held);
         // A registry-locked row is eligible for a fresh update re-resolution
         // (issue #43); path/dev rows carry no pin. Bundle rows and bundle
         // members schedule their own checks (above and below respectively) —
@@ -916,6 +919,8 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
                 ctx.grim_home(),
             );
             warn_unarmed(member.kind, &member.name, &arming);
+            let hook_held = refusing_clients(&arming);
+            outputs_pending.retain(|o| !hook_held.contains(&o.client));
             if let Some(state) = hook_row_state(&arming) {
                 st = state;
             }
@@ -1024,6 +1029,19 @@ pub(crate) async fn run_with<P: InstallProgress + ?Sized>(
             roots: &scope.roots,
             active: &active,
             target: Some(&target),
+            held: &held(
+                &HeldScope {
+                    lock: lock.as_ref(),
+                    state: &state,
+                    roots: &scope.roots,
+                    active: &active,
+                    target: &target,
+                    grim_home: ctx.grim_home(),
+                    lock_matches_config,
+                },
+                hook_inputs.as_ref(),
+                settings_inputs.as_ref(),
+            ),
         };
         let limits = CheckLimits::default();
         // `Complete`, never `Browse` (plan C-007, ADR D5): this load exists
@@ -2781,6 +2799,81 @@ fn hook_arming_for_row(
     )
 }
 
+/// The clients whose verdict is a cause the install gate refuses on, so an
+/// install records nothing for them. A per-client cause raised at convergence
+/// leaves the install work and holds nothing.
+fn refusing_clients(arming: &[HookArming]) -> Vec<String> {
+    arming
+        .iter()
+        .filter(|a| a.cause.refuses_install())
+        .map(|a| a.client.clone())
+        .collect()
+}
+
+/// What [`held`] reads beside the arming inputs.
+pub(crate) struct HeldScope<'a> {
+    pub(crate) lock: Option<&'a GrimoireLock>,
+    pub(crate) state: &'a InstallState,
+    pub(crate) roots: &'a AnchorRoots,
+    pub(crate) active: &'a [ClientTarget],
+    pub(crate) target: &'a InstallTarget,
+    pub(crate) grim_home: &'a Path,
+    pub(crate) lock_matches_config: bool,
+}
+
+/// What a plain install would not write for the locked hooks and settings
+/// packages, judged by the verdicts `grim status` reports. `None` inputs hold
+/// nothing for that kind.
+pub(crate) fn held(
+    at: &HeldScope<'_>,
+    hooks: Option<&HookArmingInputs>,
+    settings: Option<&SettingsArmingInputs>,
+) -> Held {
+    let mut held = Held::default();
+    let Some(lock) = at.lock else {
+        return held;
+    };
+    for hook in lock.hooks.iter().filter(|_| hooks.is_some()) {
+        let record = at.state.get(hook.kind, &hook.name);
+        let arming = hook_arming_for_row(hook.kind, &hook.name, hook.source.pinned(), hooks, record, at.grim_home);
+        for client in refusing_clients(&arming) {
+            held.hold_hook_client(&hook.name, &client);
+        }
+    }
+    let hashes = OutputHashes::default();
+    for package in lock.settings.iter().filter(|_| settings.is_some()) {
+        let record = at.state.get(package.kind, &package.name);
+        let Some(row) = settings_arming_for_row(package.kind, &package.name, Some(package), settings, record, at.roots)
+        else {
+            continue;
+        };
+        let lifecycle = derive_settings_aware(
+            Some(&row),
+            || {
+                derive_state_with(
+                    package.kind,
+                    &package.name,
+                    Some(package),
+                    at.state,
+                    at.roots,
+                    at.active,
+                    at.lock_matches_config,
+                    &hashes,
+                    Some(at.target),
+                )
+            },
+            at.lock_matches_config,
+        );
+        if matches!(
+            settings_row_state(lifecycle, &row),
+            ArtifactStatus::Gated | ArtifactStatus::NotArmed
+        ) {
+            held.hold_settings(&package.name);
+        }
+    }
+    held
+}
+
 /// The `(client, artifact, entry-id)` triples the dispatch table already arms
 /// for this scope's root.
 ///
@@ -2818,7 +2911,12 @@ fn armed_rows(
 /// and omitting it here would leave every bundle hook row with `arming: []`,
 /// i.e. reported as armed. That is C-017's defect reached by a second route.
 pub fn declares_a_hook(scope: &scope_resolution::ResolvedScope, lock: Option<&GrimoireLock>) -> bool {
-    !scope.set.hooks.is_empty() || lock.is_some_and(|l| l.iter_artifacts().any(|a| a.kind == ArtifactKind::Hook))
+    declares_hooks(&scope.set, lock)
+}
+
+/// [`declares_a_hook`] over a bare declaration, for a caller with no resolved scope.
+pub(crate) fn declares_hooks(set: &DesiredSet, lock: Option<&GrimoireLock>) -> bool {
+    !set.hooks.is_empty() || lock.is_some_and(|l| l.iter_artifacts().any(|a| a.kind == ArtifactKind::Hook))
 }
 
 /// Whether a settings package is declared or contributed by a locked bundle.
@@ -6673,6 +6771,7 @@ mod tests {
             roots: &roots,
             active: &ClientTarget::ALL,
             target: None,
+            held: &Held::default(),
         };
         let registries = vec![crate::config::registry_resolve::ResolvedRegistry {
             insecure: false,
@@ -7442,6 +7541,98 @@ mod tests {
             trust_approved: Vec::new(),
             grim: crate::config::scope::Invocation::GLOBAL,
         }
+    }
+
+    /// With the hooks flag off every client of a locked hook is held, so no
+    /// install would write it.
+    #[test]
+    fn held_holds_every_client_of_a_hook_when_the_flag_is_off() {
+        let mut inputs = codex_inputs(Vec::new());
+        inputs.feature_enabled = false;
+        let tmp = tempfile::tempdir().unwrap();
+        let pin = crate::oci::PinnedIdentifier::try_from(
+            crate::oci::Identifier::new_registry("acme/g", "reg.example.io")
+                .clone_with_digest(crate::oci::Digest::Sha256("a".repeat(64))),
+        )
+        .unwrap();
+        let mut lock = nested_lock();
+        lock.hooks
+            .push(LockedArtifact::direct("g".to_string(), ArtifactKind::Hook, pin));
+        let state = InstallState::empty(tmp.path());
+        let target = InstallTarget::new(
+            tmp.path(),
+            ConfigScope::Global,
+            vec![ClientTarget::Claude, ClientTarget::Codex],
+        );
+        let roots = AnchorRoots::default();
+        let at = HeldScope {
+            lock: Some(&lock),
+            state: &state,
+            roots: &roots,
+            active: target.clients(),
+            target: &target,
+            grim_home: tmp.path(),
+            lock_matches_config: true,
+        };
+
+        assert!(held(&at, Some(&inputs), None).whole(ArtifactKind::Hook, "g", &target));
+        assert!(
+            !held(&at, None, None).whole(ArtifactKind::Hook, "g", &target),
+            "no inputs hold nothing"
+        );
+    }
+
+    /// The install gate passes here, so an install still records Codex's output:
+    /// a per-client cause is work, not a hold.
+    #[test]
+    fn held_does_not_hold_a_client_the_install_would_still_record() {
+        let inputs = codex_inputs(vec![ClientTarget::Codex]);
+        let tmp = tempfile::tempdir().unwrap();
+        let pin = crate::oci::PinnedIdentifier::try_from(
+            crate::oci::Identifier::new_registry("acme/g", "reg.example.io")
+                .clone_with_digest(crate::oci::Digest::Sha256("a".repeat(64))),
+        )
+        .unwrap();
+        let mut lock = nested_lock();
+        lock.hooks
+            .push(LockedArtifact::direct("g".to_string(), ArtifactKind::Hook, pin));
+        let state = InstallState::empty(tmp.path());
+        let target = InstallTarget::new(
+            tmp.path(),
+            ConfigScope::Global,
+            vec![ClientTarget::Claude, ClientTarget::Codex],
+        );
+        let roots = AnchorRoots::default();
+        let at = HeldScope {
+            lock: Some(&lock),
+            state: &state,
+            roots: &roots,
+            active: target.clients(),
+            target: &target,
+            grim_home: tmp.path(),
+            lock_matches_config: true,
+        };
+
+        let held = held(&at, Some(&inputs), None);
+        assert!(!held.client(ArtifactKind::Hook, "g", "codex"));
+        assert!(!held.whole(ArtifactKind::Hook, "g", &target));
+    }
+
+    #[test]
+    fn only_the_causes_the_install_gate_refuses_on_hold_a_client() {
+        let verdict = |client: &str, cause: HookArmingCause| HookArming {
+            client: client.to_string(),
+            cause,
+            message: String::new(),
+            transient: false,
+        };
+        let arming = [
+            verdict("codex", HookArmingCause::ClientHooksDisabled),
+            verdict("copilot", HookArmingCause::PlatformUnsupported),
+            verdict("claude", HookArmingCause::FeatureFlagOff),
+        ];
+
+        assert_eq!(refusing_clients(&arming), ["claude"]);
     }
 
     #[test]
@@ -9019,6 +9210,34 @@ mod tests {
             requires: Vec::new(),
             clients: Vec::new(),
         }
+    }
+
+    #[test]
+    fn held_holds_a_settings_package_whose_flag_is_off() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pin = crate::oci::PinnedIdentifier::try_from(
+            crate::oci::Identifier::new_registry("acme/team", "reg.example.io")
+                .clone_with_digest(crate::oci::Digest::Sha256("a".repeat(64))),
+        )
+        .unwrap();
+        let mut lock = nested_lock();
+        lock.settings.push(settings_package(LockedSource::Registry(pin)));
+        let state = InstallState::empty(tmp.path());
+        let target = InstallTarget::new(tmp.path(), ConfigScope::Project, vec![ClientTarget::Claude]);
+        let roots = AnchorRoots::default();
+        let at = HeldScope {
+            lock: Some(&lock),
+            state: &state,
+            roots: &roots,
+            active: target.clients(),
+            target: &target,
+            grim_home: tmp.path(),
+            lock_matches_config: true,
+        };
+
+        let off = held(&at, None, Some(&settings_inputs(false, &[], None)));
+        assert!(off.whole(ArtifactKind::Settings, "team", &target));
+        assert!(!held(&at, None, None).whole(ArtifactKind::Settings, "team", &target));
     }
 
     /// A package on a routable host, which only the unit level can hold: the

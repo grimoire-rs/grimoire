@@ -15,6 +15,7 @@ use std::sync::Arc;
 use crate::catalog::{DownloadSummary, OciMeta, SearchQuery, SortKey, SortMode, SortOrder, browse_sort};
 use crate::command::status::SettingsArmingInputs;
 use crate::config::registry_resolve::RowSource;
+use crate::install::status_badge::Held;
 use crate::lock::effective_set::NodeKey;
 use crate::oci::ArtifactKind;
 
@@ -624,6 +625,10 @@ pub struct TuiState {
     pub(crate) settings_inputs: Option<Arc<SettingsArmingInputs>>,
     /// Whether the current load declares settings, so its gates need reading.
     pub settings_declared: bool,
+    /// Whether the current load declares a hook, whose arming verdicts the read also needs.
+    pub hooks_declared: bool,
+    /// What a plain install would not write, from the landed gate read.
+    pub(crate) held: Arc<Held>,
     /// A load finished since the event loop last armed the gate read.
     pub settings_read_due: bool,
     /// The effective default registry; when a row's registry host equals
@@ -791,6 +796,8 @@ impl Default for TuiState {
             settings_result: None,
             settings_inputs: None,
             settings_declared: false,
+            hooks_declared: false,
+            held: Arc::new(Held::default()),
             settings_read_due: false,
             default_registry: None,
             clients: Vec::new(),

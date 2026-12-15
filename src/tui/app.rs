@@ -36,7 +36,8 @@ use crate::command::hook_consent::ConsentSite;
 use crate::command::lock::load_previous;
 use crate::command::scope_resolution;
 use crate::command::status::{
-    self, SettingsArmingInputs, SettingsGateScope, SettingsGates, declares_settings, settings_arming,
+    self, HookArmingInputs, SettingsArmingInputs, SettingsGateScope, SettingsGates, declares_hooks, declares_settings,
+    settings_arming,
 };
 use crate::command::uninstall::{
     EditTarget, Hold, relock_drops, relock_keeps, relock_undeclared, save_relocked, undeclare_and_unlock,
@@ -51,6 +52,7 @@ use crate::config::{ResolvedOptions, ResolvedRegistry};
 use crate::env::grim_home;
 use crate::hook::consent::DeclaredKeys;
 use crate::install::client_target::ClientTarget;
+use crate::install::hook_registrar::validate_grim_home;
 use crate::install::install_error::{InstallError, InstallErrorKind, settings_refusal_heading};
 use crate::install::install_state::{ClientOutput, Exempt, InstallState, Unadopted, active_outputs};
 use crate::install::installer::{
@@ -61,6 +63,7 @@ use crate::install::mod_phase::ModReach;
 use crate::install::path_anchor::{AnchorRoots, Containment};
 use crate::install::progress::{InstallProgress, SilentProgress};
 use crate::install::prune::{PruneError, prune_orphans_off_runtime};
+use crate::install::status_badge::Held as InstallHeld;
 use crate::install::target::{InstallTarget, active_clients};
 use crate::install::vendor::SyncAdds;
 use crate::lock::closure::{force_nodes, project_lock, reachable_lock};
@@ -604,9 +607,11 @@ pub async fn run(
                     })
                     .unwrap_or_default();
                 let inputs = state.settings_inputs.clone();
+                let held = state.held.clone();
                 let settings = SettingsCheck {
                     inputs: inputs.as_deref(),
                     lock_matches_config,
+                    held: Some(&held),
                 };
 
                 // A bundle's snapshot members, or a locked artifact's `requires`.
@@ -861,6 +866,7 @@ fn after_scope_swap(
     state.search_min_relevance = ctx.resolved_options.search_min_relevance;
     // The old scope's answer would gate this scope's rows until the new one lands.
     state.settings_inputs = None;
+    state.held = Arc::new(InstallHeld::default());
     recompute_states(ctx, state);
     // Invalidate the bundle-member cache: the new scope has a
     // different lock/install state and a different scope_label key.
@@ -1419,9 +1425,11 @@ fn drain_bundle_member_checks(
                     })
                     .unwrap_or_default();
                 let inputs = state.settings_inputs.clone();
+                let held = state.held.clone();
                 let settings = SettingsCheck {
                     inputs: inputs.as_deref(),
                     lock_matches_config,
+                    held: Some(&held),
                 };
                 // Build a O(n) set of row repos for the related-highlight check (D2/P3.7).
                 let row_repos: std::collections::HashSet<&str> = state.rows.iter().map(|r| r.repo.as_str()).collect();
@@ -1499,6 +1507,7 @@ fn drain_catalog_ready(ctx: &TuiContext, state: &mut TuiState, catalog: &Catalog
         load_scope_for_badges(ctx);
     let active = active_clients(&ctx.workspace, ctx.scope, &ctx.clients_global);
     let inputs = state.settings_inputs.clone();
+    let held = state.held.clone();
     let badge = BadgeContext {
         lock: lock.as_ref(),
         state: &install_state,
@@ -1508,7 +1517,7 @@ fn drain_catalog_ready(ctx: &TuiContext, state: &mut TuiState, catalog: &Catalog
         direct_repos: &direct_repos,
         snapshot_repos: &snapshot_repos,
         target: target.as_ref(),
-        settings: SettingsCheck::of(inputs.as_deref(), &config, lock.as_ref()),
+        settings: SettingsCheck::of(inputs.as_deref(), &config, lock.as_ref()).with_held(&held),
     };
     let fresh = rows_from_catalog(catalog, &badge);
     state.merge_catalog_rows(fresh);
@@ -1591,6 +1600,7 @@ async fn reload_into(ctx: &TuiContext, state: &mut TuiState, force: bool) {
     // Before the rows land: `merge_catalog_rows` prunes the member cache by it.
     state.deps = super::bundle_members::DepIndex::build(&config, lock.as_ref());
     state.settings_declared = declares_settings(&config, lock.as_ref());
+    state.hooks_declared = declares_hooks(&config, lock.as_ref());
     state.settings_read_due = true;
     let active = active_clients(&ctx.workspace, ctx.scope, &ctx.clients_global);
     // The simpler catalog_service::BadgeContext (4 fields) drives the per-row
@@ -1601,6 +1611,7 @@ async fn reload_into(ctx: &TuiContext, state: &mut TuiState, force: bool) {
         roots: &ctx.roots,
         active: &active,
         target: target.as_ref(),
+        held: &state.held,
     };
     let paths = GrimPaths::new(grim_home());
     match catalog_service::load_catalog(
@@ -1619,6 +1630,7 @@ async fn reload_into(ctx: &TuiContext, state: &mut TuiState, force: bool) {
             // The richer TUI BadgeContext drives badge derivation inside project_group_rows
             // (bundle-awareness + via-bundle detection go beyond the simple catalog badge).
             let inputs = state.settings_inputs.clone();
+            let held = state.held.clone();
             let badge = BadgeContext {
                 lock: lock.as_ref(),
                 state: &install_state,
@@ -1628,7 +1640,7 @@ async fn reload_into(ctx: &TuiContext, state: &mut TuiState, force: bool) {
                 direct_repos: &direct_repos,
                 snapshot_repos: &snapshot_repos,
                 target: target.as_ref(),
-                settings: SettingsCheck::of(inputs.as_deref(), &config, lock.as_ref()),
+                settings: SettingsCheck::of(inputs.as_deref(), &config, lock.as_ref()).with_held(&held),
             };
             let mut rows: Vec<TuiRow> = results
                 .groups
@@ -1899,6 +1911,8 @@ struct SettingsCheck<'a> {
     /// shows its lifecycle alone until they land.
     inputs: Option<&'a SettingsArmingInputs>,
     lock_matches_config: bool,
+    /// What a plain install would not write; `None` while the read is out.
+    held: Option<&'a InstallHeld>,
 }
 
 impl<'a> SettingsCheck<'a> {
@@ -1907,6 +1921,14 @@ impl<'a> SettingsCheck<'a> {
         Self {
             inputs,
             lock_matches_config: declares_settings(set, lock) && status::lock_matches_config(set, lock),
+            held: None,
+        }
+    }
+
+    fn with_held(self, held: &'a InstallHeld) -> Self {
+        Self {
+            held: Some(held),
+            ..self
         }
     }
 }
@@ -2084,8 +2106,12 @@ fn bundle_rollup(
     };
     let worst = members
         .iter()
-        .filter_map(|m| crate::oci::Identifier::parse(&m.id).ok().map(|id| (m.kind, id)))
-        .map(|(kind, id)| match kind {
+        .filter_map(|m| {
+            crate::oci::Identifier::parse(&m.id)
+                .ok()
+                .map(|id| (m.kind, m.name.as_str(), id))
+        })
+        .map(|(kind, name, id)| match kind {
             // A nested bundle the lock holds no snapshot for is work an install would do.
             ArtifactKind::Bundle => bundle_rollup(
                 &id.registry_repository(),
@@ -2100,19 +2126,25 @@ fn bundle_rollup(
                 visited,
             )
             .unwrap_or(ArtifactState::NotInstalled),
-            _ => derive_artifact_state(
-                kind,
-                id.registry(),
-                id.repository(),
-                lock,
-                state,
-                roots,
-                active,
-                direct_repos,
-                snapshot_repos,
-                target,
-                settings,
-            ),
+            _ => {
+                let derived = derive_artifact_state(
+                    kind,
+                    id.registry(),
+                    id.repository(),
+                    lock,
+                    state,
+                    roots,
+                    active,
+                    direct_repos,
+                    snapshot_repos,
+                    target,
+                    settings,
+                );
+                // A member an install holds back whole is no work for the bundle.
+                let held_whole = derived == ArtifactState::NotInstalled
+                    && target.zip(settings.held).is_some_and(|(t, h)| h.whole(kind, name, t));
+                if held_whole { ArtifactState::Gated } else { derived }
+            }
         })
         .max_by_key(|s| rank(*s));
 
@@ -2226,8 +2258,13 @@ fn derive_artifact_state(
     // pre-existing behaviour.
     let installed_or_pending = || {
         let pending = target.is_some_and(|t| {
-            !crate::install::expected_outputs::pending_outputs(Some(record), record.kind, &record.name, t, roots, None)
-                .is_empty()
+            crate::install::expected_outputs::pending_outputs(Some(record), record.kind, &record.name, t, roots, None)
+                .iter()
+                .any(|(client, _)| {
+                    !settings
+                        .held
+                        .is_some_and(|h| h.client(record.kind, &record.name, client.as_str()))
+                })
                 || locked.is_some_and(|l| crate::install::status_badge::mod_client_unwritten(record, l, t))
         });
         if pending {
@@ -2334,8 +2371,10 @@ fn rederive_states(ctx: &TuiContext, state: &mut TuiState) {
         load_scope_for_badges(ctx);
     state.deps = super::bundle_members::DepIndex::build(&config, lock.as_ref());
     state.settings_declared = declares_settings(&config, lock.as_ref());
+    state.hooks_declared = declares_hooks(&config, lock.as_ref());
     let active = active_clients(&ctx.workspace, ctx.scope, &ctx.clients_global);
     let inputs = state.settings_inputs.clone();
+    let held = state.held.clone();
     let badge = BadgeContext {
         lock: lock.as_ref(),
         state: &install_state,
@@ -2345,7 +2384,7 @@ fn rederive_states(ctx: &TuiContext, state: &mut TuiState) {
         direct_repos: &direct_repos,
         snapshot_repos: &snapshot_repos,
         target: target.as_ref(),
-        settings: SettingsCheck::of(inputs.as_deref(), &config, lock.as_ref()),
+        settings: SettingsCheck::of(inputs.as_deref(), &config, lock.as_ref()).with_held(&held),
     };
     // Index the lock's path-sourced entries once (shared across every Local
     // row's re-derivation below) instead of a per-row `iter_artifacts` scan.
@@ -6623,7 +6662,13 @@ struct SettingsGateRequest {
 }
 
 /// The reads the event loop owns. One at most, and dropping it aborts that read.
-type SettingsGateReads = JoinSet<anyhow::Result<Option<SettingsArmingInputs>>>;
+type SettingsGateReads = JoinSet<anyhow::Result<GateRead>>;
+
+/// What one gate read lands: the settings gates and what an install holds back.
+struct GateRead {
+    settings: Option<SettingsArmingInputs>,
+    held: InstallHeld,
+}
 
 impl SettingsGateRequest {
     fn of(ctx: &TuiContext) -> Self {
@@ -6664,7 +6709,7 @@ impl SettingsGateRequest {
 
     /// The blocking half of the read. `None` when the configured clients do
     /// not resolve, which costs the rows their gates and nothing else.
-    fn read(&self) -> anyhow::Result<Option<(SettingsGates, InstallTarget, InstallState)>> {
+    fn read(&self) -> anyhow::Result<Option<(SettingsGates, InstallTarget, InstallState, InstallHeld)>> {
         let (options, registries, _set) = self.load_declaration()?;
         let Ok(target) = InstallTarget::parse_with_global(
             &self.workspace,
@@ -6693,6 +6738,35 @@ impl SettingsGateRequest {
             workspace: &self.workspace,
             invocation: &self.invocation,
         };
+        let hook_registries = {
+            // Flag off or a refused home holds every client whatever the registries say.
+            let mut all = registries.clone();
+            if options.experimental.hooks_enabled()
+                && validate_grim_home(&self.roots.grim_home, &self.workspace, self.scope).is_ok()
+                && self.scope == ConfigScope::Project
+            {
+                let path = GrimPaths::new(self.roots.grim_home.clone()).global_config();
+                match GlobalConfig::load(&path) {
+                    Ok(global) => all.extend(global.registries),
+                    Err(e) => tracing::debug!(error = %e, "global registries unreadable; hook verdicts skipped"),
+                }
+            }
+            all
+        };
+        let hook_inputs = HookArmingInputs::read(&at, &hook_registries, &target, lock.as_ref());
+        let held = status::held(
+            &status::HeldScope {
+                lock: lock.as_ref(),
+                state: &state,
+                roots: &self.roots,
+                active: target.clients(),
+                target: &target,
+                grim_home: &self.roots.grim_home,
+                lock_matches_config: false,
+            },
+            Some(&hook_inputs),
+            None,
+        );
         let gates = SettingsGates::read(&at, lock.as_ref(), |read_global| {
             let mut registries = registries;
             if read_global && self.scope == ConfigScope::Project {
@@ -6701,18 +6775,25 @@ impl SettingsGateRequest {
             }
             Ok(registries)
         })?;
-        Ok(Some((gates, target, state)))
+        Ok(Some((gates, target, state, held)))
     }
 }
 
 /// One whole read of the settings gates, off the event loop: it walks every
 /// client's surface and may probe git up to its deadline.
-async fn settings_gate_task(request: SettingsGateRequest) -> anyhow::Result<Option<SettingsArmingInputs>> {
+async fn settings_gate_task(request: SettingsGateRequest) -> anyhow::Result<GateRead> {
     let read = tokio::task::spawn_blocking(move || request.read()).await??;
-    let Some((gates, target, state)) = read else {
-        return Ok(None);
+    let Some((gates, target, state, held)) = read else {
+        return Ok(GateRead {
+            settings: None,
+            held: InstallHeld::default(),
+        });
     };
-    SettingsArmingInputs::from_gates(gates, &target, &state).await.map(Some)
+    let settings = SettingsArmingInputs::from_gates(gates, &target, &state).await?;
+    Ok(GateRead {
+        settings: Some(settings),
+        held,
+    })
 }
 
 /// Start the one read this load needs, if it needs one.
@@ -6720,8 +6801,9 @@ fn arm_settings_gates(ctx: &TuiContext, state: &mut TuiState, gates: &mut Settin
     // Dropping the set aborts the read this load superseded, so an older
     // scope's answer cannot land on this load's rows.
     *gates = SettingsGateReads::new();
-    if !state.settings_declared {
+    if !state.settings_declared && !state.hooks_declared {
         state.settings_inputs = None;
+        state.held = Arc::new(InstallHeld::default());
         return;
     }
     gates.spawn(settings_gate_task(SettingsGateRequest::of(ctx)));
@@ -6737,11 +6819,12 @@ fn drain_settings_gates(ctx: &TuiContext, state: &mut TuiState, gates: &mut Sett
 fn land_settings_gates(
     ctx: &TuiContext,
     state: &mut TuiState,
-    joined: Result<anyhow::Result<Option<SettingsArmingInputs>>, tokio::task::JoinError>,
+    joined: Result<anyhow::Result<GateRead>, tokio::task::JoinError>,
 ) -> bool {
     match joined {
-        Ok(Ok(inputs)) => {
-            state.settings_inputs = inputs.map(Arc::new);
+        Ok(Ok(read)) => {
+            state.settings_inputs = read.settings.map(Arc::new);
+            state.held = Arc::new(read.held);
             rederive_states(ctx, state);
             true
         }
@@ -19833,6 +19916,75 @@ mod tests {
         );
     }
 
+    /// A bundle whose only unwritten member is a hook an install holds back
+    /// reads `installed`; without the hold the same lock reads `pending`.
+    #[test]
+    fn a_bundle_of_a_held_hook_reads_installed() {
+        use crate::lock::locked_bundle::{LockedBundle, LockedBundleSource};
+        use crate::oci::{Digest, PinnedIdentifier};
+
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let roots = test_roots(ws);
+        let target = InstallTarget::new(ws, ConfigScope::Global, vec![ClientTarget::Claude, ClientTarget::Codex]);
+        let pin = PinnedIdentifier::try_from(
+            Identifier::new_registry("acme/h", "reg.example.io").clone_with_digest(Digest::Sha256("a".repeat(64))),
+        )
+        .unwrap();
+        let mut lock = lock_fixture(vec![], vec![]);
+        lock.hooks = vec![crate::lock::locked_artifact::LockedArtifact {
+            name: "h".to_string(),
+            kind: ArtifactKind::Hook,
+            source: crate::lock::locked_source::LockedSource::Registry(pin),
+            bundles: Vec::new(),
+            requires: Vec::new(),
+            clients: Vec::new(),
+        }];
+        lock.bundles = vec![LockedBundle {
+            name: "pack".to_string(),
+            source: LockedBundleSource::Registry {
+                repo: "reg.example.io/bundles/pack".to_string(),
+                tag: "latest".to_string(),
+                pinned: PinnedIdentifier::try_from(
+                    Identifier::new_registry("bundles/pack", "reg.example.io")
+                        .clone_with_digest(Digest::Sha256("b".repeat(64))),
+                )
+                .unwrap(),
+            },
+            members: vec![crate::oci::bundle::BundleMember {
+                kind: ArtifactKind::Hook,
+                name: "h".to_string(),
+                id: "reg.example.io/acme/h:latest".to_string(),
+            }],
+            transitive: false,
+        }];
+        let empty_state = InstallState::empty(std::path::Path::new("/tmp/s.json"));
+        let decl = declared(&["reg.example.io/bundles/pack"]);
+        let none = std::collections::BTreeSet::new();
+        let mut all = InstallHeld::default();
+        all.hold_hook_client("h", "claude");
+        all.hold_hook_client("h", "codex");
+        let state_of = |held: &InstallHeld| {
+            derive_bundle_state(
+                "reg.example.io/bundles/pack",
+                &BadgeContext {
+                    lock: Some(&lock),
+                    state: &empty_state,
+                    roots: &roots,
+                    active: &[ClientTarget::Claude, ClientTarget::Codex],
+                    declared_bundle_repos: &decl,
+                    direct_repos: &none,
+                    snapshot_repos: &none,
+                    target: Some(&target),
+                    settings: SettingsCheck::default().with_held(held),
+                },
+            )
+        };
+
+        assert_eq!(state_of(&all), ArtifactState::Installed);
+        assert_eq!(state_of(&InstallHeld::default()), ArtifactState::Pending);
+    }
+
     #[test]
     fn derive_bundle_state_installed_when_declared() {
         let set = declared(&["r/bundles/pack"]);
@@ -23132,6 +23284,7 @@ mod tests {
                     SettingsCheck {
                         inputs: Some(&inputs),
                         lock_matches_config: matches,
+                        held: None,
                     },
                 );
                 assert_eq!(row, case.row, "row: {}", case.name);
@@ -23170,6 +23323,7 @@ mod tests {
                 SettingsCheck {
                     inputs: None,
                     lock_matches_config: true,
+                    held: None,
                 },
             );
 

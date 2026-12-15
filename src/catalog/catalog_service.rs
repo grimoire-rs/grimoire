@@ -90,6 +90,9 @@ pub struct BadgeContext<'a> {
     /// present", this answers "where would an install write". `None` skips
     /// the pending check and keeps the four-badge behaviour.
     pub target: Option<&'a crate::install::target::InstallTarget>,
+    /// What a plain install would not write now, so a held hook or settings
+    /// package is not install work. `Held::default()` holds nothing.
+    pub held: &'a crate::install::status_badge::Held,
 }
 
 /// One repository row: catalog metadata plus the derived install badge.
@@ -190,6 +193,7 @@ pub fn badge_of(e: &CatalogEntry, badges: &BadgeContext<'_>) -> StatusBadge {
         badges.roots,
         badges.active,
         badges.target,
+        badges.held,
     )
 }
 
@@ -851,6 +855,7 @@ mod tests {
             roots: &roots,
             active: &ClientTarget::ALL,
             target: None,
+            held: &crate::install::status_badge::Held::default(),
         };
 
         let registries = vec![
@@ -922,6 +927,7 @@ mod tests {
             roots: &roots,
             active: &ClientTarget::ALL,
             target: None,
+            held: &crate::install::status_badge::Held::default(),
         };
         let registries = vec![ResolvedRegistry {
             insecure: false,
@@ -970,6 +976,7 @@ mod tests {
             roots: &roots,
             active: &ClientTarget::ALL,
             target: None,
+            held: &crate::install::status_badge::Held::default(),
         };
         // A closed port refuses the connection, so the index fetch fails fast.
         let index_url = format!("http://127.0.0.1:{}", closed_loopback_port());
@@ -1043,6 +1050,7 @@ mod tests {
             roots: &roots,
             active: &ClientTarget::ALL,
             target: None,
+            held: &crate::install::status_badge::Held::default(),
         };
         let registries = vec![source("registry.one", None, &[], &[])];
         let access: Arc<dyn OciAccess> = Arc::new(FailingAccess);
@@ -1118,6 +1126,7 @@ mod tests {
             roots: &roots,
             active: &ClientTarget::ALL,
             target: None,
+            held: &crate::install::status_badge::Held::default(),
         };
         let port = closed_loopback_port();
         let warm = format!("http://127.0.0.1:{port}/warm\u{202e}");
@@ -1176,6 +1185,7 @@ mod tests {
             roots: &roots,
             active: &ClientTarget::ALL,
             target: None,
+            held: &crate::install::status_badge::Held::default(),
         };
         // A closed port refuses the connection; one source has a warm cache, one is cold.
         let port = closed_loopback_port();
@@ -1401,6 +1411,7 @@ mod tests {
             roots: &roots,
             active: &ClientTarget::ALL,
             target: None,
+            held: &crate::install::status_badge::Held::default(),
         };
         let access: Arc<dyn OciAccess> = Arc::new(FailingAccess);
 
@@ -1733,6 +1744,7 @@ mod tests {
             roots: &roots,
             active: &ClientTarget::ALL,
             target: None,
+            held: &crate::install::status_badge::Held::default(),
         };
         let access: Arc<dyn OciAccess> = Arc::new(FailingAccess);
         let registries = [source("registry.down", Some("down"), &[], &[])];
