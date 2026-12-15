@@ -133,7 +133,11 @@ fn artifact_badge(
     if let Some(fence) = report_fence(record, state) {
         outputs.retain(|out| !fence.refuses(out, roots));
     }
-    if outputs.is_empty() {
+    // A record that holds no output at all, for a kind no selected client hosts,
+    // is what an install leaves; it reads as installed rather than as absent.
+    let installed_unhosted = record.outputs.is_empty()
+        && target.is_some_and(|t| crate::install::expected_outputs::unhosted(record.kind, &record.name, t));
+    if outputs.is_empty() && !installed_unhosted {
         return StatusBadge::NotInstalled;
     }
 
@@ -430,6 +434,58 @@ mod tests {
 
         std::fs::write(ws.join("x.md"), b"hand edited\n").unwrap();
         assert_eq!(bundle_badge(&lock, &st, ws, "acme/suite"), StatusBadge::Modified);
+    }
+
+    /// A rule no selected client hosts installs as a record with zero outputs;
+    /// that reads `installed` once install has run, and `pending` before.
+    #[test]
+    fn a_rule_no_client_hosts_reads_installed_with_a_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let target = InstallTarget::new(
+            ws,
+            crate::config::scope::ConfigScope::Project,
+            vec![ClientTarget::Codex],
+        );
+        let mut lock = lock_with("acme/x", 'a');
+        lock.skills.clear();
+        lock.rules.push(LockedArtifact::direct(
+            "x".to_string(),
+            ArtifactKind::Rule,
+            pinned("acme/x", 'a'),
+        ));
+        lock.bundles
+            .push(bundle_row("suite", "acme/suite", &[(ArtifactKind::Rule, "x")], false));
+        let badge = |st: &InstallState, repo: &str| {
+            derive_badge(
+                "localhost:5000",
+                repo,
+                Some(&lock),
+                st,
+                &roots(ws),
+                &[ClientTarget::Codex],
+                Some(&target),
+            )
+        };
+
+        let mut recorded = InstallState::empty(std::path::Path::new("/tmp/s.json"));
+        recorded.record(InstallRecord {
+            kind: ArtifactKind::Rule,
+            name: "x".to_string(),
+            source: crate::lock::locked_source::LockedSource::Registry(pinned("acme/x", 'a')),
+            dev: false,
+            outputs: vec![],
+        });
+        assert_eq!(badge(&recorded, "acme/x"), StatusBadge::Installed, "the rule row");
+        assert_eq!(badge(&recorded, "acme/suite"), StatusBadge::Installed, "the bundle row");
+
+        let empty = InstallState::empty(std::path::Path::new("/tmp/s.json"));
+        assert_eq!(badge(&empty, "acme/x"), StatusBadge::NotInstalled);
+        assert_eq!(
+            badge(&empty, "acme/suite"),
+            StatusBadge::Pending,
+            "no record stays pending"
+        );
     }
 
     /// A nested bundle row (`transitive`) answers through its own members, and

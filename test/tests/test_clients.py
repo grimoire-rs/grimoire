@@ -15,7 +15,8 @@ from pathlib import Path
 
 import pytest
 from src.assertions import assert_not_exists, assert_path_exists
-from src.helpers import make_artifact, make_settings, write_config
+from src.helpers import make_artifact, make_bundle, make_settings, write_config
+from src.registry import REGISTRY_HOST
 
 
 @pytest.fixture()
@@ -167,6 +168,56 @@ def test_no_detected_clients_falls_back_to_the_generic_agents_client(
     }, second
     for vendor_dir in (".claude", ".opencode", ".github", ".codex"):
         assert_not_exists(project_dir / vendor_dir)
+
+
+def test_a_bundle_with_an_unhostable_rule_reads_installed(
+    grim_at, project_dir: Path, registry: str, unique_repo: str
+) -> None:
+    """A rule no selected client can host is settled, not pending: status and
+    search read ``installed`` for it and for the bundle that carries it."""
+    sk, ru = _publish_skill_and_rule(unique_repo)
+    bundle = make_bundle(
+        f"{unique_repo}/suite",
+        [("skill", "code-review", sk.fq), ("rule", "rust-style", ru.fq)],
+        tag="1",
+    )
+    write_config(project_dir, bundles={"suite": bundle.fq})
+    runner = grim_at(project_dir)
+    runner.run("lock")
+
+    first = {r["name"]: r["status"] for r in runner.json("install")["items"]}
+    assert first["rust-style"] == "skipped", first
+    assert first["code-review"] == "installed", first
+
+    status = {r["name"]: r for r in runner.json("status")["items"]}
+    rule = status["rust-style"]
+    assert rule["state"] == "installed", rule
+    assert rule["outputs"] == [], rule
+    assert rule["outputs_pending"] == [], rule
+    assert status["code-review"]["state"] == "installed", status["code-review"]
+
+    rows = runner.json(
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
+    )["items"]
+    by_repo = {r["repo"].rsplit("/", 1)[-1]: r for r in rows}
+    assert by_repo["suite"]["status"] == "installed", by_repo["suite"]
+    assert by_repo["rust-style"]["status"] == "installed", by_repo["rust-style"]
+
+    second = {r["name"]: r["status"] for r in runner.json("install")["items"]}
+    assert second["rust-style"] == "skipped", second
+    rows = runner.json(
+        "search",
+        unique_repo,
+        "--registry",
+        f"{REGISTRY_HOST}/{unique_repo}",
+        "--refresh",
+    )["items"]
+    suite = [r for r in rows if r["repo"].endswith(f"{unique_repo}/suite")][0]
+    assert suite["status"] == "installed", suite
 
 
 def test_generic_fallback_install_prints_a_hint_naming_the_pool_and_the_knobs(

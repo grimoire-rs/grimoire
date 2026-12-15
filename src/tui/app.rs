@@ -2194,7 +2194,11 @@ fn derive_artifact_state(
     // bundle worst-of aggregation, the bundle row). With no output for any
     // active client the artifact is not installed here.
     let outputs: Vec<&ClientOutput> = active_outputs(&record.outputs, active).collect();
-    if outputs.is_empty() {
+    // A record with no output at all, for a kind no selected client hosts, is
+    // what an install leaves; it reads as installed rather than as absent.
+    let installed_unhosted = record.outputs.is_empty()
+        && target.is_some_and(|t| crate::install::expected_outputs::unhosted(record.kind, &record.name, t));
+    if outputs.is_empty() && !installed_unhosted {
         return ArtifactState::NotInstalled;
     }
 
@@ -19746,6 +19750,86 @@ mod tests {
                 }
             ),
             ArtifactState::NotInstalled
+        );
+    }
+
+    /// A rule no selected client hosts is recorded with zero outputs; its
+    /// bundle reads `installed` once that record exists and `pending` before.
+    #[test]
+    fn a_bundle_of_a_rule_no_client_hosts_reads_installed_with_a_record() {
+        use crate::install::install_state::InstallRecord;
+        use crate::lock::locked_bundle::{LockedBundle, LockedBundleSource};
+        use crate::oci::{Digest, PinnedIdentifier};
+
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let roots = test_roots(ws);
+        let codex_only = InstallTarget::new(ws, ConfigScope::Project, vec![ClientTarget::Codex]);
+        let pin = PinnedIdentifier::try_from(
+            Identifier::new_registry("acme/r", "reg.example.io").clone_with_digest(Digest::Sha256("a".repeat(64))),
+        )
+        .unwrap();
+        let mut lock = lock_fixture(vec![], vec![]);
+        lock.rules = vec![crate::lock::locked_artifact::LockedArtifact {
+            name: "r".to_string(),
+            kind: ArtifactKind::Rule,
+            source: crate::lock::locked_source::LockedSource::Registry(pin.clone()),
+            bundles: Vec::new(),
+            requires: Vec::new(),
+            clients: Vec::new(),
+        }];
+        lock.bundles = vec![LockedBundle {
+            name: "pack".to_string(),
+            source: LockedBundleSource::Registry {
+                repo: "reg.example.io/bundles/pack".to_string(),
+                tag: "latest".to_string(),
+                pinned: PinnedIdentifier::try_from(
+                    Identifier::new_registry("bundles/pack", "reg.example.io")
+                        .clone_with_digest(Digest::Sha256("b".repeat(64))),
+                )
+                .unwrap(),
+            },
+            members: vec![crate::oci::bundle::BundleMember {
+                kind: ArtifactKind::Rule,
+                name: "r".to_string(),
+                id: "reg.example.io/acme/r:latest".to_string(),
+            }],
+            transitive: false,
+        }];
+        let mut recorded = InstallState::empty(std::path::Path::new("/tmp/s.json"));
+        recorded.record(InstallRecord {
+            kind: ArtifactKind::Rule,
+            name: "r".to_string(),
+            source: crate::lock::locked_source::LockedSource::Registry(pin),
+            dev: false,
+            outputs: vec![],
+        });
+        let empty_state = InstallState::empty(std::path::Path::new("/tmp/s.json"));
+
+        let decl = declared(&["reg.example.io/bundles/pack"]);
+        let none = std::collections::BTreeSet::new();
+        let state_of = |state: &InstallState| {
+            derive_bundle_state(
+                "reg.example.io/bundles/pack",
+                &BadgeContext {
+                    lock: Some(&lock),
+                    state,
+                    roots: &roots,
+                    active: &[ClientTarget::Codex],
+                    declared_bundle_repos: &decl,
+                    direct_repos: &none,
+                    snapshot_repos: &none,
+                    target: Some(&codex_only),
+                    settings: SettingsCheck::default(),
+                },
+            )
+        };
+
+        assert_eq!(state_of(&recorded), ArtifactState::Installed);
+        assert_eq!(
+            state_of(&empty_state),
+            ArtifactState::Pending,
+            "no record stays pending"
         );
     }
 
