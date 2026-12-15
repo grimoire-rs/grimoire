@@ -20,7 +20,7 @@
 //! *next* run "detect" every client — a fallback that manufactures its own
 //! detection signal, unrecoverably.
 
-use super::native::{Landing, RenderContext, RenderVendorOptions};
+use super::native::{FormatGeneration, Landing, RenderContext, RenderVendorOptions};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -102,6 +102,9 @@ pub struct InstallTarget {
     /// The resolved scope's `[options.vendors.<name>].derive_permission`
     /// values, for the clients that set one. Set by [`Self::parse`] only.
     derive_permission: Vec<(ClientTarget, bool)>,
+    /// The resolved scope's `[options.vendors.<name>].format` values, for the
+    /// clients that set one. Set by [`Self::parse`] only.
+    format: Vec<(ClientTarget, FormatGeneration)>,
     /// `$GRIM_HOME`, the one input a hook destination needs that a client
     /// layout does not (C-106): a hook payload is machine-local at both scopes
     /// (invariant I1), so [`Self::path_for`] routes `Hook` under it.
@@ -148,6 +151,7 @@ impl InstallTarget {
             mod_policy: None,
             plugin_api: None,
             derive_permission: Vec::new(),
+            format: Vec::new(),
             grim_home: crate::env::grim_home(),
         }
     }
@@ -285,6 +289,15 @@ impl InstallTarget {
             derive_permission: vendors
                 .iter()
                 .filter_map(|(name, options)| Some((name.parse::<ClientTarget>().ok()?, options.derive_permission()?)))
+                .collect(),
+            format: vendors
+                .iter()
+                .filter_map(|(name, options)| {
+                    Some((
+                        name.parse::<ClientTarget>().ok()?,
+                        FormatGeneration::parse(options.format.as_deref()?)?,
+                    ))
+                })
                 .collect(),
             grim_home: crate::env::grim_home(),
         })
@@ -482,7 +495,10 @@ impl InstallTarget {
             .map(|(_, v)| *v);
         RenderContext {
             native_active,
-            options: RenderVendorOptions { derive_permission },
+            options: RenderVendorOptions {
+                derive_permission,
+                format: self.format.iter().find(|(c, _)| *c == client).map(|(_, v)| *v),
+            },
             landing,
         }
     }
@@ -631,6 +647,40 @@ pub fn clients_note(target: &InstallTarget) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn format_reaches_the_render_context_of_opencode_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parse = |vendors: &BTreeMap<String, VendorOptions>| {
+            InstallTarget::parse(
+                tmp.path(),
+                ConfigScope::Project,
+                &["opencode".into(), "claude".into()],
+                &[],
+                vendors,
+            )
+            .unwrap()
+        };
+        let ctx = |t: &InstallTarget, c: ClientTarget| {
+            let dest = t.path_for(c, ArtifactKind::Skill, "s");
+            t.render_context(c, ArtifactKind::Skill, "s", &dest, false)
+        };
+        let pinned = BTreeMap::from([(
+            "opencode".to_string(),
+            VendorOptions {
+                format: Some("v1".to_string()),
+                ..Default::default()
+            },
+        )]);
+        let t = parse(&pinned);
+        assert_eq!(
+            ctx(&t, ClientTarget::OpenCode).options.format,
+            Some(FormatGeneration::V1)
+        );
+        assert_eq!(ctx(&t, ClientTarget::Claude).options.format, None);
+        let t = parse(&BTreeMap::new());
+        assert_eq!(ctx(&t, ClientTarget::OpenCode).options.format, None);
+    }
 
     #[test]
     fn new_with_empty_list_keeps_the_all_clients_fallback() {

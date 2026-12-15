@@ -509,7 +509,7 @@ targets that surface, verified against the still-served enterprise docs.
 Not a matrix gap: every client that hosts agents installs them. What differs is
 whether the common `tools` field limits anything. [Claude], [Qoder] and [Junie]
 read it as a limit. [OpenCode] and [Kilo] get a [derived permission
-block](#gap-agent-permission). [Codex], [Cursor] and [Goose] have no field for it,
+list or block](#gap-agent-permission). [Codex], [Cursor] and [Goose] have no field for it,
 so grim drops `tools` and warns that the agent installs with every tool.
 
 [Copilot], [Gemini], [Droid] and [Antigravity] receive the tool names as written.
@@ -526,17 +526,20 @@ Both warnings print at `grim build` and at
 `claude.disallowed-tools` is limited by [Claude] only. See [Tool limits per
 client][agents-tool-limits].
 
-### OpenCode and Kilo: tools become a permission block {#gap-agent-permission}
+### OpenCode and Kilo: tools become a permission list {#gap-agent-permission}
 
 [OpenCode] and [Kilo] ignore `tools`.
 
-Grim derives a `permission` block from it:
-a catch-all `deny`, then `allow` for each tool you listed, with the `.env` read
-guard. A tool name with no OpenCode key is left out and warned. An entry with a
+Grim derives the replacement from it. OpenCode gets a V2 `permissions` rule list
+by default, and a V1 `permission` block under
+`options.vendors.opencode.format = "v1"`. Kilo always gets the `permission`
+block. Either way it is a catch-all `deny`, then `allow` for each tool you
+listed, with the `.env` read guard. A tool name with no OpenCode key is left out and warned. An entry with a
 specifier, such as `Bash(git *)`, stays denied and warned. Two OpenCode keys
 widen on purpose, `question` and `todowrite`, and the docs list them. The Kilo
 block omits `external_directory`, because Kilo drops the catch-all when it checks
-that key.
+that key. OpenCode 1.x ignores the V2 list, so an OpenCode 1.x client needs
+`format = "v1"`.
 
 Grim read both clients' permission handling at source, OpenCode at
 1.19.6 and Kilo at 7.8.44. It recorded no run of either binary.

@@ -1474,7 +1474,7 @@ mod tests {
             contents.push(report.content);
         }
         assert!(
-            contents[0].contains("permission:"),
+            contents[0].contains("permissions:"),
             "derives by default: {}",
             contents[0]
         );

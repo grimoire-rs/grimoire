@@ -70,7 +70,7 @@ whether your audience is in that set:
 | Client | Registry | Emit |
 |---|---|---|
 | Claude Code | `claude.*` (richest) | The canonical format itself — a plain agent installs byte-identical, no provenance comment |
-| OpenCode | `opencode.*` | Drops `name` (the filename is its identity) and drops `tools`, deriving a `permission` block from it instead (see Tool limits below) |
+| OpenCode | `opencode.*` | Drops `name` (the filename is its identity) and drops `tools`, deriving a `permissions` rule list (V2 format, or a `permission` block under `options.vendors.opencode.format = "v1"`) from it instead (see Tool limits below) |
 | Copilot | `copilot.*` | Emits `name`, `description`, `model`, and `tools` as a YAML list; `copilot.disable-model-invocation`/`copilot.user-invocable` (bool) and `copilot.target` (`vscode` \| `github-copilot`), `copilot.include-custom-instructions` (bool), `copilot.reasoning-effort`, `copilot.models` (comma list) and `copilot.model-policy` (`preferred` \| `required`) project straight through |
 | Codex | `codex.*` | **TOML** (see below) |
 | Cursor | `cursor.*` | Markdown frontmatter; the common `tools` has no equivalent and is dropped with a warning (`cannot limit tools; installed with every tool`) |
@@ -110,13 +110,15 @@ The common `tools` field is a limit only where the client can enforce it:
 
 - **Claude Code, Qoder, Junie** read it as a limit.
 - **OpenCode and Kilo** ignore `tools`. grim derives a `permission` block
-  from it: `"*": deny`, then `allow` per tool you listed, a guarded `read`
+  from it (for OpenCode a V2 `permissions` rule list by default, which
+  OpenCode 1.x ignores; `format = "v1"` keeps the block): `"*": deny`, then `allow` per tool you listed, a guarded `read`
   that still asks about `.env` files, and four extra keys (`todowrite`,
   `question`, `doom_loop`, plus `external_directory: ask` on OpenCode only).
   `question: allow` widens OpenCode's default `question: deny` for an agent
   run as the primary. A tool with no permission key is left out with a
   warning, and an entry such as `Bash(git *)` stays denied with a warning that
-  names the `native.opencode.permission.<key>` key that allows it.
+  names the native key that allows it (`native.opencode.permission.<key>`, or
+  `native.opencode.permissions` in V2).
   An `mcp__<server>__<tool>` entry whose key equals one the block sets itself
   (`*`, `doom_loop`) is not translated, with a warning.
 - **Codex, Cursor, Goose** cannot limit tools. grim drops `tools` and warns
@@ -126,10 +128,12 @@ The common `tools` field is a limit only where the client can enforce it:
   and not run, rejects an agent whose `tools` holds a Claude name, so leave
   `tools` off an agent meant for Gemini.
 
-A consumer opts out of the derived block with
+A consumer opts out of the derived output with
 `options.vendors.opencode.derive_permission = false` (same for `kilo`). A
-native key `native.opencode.permission.<key>` edits one key of the block, and
-`native.opencode.permission` replaces the whole block.
+native key `native.opencode.permission.<key>` edits one key of the V1 block,
+and `native.opencode.permission` replaces the whole block; an agent with such
+a key is written in the V1 format. `native.opencode.permissions` replaces the
+V2 list. See the agents page for the V2 mapping.
 
 ## Native fields
 

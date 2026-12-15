@@ -415,6 +415,14 @@ pub struct VendorOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub plugin_api: Option<String>,
+    /// Names the config format generation grim writes for this client. Only
+    /// `opencode` has more than one, `v1` and `v2`. Unset means the newest
+    /// generation grim renders, which a later grim release may move. Set `v1`
+    /// for an OpenCode 1.x client. The resolved scope's value is the only
+    /// source: there is no cross-scope merge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    pub format: Option<String>,
     /// Controls whether grim derives a `permission` block from an agent's
     /// `tools` for this client. Unset derives it, and `false` keeps the agent
     /// without one. Only `opencode` and `kilo` derive a block. The resolved

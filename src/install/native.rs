@@ -29,11 +29,35 @@ pub enum Landing {
     SharedPool,
 }
 
+/// A config format generation a client may declare through
+/// `options.vendors.<client>.format`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormatGeneration {
+    /// The first generation, `v1`.
+    V1,
+    /// The second generation, `v2`.
+    V2,
+}
+
+impl FormatGeneration {
+    /// The generation `value` names, `None` for anything outside `v1`/`v2`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "v1" => Some(Self::V1),
+            "v2" => Some(Self::V2),
+            _ => None,
+        }
+    }
+}
+
 /// The resolved `options.vendors.<client>` values a renderer reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RenderVendorOptions {
     /// `derive_permission`: `None` is unset, which derives; `Some(false)` opts out.
     pub derive_permission: Option<bool>,
+    /// `format`: `None` is unset, which means the newest generation the
+    /// renderer knows; `Some` is an explicit choice.
+    pub format: Option<FormatGeneration>,
 }
 
 /// What a renderer needs beyond the artifact bytes (ADR D17, spec C14).
@@ -65,6 +89,9 @@ impl RenderContext {
             native_active,
             options: RenderVendorOptions {
                 derive_permission: options.and_then(crate::config::declaration::VendorOptions::derive_permission),
+                format: options
+                    .and_then(|o| o.format.as_deref())
+                    .and_then(FormatGeneration::parse),
             },
             landing,
         }
@@ -812,8 +839,15 @@ pub fn scan(kind: ArtifactKind, _name: &str, metadata: &BTreeMap<String, String>
                         typed.field
                     ));
                 }
+                // Only an agent that stays V1 (a V1-only native key beside the V2 one)
+                // is read as V2 by OpenCode 2.x and loses its V1 fields.
                 if client == ClientTarget::OpenCode
                     && matches!(first, "permissions" | "request" | "system" | "disabled")
+                    && metadata.keys().any(|k| {
+                        k.strip_prefix("native.opencode.")
+                            .and_then(|p| p.split('.').next())
+                            .is_some_and(|f| super::vendor_opencode::OPENCODE_V1_ONLY_FIELDS.contains(&f))
+                    })
                 {
                     let written = typed_opencode_fields(kind, metadata);
                     let list = if written.is_empty() {
@@ -862,6 +896,33 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
             .collect()
+    }
+
+    #[test]
+    fn format_reaches_the_context_as_a_generation() {
+        let pinned = crate::config::declaration::VendorOptions {
+            format: Some("v1".to_string()),
+            ..Default::default()
+        };
+        let ctx = RenderContext::new(false, Some(&pinned), Landing::OwnDirectory);
+        assert_eq!(ctx.options.format, Some(FormatGeneration::V1));
+        let unset = RenderContext::new(false, Some(&Default::default()), Landing::OwnDirectory);
+        assert_eq!(unset.options.format, None);
+        assert_eq!(FormatGeneration::parse("v3"), None);
+
+        let vendors = BTreeMap::from([("opencode".to_string(), pinned)]);
+        assert_eq!(
+            RenderContext::preview(false, &vendors, ClientTarget::OpenCode)
+                .options
+                .format,
+            Some(FormatGeneration::V1)
+        );
+        assert_eq!(
+            RenderContext::preview(false, &vendors, ClientTarget::Claude)
+                .options
+                .format,
+            None
+        );
     }
 
     fn active() -> NativePhase {
@@ -1385,10 +1446,25 @@ mod tests {
 
     #[test]
     fn scan_warns_w2_for_an_opencode_two_x_field() {
-        let m = meta(&[("native.opencode.permissions", "x"), ("opencode.model", "m")]);
+        let m = meta(&[
+            ("native.opencode.permissions", "x"),
+            ("native.opencode.permission", "y"),
+            ("opencode.model", "m"),
+        ]);
         let scan = scan(ArtifactKind::Agent, "a", &m);
         let w = scan.warnings.iter().find(|w| w.contains("OpenCode 2.x")).expect("W2");
         assert!(w.contains("model"), "{w}");
+    }
+
+    #[test]
+    fn scan_does_not_warn_w2_for_a_lone_opencode_v2_key() {
+        let m = meta(&[("native.opencode.permissions", "x")]);
+        let scan = scan(ArtifactKind::Agent, "a", &m);
+        assert!(
+            scan.warnings.iter().all(|w| !w.contains("OpenCode 2.x")),
+            "{:?}",
+            scan.warnings
+        );
     }
 
     #[test]

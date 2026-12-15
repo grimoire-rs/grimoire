@@ -694,6 +694,36 @@ pub(crate) fn check_plugin_api(name: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The closed set of values `format` accepts.
+pub(crate) const FORMAT_VALUES: &[&str] = &["v1", "v2"];
+
+/// The only client with more than one config format generation.
+const FORMAT_CLIENT: &str = "opencode";
+
+/// Validate a `format` declaration: only under `opencode`, and only a value
+/// in [`FORMAT_VALUES`]. Shared by `config set` (exit 65) and load time
+/// ([`validate_vendors`], exit 78), like [`check_plugin_api`].
+///
+/// # Errors
+///
+/// The reason, ready to render after `invalid options.vendors: `.
+pub(crate) fn check_format(name: &str, value: &str) -> Result<(), String> {
+    if name != FORMAT_CLIENT {
+        return Err(format!(
+            "format is only valid under the '{FORMAT_CLIENT}' client, not '{}'",
+            name.escape_debug()
+        ));
+    }
+    if !FORMAT_VALUES.contains(&value) {
+        return Err(format!(
+            "format '{}' is not supported; valid values: {}",
+            value.escape_debug(),
+            FORMAT_VALUES.join(", ")
+        ));
+    }
+    Ok(())
+}
+
 /// The clients that derive a `permission` block from an agent's `tools`.
 const DERIVE_PERMISSION_CLIENTS: &[&str] = &["opencode", "kilo"];
 
@@ -798,6 +828,10 @@ fn validate_vendors(vendors: &BTreeMap<String, VendorOptions>, path: &Path) -> R
         }
         if let Some(api) = &opts.plugin_api {
             check_plugin_api(name, api)
+                .map_err(|detail| ConfigError::new(path.to_path_buf(), ConfigErrorKind::VendorsInvalid { detail }))?;
+        }
+        if let Some(format) = &opts.format {
+            check_format(name, format)
                 .map_err(|detail| ConfigError::new(path.to_path_buf(), ConfigErrorKind::VendorsInvalid { detail }))?;
         }
         if opts.derive_permission.is_some() {
@@ -2757,6 +2791,37 @@ tree_separators = ["/", "::"]
     fn plugin_api_v3_is_refused() {
         let err = ProjectConfig::from_toml_str("[options.vendors.opencode]\nplugin_api = \"v3\"\n")
             .expect_err("a plugin_api outside the closed set must be refused");
+        let ConfigErrorKind::VendorsInvalid { detail } = &err.kind else {
+            panic!("expected VendorsInvalid, got {:?}", err.kind);
+        };
+        assert!(detail.contains("v1, v2"), "{detail}");
+    }
+
+    #[test]
+    fn format_under_opencode_is_accepted() {
+        for value in ["v1", "v2"] {
+            let cfg = ProjectConfig::from_toml_str(&format!("[options.vendors.opencode]\nformat = \"{value}\"\n"))
+                .expect("format under opencode must parse");
+            assert_eq!(cfg.options.vendors["opencode"].format.as_deref(), Some(value));
+        }
+    }
+
+    #[test]
+    fn format_under_other_clients_is_refused() {
+        for client in ["claude", "kilo"] {
+            let err = ProjectConfig::from_toml_str(&format!("[options.vendors.{client}]\nformat = \"v1\"\n"))
+                .expect_err("format under a client other than opencode must be refused");
+            let ConfigErrorKind::VendorsInvalid { detail } = &err.kind else {
+                panic!("expected VendorsInvalid, got {:?}", err.kind);
+            };
+            assert!(detail.contains("opencode"), "{detail}");
+        }
+    }
+
+    #[test]
+    fn format_v3_is_refused() {
+        let err = ProjectConfig::from_toml_str("[options.vendors.opencode]\nformat = \"v3\"\n")
+            .expect_err("a format outside the closed set must be refused");
         let ConfigErrorKind::VendorsInvalid { detail } = &err.kind else {
             panic!("expected VendorsInvalid, got {:?}", err.kind);
         };

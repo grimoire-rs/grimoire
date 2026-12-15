@@ -17,7 +17,7 @@
 //! the V1 shapes (npm `latest` 1.19.5); V2 (GitHub v2.x) still reads them and
 //! reads `OPENCODE_CONFIG`, re-checked 2026-11-16.
 
-use crate::install::native::RenderContext;
+use crate::install::native::{FormatGeneration, RenderContext};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -61,6 +61,95 @@ pub(crate) const OPENCODE_V1_PERMISSION_KEYS: &[&str] = &[
     "external_directory",
     "doom_loop",
 ];
+
+/// The format generation an unset `options.vendors.opencode.format` resolves
+/// to; moving it is how the default generation moves.
+pub(crate) const OPENCODE_DEFAULT_FORMAT: FormatGeneration = FormatGeneration::V2;
+
+/// The agent fields only OpenCode's V1 format reads; a native key under one
+/// of them keeps the agent in V1.
+pub(crate) const OPENCODE_V1_ONLY_FIELDS: &[&str] = &[
+    "permission",
+    "tools",
+    "temperature",
+    "top_p",
+    "prompt",
+    "disable",
+    "maxSteps",
+    "options",
+];
+
+/// The agent fields whose presence makes OpenCode 2.x read a file as V2.
+pub(crate) const OPENCODE_V2_ONLY_FIELDS: &[&str] = &["permissions", "request", "system", "disabled"];
+
+/// Whether an agent document's frontmatter carries a V2 `permissions` list.
+pub(crate) fn writes_v2_permissions(document: &str) -> bool {
+    document
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .is_some_and(|(front, _)| front.lines().any(|l| l.starts_with("permissions:")))
+}
+
+/// The V2 permission action of a V1 permission key.
+fn v2_action(key: &str) -> &str {
+    match key {
+        "bash" => "shell",
+        "task" => "subagent",
+        other => other,
+    }
+}
+
+/// The ordered V2 `permissions` rule list of a derived V1 `permission` block.
+///
+/// `list`, `lsp` and `doom_loop` are not V2 actions, so they are left out.
+fn v2_rules(block: &serde_yaml::Mapping) -> serde_yaml::Value {
+    use serde_yaml::Value;
+    let rule = |action: &str, resource: &str, effect: &Value| {
+        let mut m = serde_yaml::Mapping::new();
+        m.insert(Value::String("action".into()), Value::String(action.into()));
+        m.insert(Value::String("resource".into()), Value::String(resource.into()));
+        m.insert(Value::String("effect".into()), effect.clone());
+        Value::Mapping(m)
+    };
+    let mut rules = Vec::new();
+    for (key, value) in block {
+        let Some(key) = key.as_str() else { continue };
+        if matches!(key, "list" | "lsp" | "doom_loop") {
+            continue;
+        }
+        match value {
+            Value::Mapping(patterns) => {
+                for (pattern, effect) in patterns {
+                    if let Some(pattern) = pattern.as_str() {
+                        rules.push(rule(v2_action(key), pattern, effect));
+                    }
+                }
+            }
+            effect => rules.push(rule(v2_action(key), "*", effect)),
+        }
+    }
+    Value::Sequence(rules)
+}
+
+/// The warning for a tool entry whose grant would be wider than written.
+fn not_translated_warning(
+    agent_esc: &dyn std::fmt::Display,
+    entry: &str,
+    key: &str,
+    client_name: &str,
+    generation: FormatGeneration,
+) -> String {
+    let entry = entry.escape_debug();
+    match generation {
+        FormatGeneration::V1 => format!(
+            "agent '{agent_esc}': tool entry '{entry}' is not translated; '{key}' stays denied for {client_name}, set 'native.{client_name}.permission.{key}' to allow it"
+        ),
+        FormatGeneration::V2 => format!(
+            "agent '{agent_esc}': tool entry '{entry}' is not translated; '{}' stays denied for {client_name}, set 'native.{client_name}.permissions' to write the rule list yourself",
+            v2_action(key)
+        ),
+    }
+}
 
 /// The Claude tool names that share one permission key, with the key.
 const SHARED_KEY_FAMILIES: &[(&str, &[&str])] = &[
@@ -138,6 +227,7 @@ pub(crate) fn derive_permission(
     agent: &str,
     tools: &str,
     client: ClientTarget,
+    generation: FormatGeneration,
 ) -> (Option<serde_yaml::Value>, Vec<String>) {
     use serde_yaml::Value;
 
@@ -161,24 +251,29 @@ pub(crate) fn derive_permission(
             // A parameterized entry narrows the grant; the whole tool or server
             // would be wider than written, so it stays denied.
             if specified {
-                warnings.push(format!(
-                    "agent '{agent_esc}': tool entry '{}' is not translated; '{key}' stays denied for {client_name}, set 'native.{client_name}.permission.{key}' to allow it",
-                    entry.escape_debug()
-                ));
+                warnings.push(not_translated_warning(&agent_esc, entry, &key, client_name, generation));
                 continue;
             }
             // An MCP key equal to a key the derivation decides itself would overwrite that decision.
             if key == "*" || OPENCODE_V1_PERMISSION_KEYS.contains(&key.as_str()) {
-                warnings.push(format!(
-                    "agent '{agent_esc}': tool entry '{}' is not translated; '{key}' stays denied for {client_name}, set 'native.{client_name}.permission.{key}' to allow it",
-                    entry.escape_debug()
-                ));
+                warnings.push(not_translated_warning(&agent_esc, entry, &key, client_name, generation));
                 continue;
             }
             if !mcp.contains(&key) {
                 mcp.push(key);
             }
             continue;
+        }
+        if generation == FormatGeneration::V2 && base == "LSP" {
+            warnings.push(format!(
+                "agent '{agent_esc}': tool 'LSP' has no {client_name} V2 action; left out"
+            ));
+            continue;
+        }
+        if generation == FormatGeneration::V2 && base == "LS" && !named("Read") {
+            warnings.push(format!(
+                "agent '{agent_esc}': tool 'LS' is not translated; OpenCode V2 lists directories under 'read'"
+            ));
         }
         let Some(key) = permission_key(base) else {
             warnings.push(format!(
@@ -188,18 +283,20 @@ pub(crate) fn derive_permission(
             continue;
         };
         if specified && key != "task" {
-            warnings.push(format!(
-                "agent '{agent_esc}': tool entry '{}' is not translated; '{key}' stays denied for {client_name}, set 'native.{client_name}.permission.{key}' to allow it",
-                entry.escape_debug()
-            ));
+            warnings.push(not_translated_warning(&agent_esc, entry, key, client_name, generation));
             continue;
         }
         if let Some((_, family)) = SHARED_KEY_FAMILIES.iter().find(|(k, _)| *k == key) {
             let widens = if key == "edit" { base != "Edit" } else { true };
             let others: Vec<&str> = family.iter().copied().filter(|n| *n != base && !named(n)).collect();
             if widens && !others.is_empty() {
+                let shown = if generation == FormatGeneration::V2 {
+                    v2_action(key)
+                } else {
+                    key
+                };
                 warnings.push(format!(
-                    "agent '{agent_esc}': tool '{}' becomes {client_name} '{key}', which also allows {}",
+                    "agent '{agent_esc}': tool '{}' becomes {client_name} '{shown}', which also allows {}",
                     base.escape_debug(),
                     others.join(", ")
                 ));
@@ -248,23 +345,33 @@ pub(crate) fn derive_permission(
     (Some(Value::Mapping(block)), warnings)
 }
 
-/// The derived `permission` field of an agent's frontmatter, appended after
-/// the typed keys; `None` when nothing derives (no `tools`, the client's
-/// opt-out, or a native key set at exactly `permission`).
+/// The derived permission field of an agent's frontmatter, appended after the
+/// typed keys: `permission` in V1, the `permissions` rule list in V2. `None`
+/// when nothing derives (no `tools`, the client's opt-out, or a native key set
+/// at exactly that field).
 pub(crate) fn derived_permission_field(
     agent: &str,
     tools: Option<&str>,
     client: ClientTarget,
+    generation: FormatGeneration,
     ctx: &RenderContext,
     native: &render::NativeLane,
     warnings: &mut Vec<String>,
 ) -> Option<(&'static str, serde_yaml::Value)> {
-    if ctx.options.derive_permission == Some(false) || native.sets_path(&["permission"]) {
+    let field = match generation {
+        FormatGeneration::V1 => "permission",
+        FormatGeneration::V2 => "permissions",
+    };
+    if ctx.options.derive_permission == Some(false) || native.sets_path(&[field]) {
         return None;
     }
-    let (block, mut derived_warnings) = derive_permission(agent, tools?, client);
+    let (block, mut derived_warnings) = derive_permission(agent, tools?, client, generation);
     warnings.append(&mut derived_warnings);
-    block.map(|b| ("permission", b))
+    let value = match (generation, block?) {
+        (FormatGeneration::V2, serde_yaml::Value::Mapping(m)) => v2_rules(&m),
+        (_, other) => other,
+    };
+    Some((field, value))
 }
 
 /// `opencode.*` agent fields → native OpenCode agent frontmatter
@@ -624,17 +731,38 @@ impl Vendor for OpenCodeVendor {
         // block (the `tools` map is deprecated upstream).
         let projection = render::project_agent_with(&parsed.frontmatter, self, ctx)?;
         let mut warnings = projection.warnings;
+        let name = projection.cleaned.name.as_str();
 
-        let mut lifted = drop_invalid_opencode_values(
-            projection.lifted,
-            &mut warnings,
-            self.name(),
-            projection.cleaned.name.as_str(),
-        );
+        let mut generation = ctx.options.format.unwrap_or(OPENCODE_DEFAULT_FORMAT);
+        if generation == FormatGeneration::V2
+            && let Some(segment) = projection.native.first_segment_in(OPENCODE_V1_ONLY_FIELDS)
+        {
+            warnings.push(format!(
+                "agent '{}': native key 'native.opencode.{}' is an OpenCode V1 field, so this agent is written in the V1 format",
+                name.escape_debug(),
+                segment.escape_debug()
+            ));
+            generation = FormatGeneration::V1;
+        }
+        if generation == FormatGeneration::V1
+            && let Some(segment) = projection.native.first_segment_in(OPENCODE_V2_ONLY_FIELDS)
+        {
+            warnings.push(format!(
+                "agent '{}': native key 'native.opencode.{}' makes OpenCode 2.x read this file in the V2 format, which ignores its V1 fields",
+                name.escape_debug(),
+                segment.escape_debug()
+            ));
+        }
+
+        let mut lifted = drop_invalid_opencode_values(projection.lifted, &mut warnings, self.name(), name);
+        if generation == FormatGeneration::V2 {
+            lifted = v2_lifted(lifted, &mut warnings, name);
+        }
         lifted.extend(derived_permission_field(
-            projection.cleaned.name.as_str(),
+            name,
             projection.cleaned.tools.as_deref(),
             ClientTarget::OpenCode,
+            generation,
             ctx,
             &projection.native,
             &mut warnings,
@@ -765,6 +893,38 @@ pub(super) fn drop_invalid_opencode_values(
             _ => true,
         })
         .collect()
+}
+
+/// The typed `opencode.*` fields of an agent as OpenCode's V2 format reads
+/// them: `disable` becomes `disabled`, fields V2 has no place for are left out
+/// with a warning, and a `color` other than `#RRGGBB` is dropped (V2 drops it
+/// silently, and a theme name is not accepted there).
+fn v2_lifted(
+    lifted: Vec<(&'static str, serde_yaml::Value)>,
+    warnings: &mut Vec<String>,
+    agent_name: &str,
+) -> Vec<(&'static str, serde_yaml::Value)> {
+    let agent = agent_name.escape_debug();
+    let mut out = Vec::with_capacity(lifted.len());
+    for (native, value) in lifted {
+        match native {
+            "temperature" | "top_p" => {
+                let field = if native == "top_p" { "top-p" } else { native };
+                warnings.push(format!(
+                    "agent '{agent}': 'opencode.{field}' has no effect in the OpenCode V2 format and is left out; set it on a model variant"
+                ));
+            }
+            "prompt" => warnings.push(format!(
+                "agent '{agent}': 'opencode.prompt' is left out of the OpenCode V2 format; the agent body is the system prompt"
+            )),
+            "disable" => out.push(("disabled", value)),
+            "color" if !value.as_str().is_some_and(is_opencode_hex_color) => warnings.push(format!(
+                "agent '{agent}': 'opencode.color' must be '#RRGGBB' in the OpenCode V2 format; dropped"
+            )),
+            _ => out.push((native, value)),
+        }
+    }
+    out
 }
 
 /// `^#[0-9a-fA-F]{6}$`, written by hand rather than pulling in `regex` for
@@ -903,19 +1063,250 @@ mod tests {
         crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("code-reviewer.md")).unwrap()
     }
 
-    #[test]
-    fn agent_index_drops_name_and_derives_permission_from_tools() {
-        let doc = "---\nname: code-reviewer\ndescription: Reviews diffs.\nmodel: sonnet\ntools: Read,Grep\n---\nYou review.\n";
-        let out = OpenCodeVendor
-            .agent_index(&parsed_agent(doc), "r@sha256:d", &RenderContext::default())
+    fn ctx_format(format: Option<FormatGeneration>) -> RenderContext {
+        RenderContext {
+            options: crate::install::native::RenderVendorOptions {
+                format,
+                ..Default::default()
+            },
+            ..RenderContext::default()
+        }
+    }
+
+    fn render(doc: &str, ctx: &RenderContext) -> RenderedDoc {
+        OpenCodeVendor
+            .agent_index(&parsed_agent(doc), "p", ctx)
             .unwrap()
-            .unwrap();
+            .unwrap()
+    }
+
+    const V1_BLOCK: &str = "permission:\n  '*': deny\n  read:\n    '*': allow\n    '*.env': ask\n    '*.env.*': ask\n    '*.env.example': allow\n  grep: allow\n  list: allow\n  todowrite: allow\n  question: allow\n  external_directory: ask\n  doom_loop: ask\n";
+
+    const V2_BLOCK: &str = "permissions:\n- action: '*'\n  resource: '*'\n  effect: deny\n- action: read\n  resource: '*'\n  effect: allow\n- action: read\n  resource: '*.env'\n  effect: ask\n- action: read\n  resource: '*.env.*'\n  effect: ask\n- action: read\n  resource: '*.env.example'\n  effect: allow\n- action: grep\n  resource: '*'\n  effect: allow\n- action: todowrite\n  resource: '*'\n  effect: allow\n- action: question\n  resource: '*'\n  effect: allow\n- action: external_directory\n  resource: '*'\n  effect: ask\n";
+
+    const READ_GREP: &str =
+        "---\nname: code-reviewer\ndescription: Reviews diffs.\nmodel: sonnet\ntools: Read,Grep\n---\nYou review.\n";
+
+    #[test]
+    fn agent_index_defaults_to_the_v2_permissions_list() {
+        let out = render(READ_GREP, &RenderContext::default());
         assert_eq!(
             out.document,
-            "---\ndescription: Reviews diffs.\nmodel: sonnet\npermission:\n  '*': deny\n  read:\n    '*': allow\n    '*.env': ask\n    '*.env.*': ask\n    '*.env.example': allow\n  grep: allow\n  list: allow\n  todowrite: allow\n  question: allow\n  external_directory: ask\n  doom_loop: ask\n---\n<!-- generated by grim from r@sha256:d; edits will be overwritten -->\nYou review.\n"
+            format!(
+                "---\ndescription: Reviews diffs.\nmodel: sonnet\n{V2_BLOCK}---\n<!-- generated by grim from p; edits will be overwritten -->\nYou review.\n"
+            )
+        );
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        let explicit = render(READ_GREP, &ctx_format(Some(FormatGeneration::V2)));
+        assert_eq!(out.document, explicit.document, "explicit v2 equals unset");
+    }
+
+    #[test]
+    fn agent_index_v1_keeps_todays_block() {
+        let out = render(READ_GREP, &ctx_format(Some(FormatGeneration::V1)));
+        assert_eq!(
+            out.document,
+            format!(
+                "---\ndescription: Reviews diffs.\nmodel: sonnet\n{V1_BLOCK}---\n<!-- generated by grim from p; edits will be overwritten -->\nYou review.\n"
+            )
         );
         assert!(!out.document.contains("name:"), "filename carries the identity");
         assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    }
+
+    #[test]
+    fn v2_renames_shell_and_subagent_and_leaves_out_lsp() {
+        let doc = "---\nname: a\ndescription: d\ntools: Bash, Task, LSP, mcp__github__get_issue\n---\nb\n";
+        let out = render(doc, &RenderContext::default());
+        assert!(out.document.contains("action: shell"), "{}", out.document);
+        assert!(out.document.contains("action: subagent"), "{}", out.document);
+        assert!(out.document.contains("action: github_get_issue"), "{}", out.document);
+        assert!(
+            !out.document.contains("action: bash") && !out.document.contains("lsp"),
+            "{}",
+            out.document
+        );
+        assert!(!out.document.contains("doom_loop") && !out.document.contains("action: list"));
+        assert_eq!(
+            out.warnings,
+            vec![
+                "agent 'a': tool 'Bash' becomes opencode 'shell', which also allows PowerShell".to_string(),
+                "agent 'a': tool 'LSP' has no opencode V2 action; left out".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn v2_warns_when_ls_is_listed_without_read() {
+        let out = render(
+            "---\nname: a\ndescription: d\ntools: LS\n---\nb\n",
+            &RenderContext::default(),
+        );
+        assert_eq!(
+            out.warnings,
+            vec!["agent 'a': tool 'LS' is not translated; OpenCode V2 lists directories under 'read'".to_string()]
+        );
+        let with_read = render(
+            "---\nname: a\ndescription: d\ntools: LS, Read\n---\nb\n",
+            &RenderContext::default(),
+        );
+        assert!(with_read.warnings.is_empty(), "{:?}", with_read.warnings);
+    }
+
+    #[test]
+    fn v2_warning_names_the_v2_action_and_hint() {
+        let out = render(
+            "---\nname: a\ndescription: d\ntools: Bash(git status)\n---\nb\n",
+            &RenderContext::default(),
+        );
+        assert_eq!(
+            out.warnings,
+            vec!["agent 'a': tool entry 'Bash(git status)' is not translated; 'shell' stays denied for opencode, set 'native.opencode.permissions' to write the rule list yourself".to_string()]
+        );
+        let v1 = render(
+            "---\nname: a\ndescription: d\ntools: Bash(git status)\n---\nb\n",
+            &ctx_format(Some(FormatGeneration::V1)),
+        );
+        assert!(
+            v1.warnings[0].contains("'native.opencode.permission.bash'"),
+            "{:?}",
+            v1.warnings
+        );
+    }
+
+    #[test]
+    fn a_native_permissions_key_replaces_the_v2_list() {
+        let doc = "---\nname: a\ndescription: d\ntools: Read\nmetadata:\n  native.opencode.permissions: |\n    - {action: read, resource: '*', effect: ask}\n---\nb\n";
+        let ctx = RenderContext {
+            native_active: true,
+            ..RenderContext::default()
+        };
+        let out = render(doc, &ctx);
+        assert_eq!(out.document.matches("permissions:").count(), 1, "{}", out.document);
+        assert!(
+            out.document.contains("effect: ask") && !out.document.contains("deny"),
+            "{}",
+            out.document
+        );
+    }
+
+    const V2_NATIVE_WARNING: &str = "agent 'a': native key 'native.opencode.permissions' makes OpenCode 2.x read this file in the V2 format, which ignores its V1 fields";
+
+    fn native_ctx(format: Option<FormatGeneration>) -> RenderContext {
+        RenderContext {
+            native_active: true,
+            ..ctx_format(format)
+        }
+    }
+
+    #[test]
+    fn a_v1_file_with_a_native_v2_key_warns_that_opencode_two_reads_it_as_v2() {
+        let doc = "---\nname: a\ndescription: d\ntools: Read\nmetadata:\n  native.opencode.permissions: |\n    - {action: read, resource: '*', effect: ask}\n---\nb\n";
+        let v1 = render(doc, &native_ctx(Some(FormatGeneration::V1)));
+        assert!(
+            v1.warnings.contains(&V2_NATIVE_WARNING.to_string()),
+            "{:?}",
+            v1.warnings
+        );
+        assert!(v1.document.contains("permission:"), "{}", v1.document);
+        assert!(v1.document.contains("permissions:"), "{}", v1.document);
+        let v2 = render(doc, &native_ctx(Some(FormatGeneration::V2)));
+        assert!(
+            !v2.warnings.iter().any(|w| w.contains("makes OpenCode 2.x")),
+            "{:?}",
+            v2.warnings
+        );
+        assert_eq!(v2.document.matches("permissions:").count(), 1, "{}", v2.document);
+        assert!(!v2.document.contains("permission:"), "{}", v2.document);
+        assert!(v2.document.contains("effect: ask"), "{}", v2.document);
+    }
+
+    #[test]
+    fn a_forced_v1_agent_with_a_native_v2_key_carries_both_warnings() {
+        let doc = "---\nname: a\ndescription: d\ntools: Read\nmetadata:\n  native.opencode.permissions: |\n    - {action: read, resource: '*', effect: ask}\n  native.opencode.options.x: y\n---\nb\n";
+        let out = render(doc, &native_ctx(None));
+        assert!(
+            out.warnings.contains(&V2_NATIVE_WARNING.to_string()),
+            "{:?}",
+            out.warnings
+        );
+        assert!(
+            out.warnings
+                .iter()
+                .any(|w| w.contains("'native.opencode.options' is an OpenCode V1 field")),
+            "{:?}",
+            out.warnings
+        );
+    }
+
+    #[test]
+    fn a_native_v1_key_forces_the_v1_render_with_a_warning() {
+        for key in ["permission", "permission.question"] {
+            let doc =
+                format!("---\nname: a\ndescription: d\ntools: Read\nmetadata:\n  native.opencode.{key}: ask\n---\nb\n");
+            let ctx = RenderContext {
+                native_active: true,
+                ..RenderContext::default()
+            };
+            let out = render(&doc, &ctx);
+            assert!(!out.document.contains("permissions:"), "{key}: {}", out.document);
+            assert!(out.document.contains("permission:"), "{key}: {}", out.document);
+            assert!(
+                out.warnings.contains(
+                    &"agent 'a': native key 'native.opencode.permission' is an OpenCode V1 field, so this agent is written in the V1 format".to_string()
+                ),
+                "{key}: {:?}",
+                out.warnings
+            );
+        }
+    }
+
+    #[test]
+    fn v2_renames_disable_and_drops_v1_only_fields() {
+        let doc = "---\nname: a\ndescription: d\ntools: Read\nmetadata:\n  opencode.disable: \"true\"\n  opencode.temperature: \"0.2\"\n  opencode.top-p: \"0.9\"\n  opencode.prompt: p\n  opencode.color: primary\n  opencode.hidden: \"true\"\n---\nb\n";
+        let out = render(doc, &RenderContext::default());
+        assert!(
+            out.document.contains("disabled: true") && out.document.contains("hidden: true"),
+            "{}",
+            out.document
+        );
+        for v1 in [
+            "disable:",
+            "temperature",
+            "top_p",
+            "prompt:",
+            "color",
+            "permission:",
+            "maxSteps",
+            "tools:",
+            "options:",
+        ] {
+            assert!(!out.document.contains(v1), "{v1} in {}", out.document);
+        }
+        for expected in [
+            "agent 'a': 'opencode.temperature' has no effect in the OpenCode V2 format and is left out; set it on a model variant",
+            "agent 'a': 'opencode.top-p' has no effect in the OpenCode V2 format and is left out; set it on a model variant",
+            "agent 'a': 'opencode.prompt' is left out of the OpenCode V2 format; the agent body is the system prompt",
+            "agent 'a': 'opencode.color' must be '#RRGGBB' in the OpenCode V2 format; dropped",
+        ] {
+            assert!(
+                out.warnings.iter().any(|w| w == expected),
+                "{expected}: {:?}",
+                out.warnings
+            );
+        }
+    }
+
+    #[test]
+    fn kilo_block_and_warnings_stay_v1() {
+        let (kilo, warnings) = derive_permission("rev", "Read, LSP, Bash(x)", ClientTarget::Kilo, FormatGeneration::V1);
+        assert!(kilo.is_some());
+        assert_eq!(
+            warnings,
+            vec![
+                "agent 'rev': tool entry 'Bash(x)' is not translated; 'bash' stays denied for kilo, set 'native.kilo.permission.bash' to allow it".to_string()
+            ]
+        );
     }
 
     #[test]
@@ -934,6 +1325,7 @@ mod tests {
         let ctx = RenderContext {
             options: crate::install::native::RenderVendorOptions {
                 derive_permission: Some(false),
+                ..Default::default()
             },
             ..RenderContext::default()
         };
@@ -979,7 +1371,7 @@ mod tests {
     }
 
     fn derived(tools: &str) -> (Vec<(String, String)>, Vec<String>) {
-        let (block, warnings) = derive_permission("rev", tools, ClientTarget::OpenCode);
+        let (block, warnings) = derive_permission("rev", tools, ClientTarget::OpenCode, FormatGeneration::V1);
         let rows = match block {
             Some(serde_yaml::Value::Mapping(m)) => m
                 .iter()
@@ -1068,7 +1460,12 @@ mod tests {
     #[test]
     fn a_parameterized_mcp_entry_is_not_widened_into_a_grant() {
         for client in [ClientTarget::OpenCode, ClientTarget::Kilo] {
-            let (block, warnings) = derive_permission("rev", "mcp__srv__tool(filter), mcp__srv(filter)", client);
+            let (block, warnings) = derive_permission(
+                "rev",
+                "mcp__srv__tool(filter), mcp__srv(filter)",
+                client,
+                FormatGeneration::V1,
+            );
             let Some(serde_yaml::Value::Mapping(block)) = block else {
                 panic!("a block derives for {client}");
             };
@@ -1109,6 +1506,7 @@ mod tests {
             "rev",
             "Read, mcp__doom__loop, mcp__external__directory",
             ClientTarget::Kilo,
+            FormatGeneration::V1,
         );
         let Some(serde_yaml::Value::Mapping(block)) = block else {
             panic!("a block derives for kilo");
@@ -1128,7 +1526,7 @@ mod tests {
     #[test]
     fn a_blank_tools_list_derives_nothing() {
         assert_eq!(
-            derive_permission("rev", " , ,", ClientTarget::OpenCode),
+            derive_permission("rev", " , ,", ClientTarget::OpenCode, FormatGeneration::V1),
             (None, Vec::new())
         );
     }
@@ -1147,7 +1545,7 @@ mod tests {
             .collect();
         assert_eq!(order, expected);
         assert_eq!(keys(&rows)[0], "*");
-        let (kilo, _) = derive_permission("rev", "Read", ClientTarget::Kilo);
+        let (kilo, _) = derive_permission("rev", "Read", ClientTarget::Kilo, FormatGeneration::V1);
         let kilo = serde_yaml::to_string(&kilo).unwrap();
         assert!(!kilo.contains("external_directory"), "{kilo}");
         assert!(kilo.contains("doom_loop: ask"), "{kilo}");
@@ -1169,7 +1567,7 @@ mod tests {
     fn agent_index_vendor_model_overrides_common_silently() {
         let doc = "---\nname: code-reviewer\ndescription: d\nmodel: sonnet\nmetadata:\n  opencode.model: anthropic/claude-sonnet-4-5\n  opencode.mode: subagent\n  opencode.temperature: \"0.2\"\n---\nbody\n";
         let out = OpenCodeVendor
-            .agent_index(&parsed_agent(doc), "p", &RenderContext::default())
+            .agent_index(&parsed_agent(doc), "p", &ctx_format(Some(FormatGeneration::V1)))
             .unwrap()
             .unwrap();
         assert!(out.document.contains("model: anthropic/claude-sonnet-4-5"));
@@ -1288,7 +1686,7 @@ mod tests {
         let doc = "---\nname: a\ndescription: d\nmetadata:\n  opencode.color: primary\n---\nbody\n";
         let parsed = crate::skill::AgentFrontmatter::parse_doc(doc, Path::new("a.md")).unwrap();
         let out = OpenCodeVendor
-            .agent_index(&parsed, "p", &RenderContext::default())
+            .agent_index(&parsed, "p", &ctx_format(Some(FormatGeneration::V1)))
             .unwrap()
             .unwrap();
         assert!(out.document.contains("color: primary"), "{}", out.document);

@@ -279,9 +279,17 @@ rich native agent frontmatter. Every row maps from the
 | `opencode.color` | `color` | string | A six-digit hex color such as `#FF5733`, or a theme color: `primary`, `secondary`, `accent`, `success`, `warning`, `error`, `info`. grim validates the value at install time and drops it with a warning instead of writing a config OpenCode would reject in its entirety |
 
 `permission` (an object) and the deprecated object-valued `tools` map are
-not in this registry. grim derives `permission` from the common `tools` field
-instead, see [Derived OpenCode and Kilo permissions][derived-permission], and
-`native.opencode.permission.<key>` edits that block.
+not in this registry. grim derives the `permissions` list (or, under
+`options.vendors.opencode.format = "v1"`, the `permission` block) from the
+common `tools` field instead, see [Derived OpenCode and Kilo
+permissions][derived-permission]. `native.opencode.permissions` replaces the
+list, and `native.opencode.permission.<key>` edits the V1 block.
+
+In the default V2 format, `opencode.disable` is written as `disabled`,
+`opencode.temperature`, `opencode.top-p` and `opencode.prompt` are left out
+with a warning, and an `opencode.color` that is not `#RRGGBB` is dropped with a
+warning. `options.vendors.opencode.format = "v1"` keeps all four as listed
+above.
 
 ## The copilot.* agent registry {#copilot-agent-registry}
 
@@ -363,7 +371,8 @@ projectable, mapped from `GEMINI_AGENT_FIELDS` in
 [Kilo][kilo-agents-docs] agents use OpenCode's agent format, so they render
 the same way. The file name is the agent name, so the `name` field is
 dropped. Kilo derives a `permission` block from the common `tools` field, as
-OpenCode does but without `external_directory`. Set
+OpenCode does under `format = "v1"` but without `external_directory`. The
+`format` key does not apply to Kilo. Set
 `options.vendors.kilo.derive_permission = false` to opt out. See
 [Derived OpenCode and Kilo permissions][derived-permission].
 
@@ -782,7 +791,7 @@ and warns, because search reads the artifact's own description.
 ### The merge {#native-merge}
 
 grim builds the client's frontmatter in this order: the common fields, the
-typed keys, the [derived permission block][derived-permission], then native keys.
+typed keys, the [derived permission list or block][derived-permission], then native keys.
 Native keys apply shortest path first, and ties break on the key text. A key
 replaces the value at its path in place, or appends it when the path is new.
 The result depends only on the set of keys, never on their order in the file.

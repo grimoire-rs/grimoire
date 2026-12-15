@@ -644,7 +644,8 @@ exclusions are what keep 1.x able to move at all:
 - **[Native vendor keys](#unstable-native-keys).** The `native.<client>.<path>`
   authoring surface of skills, rules and agents, its consent class tables and
   the `[options.experimental] native_keys` key are Unstable until 1.0. So are
-  the bytes of the derived OpenCode and Kilo `permission` block. Two upgrade
+  the bytes of the derived OpenCode and Kilo `permission` block and of the
+  OpenCode `permissions` list, and the `format` key. Two upgrade
   residuals and one security tightening that departs from the freeze sit beside
   them.
 
@@ -811,8 +812,10 @@ It is Unstable until 1.0, so a minor release may change:
 - the class tables, which sort every field into `harmless`, `command-running`
   or `unknown`,
 - the `[options.experimental] native_keys` key and its consent behaviour,
-- the derived `permission` block of OpenCode and Kilo agents, and the
-  `options.vendors.<name>.derive_permission` key,
+- the derived `permission` block of OpenCode and Kilo agents, the derived
+  `permissions` list of OpenCode agents, and the
+  `options.vendors.<name>.derive_permission` and
+  `options.vendors.<name>.format` keys,
 - the texts of every build and install warning.
 
 The basis for changing generated file contents is

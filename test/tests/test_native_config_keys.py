@@ -14,6 +14,7 @@ from src.helpers import write_config
 from src.registry import fetch_manifest
 
 DERIVE_KEY = "options.vendors.{}.derive_permission"
+FORMAT_KEY = "options.vendors.{}.format"
 NATIVE_KEYS_KEY = "options.experimental.native_keys"
 
 
@@ -60,6 +61,62 @@ def test_derive_permission_row_listed_once_the_vendor_is_named(
     rows = {r["key"]: r for r in runner.json("config", "list", "--all")["items"]}
     assert key in rows, f"config list --all must carry {key}; got {sorted(rows)}"
     assert rows[key]["type"] == "boolean"
+
+
+def test_format_set_get_round_trip_on_opencode(grim_at, project_dir: Path) -> None:
+    write_config(project_dir)
+    runner = grim_at(project_dir)
+    key = FORMAT_KEY.format("opencode")
+    runner.run("config", "set", key, "v2")
+    got = runner.run("config", "get", key)
+    assert got.stdout.strip() == "v2", got.stdout
+
+
+def test_format_outside_the_closed_set_exits_65(grim_at, project_dir: Path) -> None:
+    write_config(project_dir)
+    result = grim_at(project_dir).run(
+        "config", "set", FORMAT_KEY.format("opencode"), "v3", check=False
+    )
+    assert result.returncode == 65, (
+        f"format v3 must exit 65, got {result.returncode}; "
+        f"stderr: {result.stderr.strip()}"
+    )
+
+
+def test_format_refused_on_a_client_without_generations(
+    grim_at, project_dir: Path
+) -> None:
+    write_config(project_dir)
+    result = grim_at(project_dir).run(
+        "config", "set", FORMAT_KEY.format("kilo"), "v1", check=False
+    )
+    assert result.returncode == 65, (
+        f"format on kilo must exit 65, got {result.returncode}; "
+        f"stderr: {result.stderr.strip()}"
+    )
+
+
+def test_format_hand_written_on_a_client_without_generations_exits_78(
+    grim_at, project_dir: Path
+) -> None:
+    cfg = write_config(project_dir)
+    with cfg.open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write('\n[options.vendors.kilo]\nformat = "v1"\n')
+    result = grim_at(project_dir).run("config", "list", check=False)
+    assert result.returncode == 78, (
+        f"a hand-written format on kilo must exit 78, "
+        f"got {result.returncode}; stderr: {result.stderr.strip()}"
+    )
+
+
+def test_format_row_listed_once_the_vendor_is_named(grim_at, project_dir: Path) -> None:
+    write_config(project_dir)
+    runner = grim_at(project_dir)
+    key = FORMAT_KEY.format("opencode")
+    runner.run("config", "set", key, "v1")
+    rows = {r["key"]: r for r in runner.json("config", "list", "--all")["items"]}
+    assert key in rows, f"config list --all must carry {key}; got {sorted(rows)}"
+    assert rows[key]["type"] == "string"
 
 
 def test_contract_wave_names(

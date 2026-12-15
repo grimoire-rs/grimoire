@@ -2424,6 +2424,9 @@ fn render_config(
         if let Some(api) = &vendor.plugin_api {
             let _ = writeln!(out, "plugin_api = {}", toml::Value::String(api.clone()));
         }
+        if let Some(format) = &vendor.format {
+            let _ = writeln!(out, "format = {}", toml::Value::String(format.clone()));
+        }
         if let Some(derive) = vendor.derive_permission {
             let _ = writeln!(out, "derive_permission = {derive}");
         }
@@ -4496,6 +4499,26 @@ mod tests {
             "a meaningful entry round-trips; a default-only one is not written"
         );
         assert_eq!(cfg.options.vendors["cursor"].shared_skills, Some(true));
+    }
+
+    #[test]
+    fn rewrite_keeps_format() {
+        use crate::config::declaration::VendorOptions;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("grimoire.toml");
+        let set = DesiredSet::from_parts(BTreeMap::new(), BTreeMap::new());
+        let mut opts = ConfigOptions::default();
+        opts.vendors.insert(
+            "opencode".to_string(),
+            VendorOptions {
+                format: Some("v1".to_string()),
+                ..Default::default()
+            },
+        );
+        write_config(&path, &opts, &[], &set).unwrap();
+        let body = std::fs::read_to_string(&path).unwrap();
+        let cfg = ProjectConfig::from_toml_str(&body).expect("re-serialized config must parse");
+        assert_eq!(cfg.options.vendors["opencode"].format.as_deref(), Some("v1"), "{body}");
     }
 
     #[test]

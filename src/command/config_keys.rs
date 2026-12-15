@@ -492,6 +492,21 @@ pub const VENDOR_PLUGIN_API: KeySpec = KeySpec {
     section: ConfigSection::Vendors,
 };
 
+/// The config format generation, `options.vendors.<name>.format`.
+///
+/// Dynamic like [`VENDOR_SHARED_SKILLS`]. A string with the closed value set
+/// `{v1, v2}` checked at set and load time, and only under `opencode`.
+pub const VENDOR_FORMAT: KeySpec = KeySpec {
+    key: "options.vendors.<name>.format",
+    value_type: ValueType::String { default: None },
+    title: "Config format generation",
+    description: "Names the config format generation grim writes for this client. Only `opencode` \
+                   has more than one, `v1` and `v2`. Unset means the newest generation grim \
+                   renders, which a later grim release may move. Set `v1` for an OpenCode 1.x client.",
+    constraints: None,
+    section: ConfigSection::Vendors,
+};
+
 /// The permission-derivation opt-out, `options.vendors.<name>.derive_permission`.
 ///
 /// Dynamic like [`VENDOR_SHARED_SKILLS`]. The default is `None`: unset derives
@@ -509,6 +524,9 @@ pub const VENDOR_DERIVE_PERMISSION: KeySpec = KeySpec {
 
 /// The field name of [`VENDOR_DERIVE_PERMISSION`].
 pub const VENDOR_DERIVE_PERMISSION_FIELD_NAME: &str = "derive_permission";
+
+/// The field name of [`VENDOR_FORMAT`].
+pub const VENDOR_FORMAT_FIELD_NAME: &str = "format";
 
 /// The field name of [`VENDOR_PLUGIN_API`].
 pub const VENDOR_PLUGIN_API_FIELD_NAME: &str = "plugin_api";
@@ -676,6 +694,7 @@ pub fn valid_keys() -> String {
         .chain(registry)
         .chain(std::iter::once(VENDOR_SHARED_SKILLS.key))
         .chain(std::iter::once(VENDOR_PLUGIN_API.key))
+        .chain(std::iter::once(VENDOR_FORMAT.key))
         .chain(std::iter::once(VENDOR_DERIVE_PERMISSION.key))
         .chain(plugin)
         .collect::<Vec<_>>()
@@ -716,6 +735,7 @@ mod tests {
             .chain(RegistryField::ALL.iter().map(|f| f.spec()))
             .chain(std::iter::once(&VENDOR_SHARED_SKILLS))
             .chain(std::iter::once(&VENDOR_PLUGIN_API))
+            .chain(std::iter::once(&VENDOR_FORMAT))
             .chain(std::iter::once(&VENDOR_DERIVE_PERMISSION))
             .chain(PluginField::ALL.iter().map(|f| f.spec()));
         for spec in specs {
@@ -940,6 +960,7 @@ mod tests {
                 VendorOptions {
                     shared_skills: Some(true),
                     plugin_api: Some("v2".to_string()),
+                    format: Some("v2".to_string()),
                     derive_permission: Some(false),
                 },
             )]
@@ -970,6 +991,7 @@ mod tests {
             vendor_keys,
             BTreeSet::from([
                 "options.vendors.claude.derive_permission".to_string(),
+                "options.vendors.claude.format".to_string(),
                 "options.vendors.claude.plugin_api".to_string(),
                 "options.vendors.claude.shared_skills".to_string(),
             ]),
@@ -993,6 +1015,7 @@ mod tests {
         let value = serde_json::to_value(VendorOptions {
             shared_skills: Some(true),
             plugin_api: Some("v2".to_string()),
+            format: Some("v2".to_string()),
             derive_permission: Some(false),
         })
         .expect("VendorOptions must serialize");
@@ -1007,6 +1030,7 @@ mod tests {
             BTreeSet::from([
                 VENDOR_FIELD_NAME.to_string(),
                 VENDOR_PLUGIN_API_FIELD_NAME.to_string(),
+                VENDOR_FORMAT_FIELD_NAME.to_string(),
                 VENDOR_DERIVE_PERMISSION_FIELD_NAME.to_string(),
             ]),
             "every VendorOptions field must have exactly one spec, and vice versa"
@@ -1329,6 +1353,14 @@ mod tests {
             VENDOR_PLUGIN_API.value_type,
             unwrap_nullable(&schema, api_node),
             VENDOR_PLUGIN_API.key,
+        );
+
+        let format_node = &vendor_options["properties"][VENDOR_FORMAT_FIELD_NAME];
+        assert_description_prefix(format_node, VENDOR_FORMAT.description, VENDOR_FORMAT.key);
+        assert_schema_type_matches(
+            VENDOR_FORMAT.value_type,
+            unwrap_nullable(&schema, format_node),
+            VENDOR_FORMAT.key,
         );
 
         let derive_node = &vendor_options["properties"][VENDOR_DERIVE_PERMISSION_FIELD_NAME];
