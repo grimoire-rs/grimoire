@@ -3112,7 +3112,9 @@ added trailing newline — so it pipes.
 A `--vendor` projection renders with the scope's
 [`[options.vendors.<name>]`](./configuration.md#options-vendors) table, as
 `grim install` does. With `derive_permission = false`, an OpenCode or Kilo
-agent previews with no derived `permission` block.
+agent previews with no derived permission list or block. With
+`options.vendors.opencode.format = "v1"`, an OpenCode agent previews the V1
+`permission` block instead of the V2 `permissions` list.
 
 An MCP server fetched with `--vendor copilot` at project scope previews one
 entry only: the VS Code `.vscode/mcp.json` one. `grim install` also writes

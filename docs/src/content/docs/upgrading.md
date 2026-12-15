@@ -23,6 +23,63 @@ and [a top-level agent key that runs commands needs consent](#upgrade-agent-keys
 on Claude Code and Qoder, a security tightening. [Native keys and OpenCode
 permissions](#upgrade-native-keys) add a derived `permission` block, and
 [the TUI shows a bundle's update on the bundle row](#tui-bundle-row).
+After 0.17.2, [OpenCode agents install in the V2 format](#upgrade-opencode-v2-agents)
+by default, which OpenCode 1.x ignores.
+
+## OpenCode agents install in the V2 format {#upgrade-opencode-v2-agents}
+
+After 0.17.2, grim writes OpenCode agents in OpenCode's V2 frontmatter format
+by default. Before, it wrote the V1 format. OpenCode 1.x ignores the V2 format,
+so on 1.x an agent that installs with the new default runs without its
+permissions: a derived `permissions` key reaches 1.x as a model option and
+restricts nothing. OpenCode 2.x reads it. Kilo is unchanged and still gets the
+`permission` block.
+
+If you run OpenCode 1.x, pin the earlier format:
+
+```sh
+grim config set options.vendors.opencode.format v1
+```
+
+`v1` keeps the previous output byte for byte. `v2` keeps the new format and
+silences the warning below. Leave the key unset to follow the newest format grim
+renders, which a later release may move again. See [the `format`
+key](./configuration.md#options-vendors).
+
+### It acts at the next materialization {#upgrade-opencode-v2-materialization}
+
+An installed agent keeps its bytes, and `grim status` reads it `installed`,
+until grim next writes it. That is `grim update <name>` after the publisher
+releases a new version, or removing the file and running `grim install`, as for
+the [derived block](#upgrade-derived-permission). Set `format` before that
+happens if you run 1.x.
+
+### One warning per run {#upgrade-opencode-v2-warning}
+
+While `format` is unset, a run that writes an OpenCode agent with a
+`permissions` list prints this once:
+
+```text
+OpenCode agents are written in the V2 format, which OpenCode 1.x ignores: on 1.x they run without their permissions. Set options.vendors.opencode.format to "v1" for a 1.x client, or to "v2" to silence this warning
+```
+
+It changes no exit code. Setting `format` to either value ends it.
+
+### Fields the V2 format leaves out {#upgrade-opencode-v2-fields}
+
+- `opencode.disable` is written as `disabled`.
+- `opencode.temperature`, `opencode.top-p` and `opencode.prompt` are left out,
+  each with a warning.
+- An `opencode.color` that is not `#RRGGBB` is dropped with a warning.
+- The V2 list has no `list`, `lsp` or `doom_loop` action. A listed `LSP` tool
+  warns, and so does `LS` without `Read`.
+
+An agent with a native key under a V1-only field (`permission`, `tools`,
+`temperature`, `top_p`, `prompt`, `disable`, `maxSteps` or `options`) is written
+in the V1 format, with a warning, so `native.opencode.permission.<key>` keeps
+working as before. The [agents page](./agents.md#derived-permission-v2) has the
+full mapping. An older grim exits `78` on a `format` key, so set it in the
+global config only once no older grim runs.
 
 ## The TUI shows a bundle's update on the bundle row {#tui-bundle-row}
 

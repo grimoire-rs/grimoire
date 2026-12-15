@@ -428,12 +428,28 @@ def test_build_warns_when_a_native_key_sets_a_typed_field(
 
 
 def test_build_warns_about_an_opencode_two_field(grim_at, project_dir: Path) -> None:
-    path = _source(project_dir, "agent", {"native.opencode.permissions": "x: 1"})
+    path = _source(
+        project_dir,
+        "agent",
+        {"native.opencode.permissions": "x: 1", "native.opencode.permission": "y: 1"},
+    )
 
     result = grim_at(project_dir).run("build", str(path), "--kind", "agent")
 
     assert result.returncode == 0
     assert "OpenCode 2.x" in result.stderr, result.stderr
+
+
+def test_build_is_silent_about_a_lone_opencode_v2_key(
+    grim_at, project_dir: Path
+) -> None:
+    # Default format is V2, so `permissions` alone is the format grim writes.
+    path = _source(project_dir, "agent", {"native.opencode.permissions": "x: 1"})
+
+    result = grim_at(project_dir).run("build", str(path), "--kind", "agent")
+
+    assert result.returncode == 0
+    assert "OpenCode 2.x" not in result.stderr, result.stderr
 
 
 def test_release_dry_run_reports_native_fields(

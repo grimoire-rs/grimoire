@@ -78,7 +78,7 @@
 //! which grim already supports as a separate client. If the two ever converge
 //! on a shared directory, that is a collision to catch before it ships.
 
-use crate::install::native::RenderContext;
+use crate::install::native::{FormatGeneration, RenderContext};
 use std::path::{Path, PathBuf};
 
 use crate::config::scope::ConfigScope;
@@ -301,6 +301,7 @@ impl Vendor for KiloVendor {
             projection.cleaned.name.as_str(),
             projection.cleaned.tools.as_deref(),
             ClientTarget::Kilo,
+            FormatGeneration::V1,
             ctx,
             &projection.native,
             &mut warnings,

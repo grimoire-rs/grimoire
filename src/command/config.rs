@@ -33,7 +33,8 @@ use crate::lock::file_lock::ConfigFileLock;
 use super::add::{read_plugin_table, write_config_with_plugin};
 use super::config_keys::{
     ConfigKey, KeySpec, PluginField, RegistryField, VENDOR_DERIVE_PERMISSION, VENDOR_DERIVE_PERMISSION_FIELD_NAME,
-    VENDOR_FIELD_NAME, VENDOR_PLUGIN_API, VENDOR_PLUGIN_API_FIELD_NAME, VENDOR_SHARED_SKILLS,
+    VENDOR_FIELD_NAME, VENDOR_FORMAT, VENDOR_FORMAT_FIELD_NAME, VENDOR_PLUGIN_API, VENDOR_PLUGIN_API_FIELD_NAME,
+    VENDOR_SHARED_SKILLS,
 };
 use super::scope_resolution::{self, lockable_config_path};
 
@@ -316,6 +317,8 @@ pub(crate) enum ParsedKey {
     VendorField { vendor: String },
     /// `options.vendors.<name>.plugin_api`, the host declaration.
     VendorPluginApi { vendor: String },
+    /// `options.vendors.<name>.format`, the config format generation.
+    VendorFormat { vendor: String },
     /// `options.vendors.<name>.derive_permission`, the permission-derivation opt-out.
     VendorDerivePermission { vendor: String },
 }
@@ -334,16 +337,17 @@ pub(crate) fn parse_key(key: &str) -> anyhow::Result<ParsedKey> {
         // vector, the same one `ClientsInvalid::ControlChar` guards against.
         let Some((vendor, field)) = rest.rsplit_once('.') else {
             return Err(super::config_usage(format!(
-                "no vendor field specified for '{}'; use options.vendors.<name>.{VENDOR_FIELD_NAME}, options.vendors.<name>.{VENDOR_PLUGIN_API_FIELD_NAME} or options.vendors.<name>.{VENDOR_DERIVE_PERMISSION_FIELD_NAME}",
+                "no vendor field specified for '{}'; use options.vendors.<name>.{VENDOR_FIELD_NAME}, options.vendors.<name>.{VENDOR_PLUGIN_API_FIELD_NAME}, options.vendors.<name>.{VENDOR_FORMAT_FIELD_NAME} or options.vendors.<name>.{VENDOR_DERIVE_PERMISSION_FIELD_NAME}",
                 rest.escape_debug()
             )));
         };
         if field != VENDOR_FIELD_NAME
             && field != VENDOR_PLUGIN_API_FIELD_NAME
+            && field != VENDOR_FORMAT_FIELD_NAME
             && field != VENDOR_DERIVE_PERMISSION_FIELD_NAME
         {
             return Err(super::config_usage(format!(
-                "unknown vendor field '{}'; valid fields: {VENDOR_FIELD_NAME}, {VENDOR_PLUGIN_API_FIELD_NAME}, {VENDOR_DERIVE_PERMISSION_FIELD_NAME}",
+                "unknown vendor field '{}'; valid fields: {VENDOR_FIELD_NAME}, {VENDOR_PLUGIN_API_FIELD_NAME}, {VENDOR_FORMAT_FIELD_NAME}, {VENDOR_DERIVE_PERMISSION_FIELD_NAME}",
                 field.escape_debug()
             )));
         }
@@ -355,6 +359,7 @@ pub(crate) fn parse_key(key: &str) -> anyhow::Result<ParsedKey> {
         return Ok(match field {
             VENDOR_FIELD_NAME => ParsedKey::VendorField { vendor },
             VENDOR_PLUGIN_API_FIELD_NAME => ParsedKey::VendorPluginApi { vendor },
+            VENDOR_FORMAT_FIELD_NAME => ParsedKey::VendorFormat { vendor },
             _ => ParsedKey::VendorDerivePermission { vendor },
         });
     }
@@ -497,6 +502,10 @@ fn vendor_plugin_api_value(vendor: &str, options: &ConfigOptions) -> Option<Stri
     options.vendors.get(vendor).and_then(|v| v.plugin_api.clone())
 }
 
+fn vendor_format_value(vendor: &str, options: &ConfigOptions) -> Option<String> {
+    options.vendors.get(vendor).and_then(|v| v.format.clone())
+}
+
 fn vendor_derive_permission_value(vendor: &str, options: &ConfigOptions) -> Option<String> {
     options
         .vendors
@@ -515,6 +524,7 @@ fn get_value(
         ParsedKey::Fixed(k) => fixed_value(*k, options),
         ParsedKey::VendorField { vendor } => vendor_value(vendor, options),
         ParsedKey::VendorPluginApi { vendor } => vendor_plugin_api_value(vendor, options),
+        ParsedKey::VendorFormat { vendor } => vendor_format_value(vendor, options),
         ParsedKey::VendorDerivePermission { vendor } => vendor_derive_permission_value(vendor, options),
         ParsedKey::RegistryAlias { alias } => {
             return Err(super::config_usage(format!(
@@ -904,6 +914,11 @@ pub(crate) fn apply_set(
             options.vendors.entry(vendor.clone()).or_default().plugin_api = Some(value_str.to_string());
             Ok(value_str.to_string())
         }
+        ParsedKey::VendorFormat { vendor } => {
+            crate::config::project_config::check_format(vendor, value_str).map_err(super::config_value)?;
+            options.vendors.entry(vendor.clone()).or_default().format = Some(value_str.to_string());
+            Ok(value_str.to_string())
+        }
         ParsedKey::VendorDerivePermission { vendor } => {
             let derive = parse_bool(
                 value_str,
@@ -1086,6 +1101,15 @@ pub(crate) fn apply_unset(
             }
             Ok(())
         }
+        ParsedKey::VendorFormat { vendor } => {
+            if let Some(entry) = options.vendors.get_mut(vendor) {
+                entry.format = None;
+                if *entry == crate::config::declaration::VendorOptions::default() {
+                    options.vendors.remove(vendor);
+                }
+            }
+            Ok(())
+        }
         ParsedKey::VendorDerivePermission { vendor } => {
             if let Some(entry) = options.vendors.get_mut(vendor) {
                 entry.derive_permission = None;
@@ -1247,6 +1271,14 @@ pub(crate) fn collect_entries(all: bool, options: &ConfigOptions, registries: &[
                 format!("options.vendors.{name}.{VENDOR_PLUGIN_API_FIELD_NAME}"),
                 api,
                 &VENDOR_PLUGIN_API,
+            ));
+        }
+        let format = vendor_format_value(name, options);
+        if format.is_some() || all {
+            entries.push(entry(
+                format!("options.vendors.{name}.{VENDOR_FORMAT_FIELD_NAME}"),
+                format,
+                &VENDOR_FORMAT,
             ));
         }
         let derive = vendor_derive_permission_value(name, options);
@@ -3472,6 +3504,32 @@ mod tests {
         let wrong_client = parse_key("options.vendors.claude.plugin_api").unwrap();
         apply_set(&wrong_client, "v2", &mut options, &mut registries, &Invocation::WALKED)
             .expect_err("only opencode accepts plugin_api");
+        apply_unset(&key, &mut options, &mut registries, &Invocation::WALKED).unwrap();
+        assert!(options.vendors.is_empty(), "an emptied entry is dropped");
+    }
+
+    #[test]
+    fn format_set_get_unset_round_trip() {
+        let key = parse_key("options.vendors.opencode.format").unwrap();
+        let mut options = fresh_options();
+        let mut registries: Vec<RegistryConfig> = vec![];
+        assert_eq!(
+            get_value(&key, &options, &registries, &Invocation::WALKED).unwrap(),
+            None
+        );
+        apply_set(&key, "v2", &mut options, &mut registries, &Invocation::WALKED).unwrap();
+        assert_eq!(options.vendors["opencode"].format.as_deref(), Some("v2"));
+        assert!(
+            collect_entries(false, &options, &registries)
+                .iter()
+                .any(|e| e.key == "options.vendors.opencode.format" && e.value.as_deref() == Some("v2"))
+        );
+        apply_set(&key, "v1", &mut options, &mut registries, &Invocation::WALKED).unwrap();
+        assert_eq!(options.vendors["opencode"].format.as_deref(), Some("v1"));
+        apply_set(&key, "v3", &mut options, &mut registries, &Invocation::WALKED).expect_err("v3 is outside the set");
+        let wrong_client = parse_key("options.vendors.kilo.format").unwrap();
+        apply_set(&wrong_client, "v1", &mut options, &mut registries, &Invocation::WALKED)
+            .expect_err("only opencode accepts format");
         apply_unset(&key, &mut options, &mut registries, &Invocation::WALKED).unwrap();
         assert!(options.vendors.is_empty(), "an emptied entry is dropped");
     }

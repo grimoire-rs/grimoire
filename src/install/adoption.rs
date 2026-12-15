@@ -16,6 +16,7 @@ use super::install_error::{InstallError, InstallErrorKind};
 use super::install_state::{ClientOutput, InstallRecord, InstallState, entry_value_hash, without_vendor_owned};
 use super::installer::{StagedArtifact, dest_file_name, fetch_verified_layer, stage_locked_artifact_within, target_io};
 use super::materializer::DefaultMaterializer;
+use super::native::FormatGeneration;
 use super::path_anchor::{AnchorError, AnchorRoots, AnchoredPath, Containment};
 use super::target::InstallTarget;
 use super::vendor::McpConfigFormat;
@@ -193,10 +194,32 @@ pub(crate) fn preview_footprint_matches(
     existing_support: Option<&Path>,
     staging: &Path,
 ) -> Result<bool, InstallError> {
-    let would = preview_footprint(client, request, staging)?;
     let dest = request.dest;
     let current = footprint_hash_for_kind(request.kind, dest, existing_support).map_err(|e| target_io(dest, e))?;
-    Ok(current == would)
+    matches_either_generation(client, request, staging, &current)
+}
+
+/// Whether `current` equals the preview of `request`, or for an OpenCode agent
+/// the preview under the other format generation: a file written before the
+/// format moved is still grim's own output.
+fn matches_either_generation(
+    client: ClientTarget,
+    request: MaterializeRequest<'_>,
+    staging: &Path,
+    current: &Digest,
+) -> Result<bool, InstallError> {
+    if preview_footprint(client, request, staging)? == *current {
+        return Ok(true);
+    }
+    if client != ClientTarget::OpenCode || request.kind != ArtifactKind::Agent {
+        return Ok(false);
+    }
+    let mut other = request;
+    other.render.options.format = Some(match request.render.options.format {
+        Some(FormatGeneration::V1) => FormatGeneration::V2,
+        _ => FormatGeneration::V1,
+    });
+    Ok(preview_footprint(client, other, staging)? == *current)
 }
 
 /// The footprint hash of `request` rendered for `client` into a preview under
@@ -742,9 +765,8 @@ fn matched_footprint(
             .target
             .render_context(spot.client, kind, node.name(), &spot.dest, staged.native_active),
     };
-    let would = preview_footprint(spot.client, request, preview).map_err(|_| Unproven::RenderFailed)?;
     let current = footprint_hash_for_kind(kind, &spot.dest, support).map_err(|_| Unproven::Unreadable)?;
-    if current != would {
+    if !matches_either_generation(spot.client, request, preview, &current).map_err(|_| Unproven::RenderFailed)? {
         return Err(node.differs());
     }
     Ok(current)

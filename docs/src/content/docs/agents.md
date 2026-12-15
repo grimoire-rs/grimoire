@@ -103,7 +103,7 @@ decline.
 | Client | Output | What grim projects |
 |---|---|---|
 | [Claude Code][claude-subagents-docs] | `.md` + YAML frontmatter | the canonical format verbatim — a plain agent installs byte-identical (`generated: false`), no provenance comment; a top-level key that runs commands needs [consent](#verbatim-keys) |
-| [OpenCode][opencode-agents-docs] | `.md`, no frontmatter | `name` dropped (the filename is the identity), `tools` becomes a derived [`permission` block](#derived-permission), `opencode.*` lifted; provenance comment |
+| [OpenCode][opencode-agents-docs] | `.md`, no frontmatter | `name` dropped (the filename is the identity), `tools` becomes a derived [`permissions` list](#derived-permission) (the `permission` block under `format = "v1"`), `opencode.*` lifted; provenance comment |
 | [Copilot CLI][copilot-agents-docs] | `.md` + YAML frontmatter | `tools` emitted as a YAML **list** (an [unverified limit](#tool-limits)), `copilot.*` lifted; provenance comment |
 | [Codex][codex-subagents-docs] | **TOML** (`<name>.toml`) | body → `developer_instructions`, `tools` dropped with a [warning](#tool-limits), `codex.*` lifted; `#` provenance |
 | [Cursor][cursor-subagents-docs] | `.md` + YAML frontmatter | `cursor.*` lifted (`model`, `readonly`, `is_background`), `tools` dropped with a [warning](#tool-limits); provenance comment |
@@ -223,7 +223,7 @@ Neither warning changes an exit code.
 | Clients | What grim writes | Warning |
 |---|---|---|
 | [Claude Code][claude-subagents-docs], [Qoder][qoder-subagents-docs], [Junie][junie-subagents-docs] | the tool list, as a limit | none |
-| [OpenCode][opencode-agents-docs], [Kilo][kilo-agents-docs] | a [derived `permission` block](#derived-permission) | warnings about names that do not translate |
+| [OpenCode][opencode-agents-docs], [Kilo][kilo-agents-docs] | a [derived `permissions` list](#derived-permission) for OpenCode, a `permission` block for Kilo | warnings about names that do not translate |
 | [Codex][codex-subagents-docs], [Cursor][cursor-subagents-docs], [Goose][goose-agents-docs] | nothing: the client has no way to limit tools | `agent '<name>' for <client>: cannot limit tools; installed with every tool` |
 | [Copilot CLI][copilot-agents-docs], [Gemini CLI][gemini-subagents-docs], [Droid][droid-docs], [Antigravity][antigravity-subagents-docs] | the tool names as written | `agent '<name>' for <client>: tool names are passed as written; <client> may not limit them` |
 
@@ -236,11 +236,56 @@ installed without the limit`. At build the line names the clients together.
 ## Derived OpenCode and Kilo permissions {#derived-permission}
 
 [OpenCode][opencode-agents-docs] and [Kilo][kilo-agents-docs] dropped the
-`tools` field in favour of a `permission` block. Grim now derives that block
-from the common `tools`, so a limit you wrote for Claude holds there too. It
-applies at project and global scope, and `tools` itself is still not written.
+`tools` field. Grim derives their replacement from the common `tools`, so a
+limit you wrote for Claude holds there too. It applies at project and global
+scope, and `tools` itself is still not written.
 
-An agent with `tools: Read,Grep` installs for OpenCode with this block:
+The replacement has two shapes. Kilo, and OpenCode with
+`options.vendors.opencode.format` set to `v1`, read a `permission` block.
+OpenCode in its V2 agent format reads a `permissions` list of rules. Grim
+writes the V2 list for OpenCode unless `format` is `v1`, and it may move that
+default again in a later release; an explicit value pins it. Kilo is
+unaffected by the key.
+
+An agent with `tools: Read,Grep` installs for OpenCode with this list:
+
+```yaml
+permissions:
+- action: "*"
+  resource: "*"
+  effect: deny
+- action: read
+  resource: "*"
+  effect: allow
+- action: read
+  resource: "*.env"
+  effect: ask
+- action: read
+  resource: "*.env.*"
+  effect: ask
+- action: read
+  resource: "*.env.example"
+  effect: allow
+- action: grep
+  resource: "*"
+  effect: allow
+- action: todowrite
+  resource: "*"
+  effect: allow
+- action: question
+  resource: "*"
+  effect: allow
+- action: external_directory
+  resource: "*"
+  effect: ask
+```
+
+The catch-all `deny` comes first and the rules after it open what you listed.
+Each translated tool becomes one `*` rule. `read` becomes four, because the
+`.env` patterns match OpenCode's own defaults, so the list does not open a file
+OpenCode would have asked about.
+
+Under `format = "v1"`, and for Kilo, the same agent installs with this block:
 
 ```yaml
 permission:
@@ -259,10 +304,8 @@ permission:
 ```
 
 The catch-all `"*": deny` comes first because the last matching rule wins.
-The `.env` patterns match OpenCode's own defaults for `read`, so the derived
-block does not open a file OpenCode would have asked about.
 
-Grim always adds four keys beyond your list:
+Grim always adds keys beyond your list:
 
 - `todowrite: allow` keeps the todo tool available in sub-sessions.
 - `question: allow` matches Claude, which grants its equivalent unlisted. It
@@ -270,14 +313,39 @@ Grim always adds four keys beyond your list:
 - `external_directory: ask` is OpenCode's default for paths outside the
   project. Without it the catch-all would deny skill files and other
   directories a Claude agent with `Read` can read.
-- `doom_loop: ask` is OpenCode's default.
+- `doom_loop: ask` is OpenCode's default. Only the V1 block carries it.
 
-`list: allow` is added when `read`, `grep` or `glob` is allowed. OpenCode 1.19
-asks no `list` permission yet, so the key is inert and forward-compatible.
+In the V1 block, `list: allow` is added when `read`, `grep` or `glob` is
+allowed. OpenCode 1.19 asks no `list` permission yet, so the key is inert and
+forward-compatible. The V2 list has no `list`, `lsp` or `doom_loop` action, so
+it writes none of them.
 
-The Kilo block is the same without `external_directory`. Kilo drops the
+The Kilo block is the same as the V1 block without `external_directory`. Kilo drops the
 catch-all when it checks that key, so a derived `ask` would only narrow Kilo's
 own allow-list.
+
+### The V2 list and OpenCode 1.x {#derived-permission-v2}
+
+OpenCode 2.x reads the V2 list. OpenCode 1.x does not: it passes the
+`permissions` key through as a model option and applies no restriction, so on
+1.x the agent runs without its permissions. Grim prints one warning per run
+when it writes such an agent while `format` is unset:
+
+```text
+OpenCode agents are written in the V2 format, which OpenCode 1.x ignores: on 1.x they run without their permissions. Set options.vendors.opencode.format to "v1" for a 1.x client, or to "v2" to silence this warning
+```
+
+Set `grim config set options.vendors.opencode.format v1` for a 1.x client, or
+`v2` to keep the list and drop the warning. See [vendor options][config-vendors].
+
+The same format change touches the typed `opencode.*` fields:
+
+- `opencode.disable` is written as `disabled`.
+- `opencode.temperature`, `opencode.top-p` and `opencode.prompt` are left out
+  with a warning. The V2 format has no place for them, and the agent body is
+  the system prompt.
+- An `opencode.color` that is not `#RRGGBB` is dropped with a warning; a theme
+  color name is not accepted in V2.
 
 ### How names translate {#derived-permission-names}
 
@@ -285,11 +353,11 @@ own allow-list.
 |---|---|---|
 | `Read` | `read` | written as the `.env` guard above |
 | `Edit`, `Write`, `NotebookEdit`, `MultiEdit` | `edit` | one key for all four; naming only some warns that the key allows the rest |
-| `Glob`, `Grep`, `LS` | `glob`, `grep`, `list` | |
-| `Bash`, `PowerShell` | `bash` | one key for both; naming only one warns |
+| `Glob`, `Grep`, `LS` | `glob`, `grep`, `list` | V2 has no `list`: `LS` is covered by `read`, and listing `LS` without `Read` warns |
+| `Bash`, `PowerShell` | `bash` (V2 action `shell`) | one key for both; naming only one warns |
 | `WebFetch`, `WebSearch` | `webfetch`, `websearch` | |
-| `Agent`, `Task` | `task` | `Agent(reviewer)` also becomes `task: allow`, since OpenCode has no type list |
-| `Skill`, `LSP`, `TodoWrite`, `AskUserQuestion` | `skill`, `lsp`, `todowrite`, `question` | |
+| `Agent`, `Task` | `task` (V2 action `subagent`) | `Agent(reviewer)` also becomes `task: allow`, since OpenCode has no type list |
+| `Skill`, `LSP`, `TodoWrite`, `AskUserQuestion` | `skill`, `lsp`, `todowrite`, `question` | V2 has no `lsp` action: a listed `LSP` is left out with a warning |
 | `mcp__<server>__<tool>` | `<server>_<tool>` | characters outside letters, digits, `_` and `-` become `_` |
 | `mcp__<server>`, `mcp__<server>__*` | `<server>_*` | the whole server |
 
@@ -298,8 +366,8 @@ Four cases warn and never widen:
 - A name with no OpenCode key is left out: `agent '<name>': tool '<tool>' has
   no opencode permission key; left out`.
 - An entry with a specifier, such as `Bash(git *)`, is not translated. The
-  tool stays denied, and the warning names the `native.opencode.permission.<key>` key that
-  allows it.
+  tool stays denied, and the warning names the key that allows it:
+  `native.opencode.permission.<key>` in V1, `native.opencode.permissions` in V2.
 - An empty `tools` field derives no block: `agent '<name>': 'tools' is empty;
   no permission block is derived`.
 - An `mcp__<server>__<tool>` entry whose key equals one the block sets itself
@@ -308,16 +376,27 @@ Four cases warn and never widen:
 
 ### Override or turn it off {#derived-permission-override}
 
-A [native key](#native-fields) edits the derived block. Setting
-`native.opencode.permission.question` to `deny` changes that one key. Setting
-`native.opencode.permission` itself replaces the whole block, and grim derives
-nothing.
+A [native key](#native-fields) edits the derived output. In V2 the derived
+output is one list, so `native.opencode.permissions` replaces it whole and grim
+derives nothing.
+
+A V1 field is different. An agent with a native key under `permission`,
+`tools`, `temperature`, `top_p`, `prompt`, `disable`, `maxSteps` or `options` is
+written in the V1 format, with a warning, because OpenCode 2.x ignores those
+fields in a V2 file. Then the V1 rules apply, and
+`native.opencode.permission.question` set to `deny` changes that one key.
+Setting `native.opencode.permission` itself replaces the whole block, and grim
+derives nothing.
+
+A native key under one of the V2 fields `permissions`, `request`, `system` or
+`disabled`, set beside a V1-only native key, draws a build warning: OpenCode
+2.x would read that file as V2 and ignore the V1 fields.
 
 A consumer opts out per client with
 `grim config set options.vendors.opencode.derive_permission false`, and
 `options.vendors.kilo.derive_permission` does the same for Kilo. The agent then
-installs without a `permission` block, as before. See [vendor options][config-vendors]. The opt-out acts at the next
-materialization, like the block itself; [Upgrading](./upgrading.md#upgrade-native-keys)
+installs without a permission list or block, as before. See [vendor options][config-vendors]. The opt-out acts at the next
+materialization, like the list itself; [Upgrading](./upgrading.md#upgrade-native-keys)
 says how to trigger one.
 
 ## Native fields {#native-fields}

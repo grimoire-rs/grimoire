@@ -572,6 +572,12 @@ impl ClientTarget {
                 for warning in &rendered.warnings {
                     tracing::warn!("{warning}");
                 }
+                if self == ClientTarget::OpenCode
+                    && render.options.format.is_none()
+                    && super::vendor_opencode::writes_v2_permissions(&rendered.document)
+                {
+                    warn_opencode_one_x_once();
+                }
                 atomic_write(dest, rendered.document.as_bytes()).map_err(|e| target_io(dest, e))?;
                 vec![MaterializedFile {
                     path: dest.to_path_buf(),
@@ -835,6 +841,16 @@ fn hook_cell_probe_entry(tier: HookTier, matcher: Option<&str>) -> HookEntry {
         payload: None,
         policy: None,
         vendor: std::collections::BTreeMap::new(),
+    }
+}
+
+/// Warn once per run that an unpinned OpenCode V2 agent runs unrestricted on 1.x.
+fn warn_opencode_one_x_once() {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        tracing::warn!(
+            "OpenCode agents are written in the V2 format, which OpenCode 1.x ignores: on 1.x they run without their permissions. Set options.vendors.opencode.format to \"v1\" for a 1.x client, or to \"v2\" to silence this warning"
+        );
     }
 }
 

@@ -37,7 +37,7 @@ use crate::skill::rule_frontmatter::ParsedRule;
 use crate::skill::{AgentFrontmatter, RuleFrontmatter, SkillFrontmatter};
 
 use super::client_target::ClientTarget;
-use super::native::{self, NativeKey, NativePhase, RenderContext};
+use super::native::{self, FormatGeneration, NativeKey, NativePhase, RenderContext};
 use super::vendor::{FieldType, KindSupport, KnownField, Vendor};
 
 /// The known tool namespaces a `metadata` key may carry. Keys prefixed
@@ -203,6 +203,14 @@ impl NativeLane {
     /// Whether no native key applies, so the plain render path stays in use.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// The first path segment of the first native key that is one of `names`.
+    pub fn first_segment_in(&self, names: &[&str]) -> Option<&str> {
+        self.entries
+            .iter()
+            .filter_map(|(k, _)| k.path.segments().first().map(String::as_str))
+            .find(|first| names.contains(first))
     }
 
     /// Whether a native key sets exactly `path` (a deeper or shallower path
@@ -1209,7 +1217,11 @@ fn agent_tools_warnings(agent: &AgentFrontmatter) -> Vec<String> {
         return warnings;
     }
     for client in [ClientTarget::OpenCode, ClientTarget::Kilo] {
-        for w in super::vendor_opencode::derive_permission(agent.name.as_str(), tools, client).1 {
+        let generation = match client {
+            ClientTarget::OpenCode => super::vendor_opencode::OPENCODE_DEFAULT_FORMAT,
+            _ => FormatGeneration::V1,
+        };
+        for w in super::vendor_opencode::derive_permission(agent.name.as_str(), tools, client, generation).1 {
             if !warnings.contains(&w) {
                 warnings.push(w);
             }

@@ -199,13 +199,30 @@ client refuses it when the config loads.
 |-------|------|---------|-------------|
 | `plugin_api` | string | unset (V2) | The OpenCode plugin API line. Unset or `"v2"`, OpenCode hosts mods. `"v1"` opts out: OpenCode declines every mod with one warning. Only `v1` and `v2` are valid. |
 
+The `format` field is read for the `opencode` client only. Any other client
+refuses it, and so does a value outside the table: exit 65 from
+`grim config set`, exit 78 when the value was hand-authored.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `format` | string | unset (newest) | The config format generation grim writes for OpenCode agents. `"v2"` writes the V2 `permissions` list and typed fields, `"v1"` keeps the earlier `permission` block. Unset means the newest generation grim renders, which is `v2` and may move in a later grim release. An explicit value pins it. Only `v1` and `v2` are valid. |
+
+Set it with `grim config set options.vendors.opencode.format v1`, which an
+OpenCode 1.x client needs. Unset, grim warns once per run when it writes an
+agent that 1.x would ignore. Kilo keeps the `permission` block whatever this
+key says. See [Derived OpenCode and Kilo permissions](./agents.md#derived-permission-v2).
+The change reaches an installed agent at its next materialization, as
+[Upgrading](./upgrading.md#upgrade-opencode-v2-agents) shows. An older grim
+exits `78` on this key, so set it in the global config only once no older grim
+runs.
+
 The `derive_permission` field is read for the `opencode` and `kilo` clients
 only. Any other client refuses it: exit 65 from `grim config set`, exit 78 when
 the value was hand-authored.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `derive_permission` | boolean | unset (derive) | Unset derives a `permission` block from an agent's `tools`, see [Derived OpenCode and Kilo permissions](./agents.md#derived-permission). `false` installs the agent without one, and `grim fetch --vendor` and the MCP `grim_render` tool show none. |
+| `derive_permission` | boolean | unset (derive) | Unset derives a `permissions` list (OpenCode) or `permission` block (Kilo, or OpenCode with `format = "v1"`) from an agent's `tools`, see [Derived OpenCode and Kilo permissions](./agents.md#derived-permission). `false` installs the agent without one, and `grim fetch --vendor` and the MCP `grim_render` tool show none. |
 
 Set it with `grim config set options.vendors.opencode.derive_permission false`.
 The opt-out acts at the next materialization of each agent, like the block

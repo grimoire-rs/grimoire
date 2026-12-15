@@ -66,7 +66,8 @@ design commitments and rarely move, but "rarely" is not "never": this line
 said *four* while the skill body said *five*, so re-derive the count from
 `grim add --help` rather than trusting either.
 Native vendor keys (`native.<client>.<path>`), their consent classes and the
-derived OpenCode and Kilo `permission` block are Unstable until 1.0 and may
+derived OpenCode `permissions` list, the Kilo `permission` block and the
+`options.vendors.opencode.format` key are Unstable until 1.0 and may
 change in a minor release: re-verify those pages and `native_fields` /
 `clients_skipped` in the JSON reference on each new minor.
 Tier-2 content (flag names, command lifecycles, precedence details)
