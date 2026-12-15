@@ -1701,6 +1701,14 @@ A recorded output whose file was **deleted** out from under grim is not one of
 them: `outputs_pending` reads the install record, not the filesystem, so that
 entry reads `state: missing` instead.
 
+A client is also left out while the install gate refuses a hook for it. The
+`arming[].cause` is then `feature-flag-off`, `workspace-not-consented`,
+`consent-drifted`, `insecure-transport` or `binding-name-reserved`. `grim install`
+writes nothing for that client, so nothing is pending. Once the gate clears,
+the client is listed again until `grim install` runs. Every other cause
+leaves `outputs_pending` as before, because an install still writes the
+hook's payload.
+
 This is *materialization drift*, and it is the one kind of drift no other
 field could see: the artifact is byte-intact at the locked pin, so `state`
 correctly reads `installed` while an install still has files to write. Unlike
@@ -1929,10 +1937,10 @@ this order and taking the first that matches: `stale`, `missing`,
 
 | State | Meaning | Remedy |
 |---|---|---|
-| `installed` | Locked, an install record exists, every present output matches its recorded hash, and the recorded source content equals the lock's. A node whose files differ from its record, or that has no record, also reads `installed` when [adoption](#status-adoption) proves its files against a render of the lock's pin. | — |
+| `installed` | Locked, an install record exists, every present output matches its recorded hash, and the recorded source content equals the lock's. A row an install already ran for also reads `installed` when its record holds zero outputs because no selected client can host its kind, such as a rule where no client is detected. A node whose files differ from its record, or that has no record, also reads `installed` when [adoption](#status-adoption) proves its files against a render of the lock's pin. | — |
 | `outdated` | Recorded, outputs intact, but the installed content differs from the lock pin. | [`grim install`](#install) |
 | `modified` | Recorded, outputs present, at least one drifted from its recorded hash — a hand edit. Also a node whose drift no render of the lock's pin explains, such as a pin the store lacks offline. | Keep the edit, or [`grim install --force`](#install) to overwrite it |
-| `missing` | No lock entry, **or** no install record that adoption could prove, **or** a recorded output absent from disk. | [`grim install`](#install) — preceded by [`grim lock`](#lock) when the lock has no entry for it |
+| `missing` | No lock entry, **or** no install record that adoption could prove, **or** a recorded output absent from disk, **or** a record with zero outputs while a selected client can host the kind. | [`grim install`](#install) — preceded by [`grim lock`](#lock) when the lock has no entry for it |
 | `stale` | `grimoire.lock`'s `declaration_hash` no longer matches the live config. | [`grim lock`](#lock) |
 
 A file excluded by [`.grimignore`](./artifacts.md#grimignore) never
@@ -2001,6 +2009,12 @@ Declaration is the gate there — a bundle absent from `[bundles]` reads
 `not-installed` whatever its members look like — so no member can drag
 the row back across the line declaration owns. A declared bundle that nests
 another reads `installed`, and the nested bundle reads `via-bundle`.
+
+Once an install ran, a member no selected client can host does not fold into
+`pending`: its own badge reads `installed`. The same goes for a hook member the
+install gate refuses and a settings member that reads `gated` or `not-armed`.
+A bundle with only such members reads `installed`. When the gate clears, the
+bundle reads `pending` until `grim install`.
 
 A declared bundle row also reads `outdated` when a newer pin exists for a
 member only the bundle provides, nested bundles included, or when the
@@ -4530,7 +4544,8 @@ gate — a bundle absent from `[bundles]` reads `not-installed` whatever its
 members look like — but past it the row shows the **worst** member state,
 on the bundle-row ladder under [artifact states](#artifact-states). A
 member that was never
-materialized folds in as `pending`, not `not-installed`, so no member can drag
+materialized folds in as `pending`, not `not-installed`, except a member nothing can host or one the install
+gate holds. So no member can drag
 the row back across the line declaration owns. That is what makes the bundle
 actionable as a unit: a flat `installed` would hide the damage *and* refuse
 `i`, leaving nothing to press.

@@ -956,6 +956,8 @@ one changes what the action keys do:
   reports as `outputs_pending`. Nothing is broken and nothing is out of
   date: `i` writes the missing outputs and clears the badge. `u` and `d`
   work on a pending row too, making it the one state both action sets share.
+  A member no selected client can host, or a hook the install gate refuses,
+  is not pending: nothing is left for `i` to write.
 - **The Overwrite dialog** is the integrity gate seen from the TUI. `i` and
   `u` both refuse an artifact whose bytes drifted from the hash grim
   recorded — `u` included, since 0.13.0 — and the refusal opens a modal
@@ -1019,7 +1021,8 @@ one changes what the action keys do:
   look like — but past it the row shows the *worst* member state, at the
   precedence `integrity-missing > modified > outdated > pending >
   installed`. A member that was never materialized folds in as `pending`,
-  not `not installed`, so no member can drag the row back across the line
+  not `not installed` (unless no client can host it, or the install gate holds
+  it), so no member can drag the row back across the line
   declaration owns, and the bundle stays actionable as a unit.
 
 `grim mcp` runs a local [Model Context Protocol][mcp-spec] server over
