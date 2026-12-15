@@ -2429,6 +2429,70 @@ pub struct HookArmingInputs {
 }
 
 impl HookArmingInputs {
+    /// The inputs from plain values, for a caller with no resolved scope.
+    /// `registries` is every authored `[[registries]]` entry of both scopes.
+    pub(crate) fn read(
+        at: &SettingsGateScope<'_>,
+        registries: &[RegistryConfig],
+        target: &InstallTarget,
+        lock: Option<&crate::lock::grimoire_lock::GrimoireLock>,
+    ) -> Self {
+        let declared_insecure: Vec<String> = registries
+            .iter()
+            .filter(|rc| rc.insecure)
+            .filter_map(|rc| rc.oci.as_deref())
+            .map(|locator| crate::oci::access::registry_client::registry_host(locator).to_string())
+            .collect();
+
+        // The same seam the installer reads, over the same hook half of the
+        // declared set, so the report cannot answer a different question than
+        // the install would.
+        let declared = lock
+            .map(|lock| super::hook_consent::declared_consent_keys(ArtifactKind::Hook, lock, at.flags))
+            .unwrap_or_default();
+        let record = consent::load(at.grim_home, at.workspace);
+
+        let mut clients = target.clients().to_vec();
+        clients.sort_by_key(ToString::to_string);
+        let unquotable = clients
+            .iter()
+            .copied()
+            .filter(|client| crate::install::hook_registrar::launcher_unquotable(*client, at.grim_home, at.scope))
+            .collect();
+        let user_owned = clients
+            .iter()
+            .copied()
+            .filter(|client| {
+                crate::install::hook_registrar::surface_user_owned(*client, at.grim_home, at.workspace, at.scope)
+            })
+            .collect();
+        let hooks_disabled = clients
+            .iter()
+            .copied()
+            .filter(|client| client.vendor().hooks_disabled(at.scope) == Some(true))
+            .collect();
+        let trust_approved = clients
+            .iter()
+            .copied()
+            .filter(|client| client_trust_approved(*client, at.workspace, at.scope))
+            .collect();
+        Self {
+            grim: at.invocation.clone(),
+            feature_enabled: at.flags.hooks_enabled(),
+            plain_http_hosts: crate::oci::access::registry_client::plain_http_hosts_with(&declared_insecure),
+            consent: consent::evaluate(record.as_ref(), at.workspace, &declared),
+            refusal: arming_refusal(at.grim_home, at.workspace, at.scope).or_else(|| launcher_occupied(at.grim_home)),
+            clients,
+            scope: at.scope,
+            workspace: at.workspace.to_path_buf(),
+            armed: armed_rows(at.grim_home, at.workspace, at.scope),
+            user_owned,
+            unquotable,
+            hooks_disabled,
+            trust_approved,
+        }
+    }
+
     /// Resolve the invocation-level inputs. `target` is the same
     /// `InstallTarget::parse` result the rest of the report uses, so the clients
     /// named here are the clients an install would actually write to.
@@ -2451,69 +2515,20 @@ impl HookArmingInputs {
         // HTTP, and finding W2 is that a *project* entry downgrading a host must
         // be seen. At global scope `global_config_tiers` is empty by
         // construction, so the global config is never read twice.
-        let declared_insecure: Vec<String> = scope
+        let registries: Vec<RegistryConfig> = scope
             .registries
             .iter()
             .chain(global_registries.iter())
-            .filter(|rc| rc.insecure)
-            .filter_map(|rc| rc.oci.as_deref())
-            .map(|locator| crate::oci::access::registry_client::registry_host(locator).to_string())
+            .cloned()
             .collect();
-
-        // The same seam the installer reads, over the same hook half of the
-        // declared set, so the report cannot answer a different question than
-        // the install would.
-        let declared = lock
-            .map(|lock| {
-                super::hook_consent::declared_consent_keys(ArtifactKind::Hook, lock, &scope.options.experimental)
-            })
-            .unwrap_or_default();
-        let record = consent::load(ctx.grim_home(), &scope.workspace);
-
-        let mut clients = target.clients().to_vec();
-        clients.sort_by_key(ToString::to_string);
-        let unquotable = clients
-            .iter()
-            .copied()
-            .filter(|client| crate::install::hook_registrar::launcher_unquotable(*client, ctx.grim_home(), scope.scope))
-            .collect();
-        let user_owned = clients
-            .iter()
-            .copied()
-            .filter(|client| {
-                crate::install::hook_registrar::surface_user_owned(
-                    *client,
-                    ctx.grim_home(),
-                    &scope.workspace,
-                    scope.scope,
-                )
-            })
-            .collect();
-        let hooks_disabled = clients
-            .iter()
-            .copied()
-            .filter(|client| client.vendor().hooks_disabled(scope.scope) == Some(true))
-            .collect();
-        let trust_approved = clients
-            .iter()
-            .copied()
-            .filter(|client| client_trust_approved(*client, &scope.workspace, scope.scope))
-            .collect();
-        Ok(Self {
-            grim: scope.invocation.clone(),
-            feature_enabled: scope.options.experimental.hooks_enabled(),
-            plain_http_hosts: crate::oci::access::registry_client::plain_http_hosts_with(&declared_insecure),
-            consent: consent::evaluate(record.as_ref(), &scope.workspace, &declared),
-            refusal: arming_refusal(ctx.grim_home(), &scope.workspace, scope.scope).or_else(|| launcher_occupied(ctx)),
-            clients,
+        let at = SettingsGateScope {
+            flags: &scope.options.experimental,
+            grim_home: ctx.grim_home(),
             scope: scope.scope,
-            workspace: scope.workspace.clone(),
-            armed: armed_rows(ctx.grim_home(), &scope.workspace, scope.scope),
-            user_owned,
-            unquotable,
-            hooks_disabled,
-            trust_approved,
-        })
+            workspace: &scope.workspace,
+            invocation: &scope.invocation,
+        };
+        Ok(Self::read(&at, &registries, target, lock))
     }
 
     /// Whether this artifact's pinned registry would be fetched over routable
@@ -2816,7 +2831,7 @@ pub(crate) fn lock_matches_config(set: &DesiredSet, lock: Option<&GrimoireLock>)
     lock.map(|l| l.metadata.declaration_hash.as_str()) == Some(set.declaration_hash_cached())
 }
 
-/// Where the settings gates read from, for a caller with no resolved scope.
+/// Where the settings and hook gates read from, for a caller with no resolved scope.
 pub(crate) struct SettingsGateScope<'a> {
     pub(crate) flags: &'a ExperimentalOptions,
     pub(crate) grim_home: &'a Path,
@@ -3565,8 +3580,8 @@ fn settings_arming_for_row(
 /// status reports it. `arming_refusal` stays free of file-system state because
 /// the install's reap-only pass shares it and must not be blocked by an
 /// occupied path it never writes.
-fn launcher_occupied(ctx: &Context) -> Option<ArmRefusal> {
-    (launcher::inspect(ctx.grim_home()).state == LauncherState::Occupied).then_some(ArmRefusal::LauncherPathOccupied)
+fn launcher_occupied(grim_home: &Path) -> Option<ArmRefusal> {
+    (launcher::inspect(grim_home).state == LauncherState::Occupied).then_some(ArmRefusal::LauncherPathOccupied)
 }
 
 /// The reported cause for a write-time [`ArmRefusal`].
