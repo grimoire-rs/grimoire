@@ -187,6 +187,9 @@ pub async fn run(ctx: &Context, args: &UpdateArgs) -> anyhow::Result<(UpdateRepo
     // C-112: the hook policy is resolved against the **new** lock, after
     // the relock — and before the lock is saved, so a failure here (an
     // unloadable global config, 78) leaves nothing on disk changed.
+    // Read once for the consent scan, the conflict check below and the install target.
+    let global = super::global_clients(ctx, scope.scope, &scope.options.clients);
+    let bare_target = super::install::install_target(&scope, &args.client, &global)?;
     let policies = super::hook_consent::resolve_native(
         ctx,
         &scope,
@@ -194,11 +197,10 @@ pub async fn run(ctx: &Context, args: &UpdateArgs) -> anyhow::Result<(UpdateRepo
         args.hook_trust.flag(),
         &access,
         scope.config_dir(),
+        &bare_target,
     )
     .await?;
 
-    // Read once for the conflict check below and the install target after it.
-    let global = super::global_clients(ctx, scope.scope, &scope.options.clients);
     // A saved lock is what every later run reads. A project without the kind
     // never gets here, so its failure order stays as it was.
     if !new_lock.settings.is_empty() {
@@ -220,7 +222,7 @@ pub async fn run(ctx: &Context, args: &UpdateArgs) -> anyhow::Result<(UpdateRepo
     // prune/reap passes below already honoured `--force` for the same
     // "do not destroy hand-edited work" reason. One command, two opposite
     // answers about one file.
-    let target = super::install::install_target(&scope, &args.client, &global)?
+    let target = bare_target
         .with_hook_policy(policies.hooks)
         .with_settings_policy(policies.settings)
         .with_mod_policy(policies.mods);
