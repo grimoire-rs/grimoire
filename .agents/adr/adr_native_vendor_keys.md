@@ -293,6 +293,8 @@ Recommendation unchanged: A matches the ratified item. Depends on proof P1.
 
 #### D8. Derived permission block for OpenCode and Kilo (Q1, Q2, B7)
 
+> **Amended 2026-12-15** by `adr_vendor_format_generation.md`: OpenCode now derives a V2 `permissions` rule list by default. The V1 `permission` block described below is unchanged for Kilo and for OpenCode under `options.vendors.opencode.format = "v1"`.
+
 When an agent sets the common `tools` field and no native key names the
 whole `permission` field, the OpenCode and Kilo renders write a V1
 `permission` mapping derived from it: `"*": deny` first, then one entry per
@@ -942,7 +944,7 @@ amendment:**
 ## Deferred
 
 - A command that re-materializes intact outputs (with the render-revision stamp issue).
-- OpenCode V2 render and V2 `permissions` derivation (separate issue, with #289).
+- ~~OpenCode V2 render and V2 `permissions` derivation~~ Done 2026-12-15 for agents (grimoire-rs/grimoire#468, `adr_vendor_format_generation.md`). The settings kind (#289) stays open.
 - Gating the typed `claude.permission-mode` and `codex.sandbox-mode` keys, which ship ungated today (D19).
 - Codex `codex.sandbox-mode` drift, Kiro agent decline reason, OpenCode 2.x not sending `temperature`/`top_p` (each its own issue).
 - The `grim build` nudge that moves `disable-model-invocation`/`paths` into `claude.*` and removes them for other harnesses.

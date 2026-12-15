@@ -71,8 +71,8 @@ For **Antigravity** it is a Markdown file too, with `tools` emitted as a
 YAML sequence (upstream types it `string[]`) and nothing lifted — the
 `antigravity.*` registry is empty. **Goose** writes `name`/`description`/`model`
 only (`tools` dropped + warning, empty `goose.*` registry) into its own
-`.goose/agents/`, never the `.agents/agents/` Antigravity owns. **Kilo** takes
-OpenCode's shape — filename is the identity, `name` and `tools` dropped,
+`.goose/agents/`, never the `.agents/agents/` Antigravity owns. **OpenCode** renders V2 frontmatter by default (`options.vendors.opencode.format`, unset = `OPENCODE_DEFAULT_FORMAT`; `adr_vendor_format_generation.md`): `tools` becomes an ordered `permissions` rule list (`derive_permission` still opts out, `native.opencode.permissions` replaces it), `disable` is written as `disabled`, and `temperature`, `top-p` and `prompt` are left out with a warning. `format = "v1"`, or a native key under a V1-only field (`OPENCODE_V1_ONLY_FIELDS`), writes the V1 `permission` block. Unset `format` plus a written `permissions` list prints one 1.x warning per run (`warn_opencode_one_x_once`). **Kilo** takes
+OpenCode's V1 shape — filename is the identity, `name` and `tools` dropped,
 `kilo.*` lifted. At global scope a body holding `{env:` or `{file:` is skipped for Kilo with a warning (Kilo substitutes them in a global body, never a project one; an agent already installed stays) — and the same install-time `color`/`steps` drop as OpenCode
 (`drop_invalid_opencode_values`; Kilo skips just the invalid agent, OpenCode its
 whole config). **Junie** is Markdown with `tools` as a
