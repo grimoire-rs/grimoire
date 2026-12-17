@@ -848,8 +848,8 @@ client, classifies every field `unknown`.
 Two residuals are recorded, not engineered against:
 
 - `grim build` exits `65` on a source that built before. That happens when a
-  `native.<client>` key names no field, has an empty path segment, or is not
-  valid YAML. It also happens for a tag, a `<<` merge key, a non-string mapping
+  `native.<client>` key names no field, has an empty path segment, has a `,` in a
+  path segment, or is not valid YAML. It also happens for a tag, a `<<` merge key, a non-string mapping
   key, or a key that sets `name`, `metadata` or the provenance comment. A
   published artifact is untouched.
 - A locked path source or a dev install whose `metadata` already holds plain

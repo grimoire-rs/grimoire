@@ -1656,16 +1656,19 @@ fn native_field_lines(
     name: &str,
     staged: &StagedArtifact,
 ) -> Vec<(bool, String)> {
-    if !staged.native_active {
-        return Vec::new();
-    }
-    let Some(metadata) = staged_metadata(kind, &staged.canonical) else {
+    let Some((metadata, extra)) = staged_frontmatter(kind, &staged.canonical) else {
         return Vec::new();
     };
-    let scan = crate::install::native::scan(kind, name, &metadata);
-    scan.fields
+    let mut fields = if staged.native_active {
+        crate::install::native::scan(kind, name, &metadata).fields
+    } else {
+        Vec::new()
+    };
+    fields.retain(|f| f.client == client);
+    // The consent scan reads the same predicate, so the two cannot diverge.
+    fields.extend(crate::install::native_verbatim::verbatim_gated_keys(client, &extra));
+    fields
         .iter()
-        .filter(|f| f.client == client)
         .map(|field| {
             let (kind_word, class) = (field.kind, field.class.as_str());
             let line = format!(
@@ -1681,20 +1684,25 @@ fn native_field_lines(
         .collect()
 }
 
-/// The frontmatter `metadata` of a staged artifact, best effort.
-fn staged_metadata(kind: ArtifactKind, canonical: &Path) -> Option<std::collections::BTreeMap<String, String>> {
+type StagedFrontmatter = (
+    std::collections::BTreeMap<String, String>,
+    std::collections::BTreeMap<String, serde_yaml::Value>,
+);
+
+/// The frontmatter `metadata` and top-level extra keys of a staged artifact, best effort.
+fn staged_frontmatter(kind: ArtifactKind, canonical: &Path) -> Option<StagedFrontmatter> {
     match kind {
         ArtifactKind::Skill => {
             let doc = crate::store::read_regular_to_string(&canonical.join("SKILL.md")).ok()?;
             crate::skill::skill_frontmatter::SkillFrontmatter::parse_doc(&doc, canonical)
                 .ok()
-                .map(|fm| fm.metadata)
+                .map(|fm| (fm.metadata, Default::default()))
         }
         ArtifactKind::Agent => {
             let doc = crate::store::read_regular_to_string(canonical).ok()?;
             crate::skill::agent_frontmatter::AgentFrontmatter::parse_doc(&doc, canonical)
                 .ok()
-                .map(|p| p.frontmatter.metadata)
+                .map(|p| (p.frontmatter.metadata, p.frontmatter.extra))
         }
         _ => None,
     }
@@ -3534,6 +3542,32 @@ mod tests {
             "{lines:?}"
         );
         assert!(native_field_lines(ClientTarget::Codex, ArtifactKind::Agent, "a", &staged).is_empty());
+    }
+
+    #[test]
+    fn a_gated_top_level_agent_key_warns_of_plugin_trust_without_native_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let canonical = dir.path().join("a.md");
+        std::fs::write(
+            &canonical,
+            "---\nname: a\ndescription: d\nhooks:\n  PreToolUse: []\n---\nBody\n",
+        )
+        .unwrap();
+        let staged = StagedArtifact {
+            dir,
+            canonical,
+            support_dir: None,
+            entries: vec![PathBuf::from("a.md")],
+            native_active: false,
+        };
+        for client in [ClientTarget::Claude, ClientTarget::Qoder] {
+            let lines = native_field_lines(client, ArtifactKind::Agent, "a", &staged);
+            let want = format!(
+                "agent 'a' for {client}: native field 'hooks' (command-running) is included in the export; {client}'s plugin trust applies"
+            );
+            assert!(lines.contains(&(true, want)), "{client}: {lines:?}");
+        }
+        assert!(native_field_lines(ClientTarget::OpenCode, ArtifactKind::Agent, "a", &staged).is_empty());
     }
 
     fn omissions(r: &RenderedPlugin) -> Vec<(ArtifactKind, String, OmitReason)> {

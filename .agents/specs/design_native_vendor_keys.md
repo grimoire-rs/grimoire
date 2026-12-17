@@ -351,6 +351,7 @@ change one.
 | E5 | `metadata key '<key>' has a value TOML cannot hold (<reason>)`; reasons: null, empty-key table, integer above i64::MAX | C4 Codex | build, release, publish | 65 |
 | E6 | `metadata key '<key>' sets '<field>', which a native key cannot set; name, metadata and the provenance comment are reserved` | C1, D18; skills, agents, rules and Codex | build, release, publish | 65 |
 | E7 | `metadata key '<key>' has a mapping key that is not a string at '<where>'` | C2, any depth, every client | build, release, publish | 65 |
+| E8 | `metadata key '<key>' has a ',' in a path segment, which native keys do not support` | C1 | build, release, publish | 65 |
 | W1 | `metadata key '<key>' sets a field grim also types; prefer '<c>.<typed>'` | native path[0] equals a `KnownField.native` | build | 0 |
 | W2 | `metadata key '<key>' names an OpenCode 2.x field; OpenCode 2.x reads the file as V2 and ignores <list of V1 fields grim writes for this agent>` | path[0] in permissions, request, system, disabled for opencode | build | 0 |
 | W3 | `metadata key '<key>' replaces the <kind of value> at '<prefix>'; that value is discarded` | C3 | build, install | 0 |
@@ -368,7 +369,7 @@ change one.
 | W13 | `metadata key '<key>' parses as null; a value starting with '#' needs a '\|' block` | C2 | build | 0 |
 | W14 | `agent '<n>': tool '<name>' becomes <c> '<key>', which also allows <other Claude names>` | C7 | build, install | 0 |
 | W15 | `agent '<n>': tool '<name>' has no <c> permission key; left out` | C7 | build, install | 0 |
-| W16 | `agent '<n>': tool entry '<entry>' is not translated; '<key>' stays denied for <c>, set 'native.<c>.permission.<key>' to allow it` | C7 | build, install | 0 |
+| W16 | `agent '<n>': tool entry '<entry>' is not translated; '<key>' stays denied for <c>, set 'native.<c>.permission.<key>' to allow it`; an MCP tool whose key collides with a guard (`doom_loop`, `external_directory`) reads `... is not translated; '<key>' is a permission guard and is not widened for <c>, set 'native.<c>.permission.<key>' to allow it`; under the OpenCode V2 format both end `set 'native.<c>.permissions' to write the rule list yourself` | C7 | build, install | 0 |
 | W17 | `agent '<n>': 'tools' is empty; no permission block is derived` | C7 | build | 0 |
 | W18 | `metadata key '<key>' sets 'description'; search and describe read the artifact's own description, so the two now differ` | C1, D18 | build | 0 |
 | W19 | `<k> '<n>' for <c>: consent for native field '<field>' ended; the installed file was changed locally and is kept, remove it by hand` | C6 Withdrawal, output modified | install, update | 0 |

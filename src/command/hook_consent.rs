@@ -211,6 +211,44 @@ pub async fn scan_native_packages(
     (found, unreadable)
 }
 
+/// `packages` without those no client of `target` lands a gated field of, so a
+/// run that installs nothing the question covers does not ask it. Whole
+/// packages only: a kept package keeps its fields and its record entry.
+pub fn retain_affected(
+    packages: Vec<NativePackage>,
+    target: &crate::install::target::InstallTarget,
+    scope: &ResolvedScope,
+) -> Vec<NativePackage> {
+    packages
+        .into_iter()
+        .filter(|package| {
+            let selected: Vec<_> = target
+                .clients()
+                .iter()
+                .copied()
+                .filter(|client| {
+                    crate::install::installer::client_supports_kind(
+                        *client,
+                        package.kind,
+                        &scope.workspace,
+                        scope.scope,
+                    )
+                })
+                .collect();
+            !crate::install::installer::gated_clients(
+                package,
+                package.kind,
+                &package.name,
+                target,
+                &selected,
+                &selected,
+                &scope.roots,
+            )
+            .is_empty()
+        })
+        .collect()
+}
+
 /// The native policy for one package as `grim status` reads it: the consent
 /// record as it stands, no flag pair, no question.
 ///
@@ -338,8 +376,8 @@ pub fn resolve(
     resolve_with(ctx, scope, lock, flag, &[])
 }
 
-/// [`resolve`] for a pass that installs skills, rules and agents: stages the
-/// packages of `lock` whose content can carry native fields, so the one
+/// [`resolve`] for a pass that installs skills, rules and agents into `target`:
+/// stages the packages of `lock` whose content can carry native fields, so the one
 /// question covers them beside the hooks, settings and mods. Nothing is staged
 /// while `[options.experimental] native_keys` is off, since a gated package
 /// then skips without a question.
@@ -354,9 +392,10 @@ pub async fn resolve_native(
     flag: Option<bool>,
     access: &std::sync::Arc<dyn crate::oci::access::OciAccess>,
     anchor: &Path,
+    target: &crate::install::target::InstallTarget,
 ) -> anyhow::Result<ConsentPolicies> {
     let native = if scope.options.experimental.native_keys_enabled() {
-        native_packages(access, lock, anchor).await
+        retain_affected(native_packages(access, lock, anchor).await, target, scope)
     } else {
         Vec::new()
     };
@@ -2032,10 +2071,9 @@ mod tests {
         ));
     }
 
-    /// A published agent whose only gated content is a top-level `hooks` key
-    /// carries no `native-keys` token, yet the prescan must still name it.
-    #[tokio::test]
-    async fn a_tokenless_agent_with_a_verbatim_hooks_key_is_a_native_package() {
+    /// A locked agent whose only gated content is a top-level `hooks` key,
+    /// published without a `native-keys` token.
+    async fn tokenless_hooks_agent() -> (std::sync::Arc<dyn crate::oci::access::OciAccess>, GrimoireLock) {
         use crate::oci::access::OciAccess;
         use crate::oci::manifest::{Descriptor, OciManifest};
         use crate::oci::{Algorithm, Identifier};
@@ -2074,6 +2112,14 @@ mod tests {
             pinned,
         ));
         let access: std::sync::Arc<dyn OciAccess> = std::sync::Arc::new(reg);
+        (access, lock)
+    }
+
+    /// A published agent whose only gated content is a top-level `hooks` key
+    /// carries no `native-keys` token, yet the prescan must still name it.
+    #[tokio::test]
+    async fn a_tokenless_agent_with_a_verbatim_hooks_key_is_a_native_package() {
+        let (access, lock) = tokenless_hooks_agent().await;
 
         let found = native_packages(&access, &lock, Path::new(".")).await;
 
@@ -2083,5 +2129,30 @@ mod tests {
         assert_eq!(package.kind, ArtifactKind::Agent);
         assert!(package.entry.is_some(), "{package:?}");
         assert!(package.describe().contains("hooks"), "{}", package.describe());
+    }
+
+    /// The consent question covers a package only while a selected client lands
+    /// one of its gated fields: Claude takes the `hooks` key, Cursor does not.
+    #[tokio::test]
+    async fn a_package_no_selected_client_is_affected_by_leaves_the_question() {
+        let (access, lock) = tokenless_hooks_agent().await;
+        let found = native_packages(&access, &lock, Path::new(".")).await;
+        let workspace = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let scope = project_scope(workspace.path(), home.path(), true);
+        let target = |client: &str| {
+            crate::install::target::InstallTarget::parse_with_global(
+                workspace.path(),
+                ConfigScope::Project,
+                &[client.to_string()],
+                &[],
+                &[],
+                &Default::default(),
+            )
+            .expect("target")
+        };
+
+        assert_eq!(retain_affected(found.clone(), &target("claude"), &scope), found);
+        assert!(retain_affected(found, &target("cursor"), &scope).is_empty());
     }
 }

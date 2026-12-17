@@ -1366,9 +1366,19 @@ async fn install_added(
     // unconsented as it was.
     let flag = args.hook_trust.flag();
     let site = super::hook_consent::ConsentSite::of(ctx, scope);
-    let consentable = consentable_keys(&site, ctx.offline(), added, single, access, flag).await;
+    let bare_target = super::install::install_target(scope, &[], global.get(ctx, scope))?;
+    let consentable = consentable_keys(
+        &site,
+        ctx.offline(),
+        added,
+        single,
+        access,
+        flag,
+        Some((&bare_target, scope)),
+    )
+    .await;
     let policies = super::hook_consent::resolve_for_add(ctx, scope, single, &consentable, flag)?;
-    let target = super::install::install_target(scope, &[], global.get(ctx, scope))?
+    let target = bare_target
         .with_hook_policy(policies.hooks)
         .with_settings_policy(policies.settings)
         .with_mod_policy(policies.mods);
@@ -1507,7 +1517,7 @@ async fn consent_without_install(
         return;
     };
     let flag = args.hook_trust.flag();
-    let consentable = consentable_keys(&site, ctx.offline(), added, single, access, flag).await;
+    let consentable = consentable_keys(&site, ctx.offline(), added, single, access, flag, None).await;
     super::hook_consent::record_without_install(&site, single, &consentable, flag);
 }
 
@@ -1525,7 +1535,7 @@ pub(crate) async fn gesture_consent(
 ) -> DeclaredKeys {
     let added = Added::new(declared, previous, lock, target.0, &target.1);
     match &added.projection {
-        Some(single) => consentable_keys(site, offline, &added, single, access, None).await,
+        Some(single) => consentable_keys(site, offline, &added, single, access, None, None).await,
         None => DeclaredKeys::new(),
     }
 }
@@ -1550,6 +1560,7 @@ async fn consentable_keys(
     single: &GrimoireLock,
     access: &Arc<dyn OciAccess>,
     flag: Option<bool>,
+    selected: Option<(&InstallTarget, &super::scope_resolution::ResolvedScope)>,
 ) -> DeclaredKeys {
     let reached = if offline {
         stored_reach(access, &added.reach).await
@@ -1560,7 +1571,11 @@ async fn consentable_keys(
     // A skill, rule or agent is gated by the native fields its content holds,
     // so only its staged content names the entry. A path source has none.
     let native = if site.flags.native_keys_enabled() {
-        super::hook_consent::native_packages(access, single, std::path::Path::new(".")).await
+        let found = super::hook_consent::native_packages(access, single, std::path::Path::new(".")).await;
+        match selected {
+            Some((target, scope)) => super::hook_consent::retain_affected(found, target, scope),
+            None => found,
+        }
     } else {
         Vec::new()
     };
@@ -3064,7 +3079,7 @@ mod tests {
             let access: Arc<dyn OciAccess> = Arc::new(reg);
             let capture = LogCapture::start();
 
-            let keys = consentable_keys(&site, false, &added, single, &access, None).await;
+            let keys = consentable_keys(&site, false, &added, single, &access, None, None).await;
 
             (keys, capture.text())
         }

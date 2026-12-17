@@ -796,6 +796,9 @@ An `install` or `update` row names each client grim skipped for that artifact in
 `clients_skipped`. The array is always present and `[]` when nothing was skipped.
 A skipped client does not change the row's `status` or the exit code. The
 `add` report carries the same key for its declared target, and `[]` for a bundle.
+A bundle add skips per member: each member's own row in the `install` JSON carries
+its `clients_skipped`, `grim status` reads `gated` for a member whose every selected
+client was skipped, and the install warning names each skip on stderr.
 
 ```json
 {"client": "claude", "reason": "feature-flag-off", "fields": ["claude.hooks"]}

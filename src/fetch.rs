@@ -1486,6 +1486,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn vendor_fetch_outside_a_project_follows_the_global_permission_opt_out() {
+        let reg = MemoryRegistry::new();
+        let doc = b"---\nname: rev\ndescription: d\ntools: Read\n---\nBody\n";
+        publish(
+            &reg,
+            "test.registry/acme/agents/rev:latest",
+            "agent",
+            &tar_of(&[("rev.md", doc)]),
+        )
+        .await;
+        let home = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(
+            home.path().join("grimoire.toml"),
+            "[options.vendors.opencode]\nderive_permission = false\n",
+        )
+        .unwrap();
+        let (scope, access) = scope_and_access(&reg, home.path(), workspace.path());
+        assert!(
+            scope.warnings.iter().any(|w| w.contains("no scope resolved")),
+            "{:?}",
+            scope.warnings
+        );
+        let report = fetch_with_limit(
+            &scope,
+            &access,
+            "test.registry/acme/agents/rev:latest",
+            Some("opencode"),
+            None,
+            FETCH_DOC_SIZE_LIMIT,
+        )
+        .await
+        .expect("fetch");
+        assert!(
+            !report.content.contains("permission"),
+            "global opt-out kept a block: {}",
+            report.content
+        );
+    }
+
+    #[tokio::test]
     async fn fetch_path_returns_exact_support_file() {
         let tmp = tempfile::tempdir().unwrap();
         let reg = MemoryRegistry::new();

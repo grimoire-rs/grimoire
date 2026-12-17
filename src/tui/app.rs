@@ -4655,7 +4655,7 @@ async fn materialize_row(
     let mut hooks = HookNote::of(
         installed
             .as_ref()
-            .map(|(outcomes, _)| outcomes.as_slice())
+            .map(|(outcomes, _, _)| outcomes.as_slice())
             .unwrap_or_default(),
         consented,
         |name| {
@@ -4663,10 +4663,11 @@ async fn materialize_row(
             mods.refusal_reason(&module.name, &module.source)
         },
     );
-    if let Ok((outcomes, _)) = &installed {
+    if let Ok((outcomes, _, skipped)) = &installed {
         hooks.declined = declined_mod_clauses(ctx, &scope.single, outcomes);
+        hooks.native_skipped = skipped.clone();
     }
-    let summary = installed.and_then(|(outcomes, kept)| {
+    let summary = installed.and_then(|(outcomes, kept, _)| {
         install_outcomes_label(outcomes, &scope.force).map(|summary| summary.keeping(kept))
     });
     match summary {
@@ -4674,6 +4675,28 @@ async fn materialize_row(
         Err(e) if hooks.is_empty() => Err(e),
         Err(e) => Err(e.context(HooksAhead(hooks))),
     }
+}
+
+/// One clause per client a gated native field kept an artifact from; the TUI
+/// asks no consent, so the skip would otherwise show only in `tui.log`.
+fn native_skip_clauses(
+    skips: &[(ArtifactKind, String, Vec<crate::api::install_report::ClientSkipped>)],
+) -> Vec<String> {
+    skips
+        .iter()
+        .flat_map(|(kind, name, clients)| {
+            clients.iter().map(move |skip| {
+                // The reason slug covers every cause (consent, feature flag, GRIM_HOME), not only consent.
+                format!(
+                    "{kind} '{}' not installed for {}: gated {} ({})",
+                    crate::oci::text::registry_text(name),
+                    skip.client,
+                    crate::oci::text::registry_text(&skip.fields.join(", ")),
+                    skip.reason
+                )
+            })
+        })
+        .collect()
 }
 
 /// The clause for each client a mod the action touched serves but declines
@@ -4726,7 +4749,11 @@ async fn install_row(
     force: &ForceScope,
     policies: crate::hook::policy::ConsentPolicies,
     ledger: &mut SettingsLedger,
-) -> anyhow::Result<(Vec<crate::install::installer::ArtifactInstall>, Vec<NodeKey>)> {
+) -> anyhow::Result<(
+    Vec<crate::install::installer::ArtifactInstall>,
+    Vec<NodeKey>,
+    Vec<String>,
+)> {
     let target = action_target(ctx)?
         .with_hook_policy(policies.hooks)
         .with_settings_policy(policies.settings)
@@ -4777,7 +4804,7 @@ async fn install_row(
     } else {
         prune_row(ctx, &target, &mut install_state, lock, scope, op, force).await?
     };
-    Ok((run.items, kept))
+    Ok((run.items, kept, native_skip_clauses(&run.clients_skipped)))
 }
 
 /// Remove what `scope` may prune and `lock` no longer holds, then converge on
@@ -5585,7 +5612,11 @@ async fn perform_local_dev(
     )
     .await
     .map_err(|e| anyhow::Error::from(crate::error::Error::from(e)))?;
-    install_outcomes_label(run.items, &closure)
+    let hooks = HookNote {
+        native_skipped: native_skip_clauses(&run.clients_skipped),
+        ..HookNote::default()
+    };
+    install_outcomes_label(run.items, &closure).map(|summary| InstallSummary { hooks, ..summary })
 }
 
 /// The status-line sentence for a failed action.
@@ -6006,7 +6037,12 @@ fn show_mod_notes(state: &mut TuiState, hooks: &HookNote) {
         }
         return;
     }
-    state.open_notice("Mods", "These were not written.", &lines.join("\n"));
+    let title = if hooks.native_skipped.is_empty() {
+        "Mods"
+    } else {
+        "Skipped"
+    };
+    state.open_notice(title, "These were not written.", &lines.join("\n"));
 }
 
 /// One install action's result: the status label, plus grim's refusal text
@@ -6083,6 +6119,8 @@ pub struct HookNote {
     /// One clause per client a mod row serves but declines, from the mod phase's
     /// own warning. Written or unchanged, the mod reaches fewer clients than asked.
     declined: Vec<String>,
+    /// One clause per artifact a client skipped for gated native fields.
+    native_skipped: Vec<String>,
 }
 
 /// Why a hook a status line names is not armed.
@@ -6126,6 +6164,7 @@ impl HookNote {
             consented,
             gated,
             declined: Vec::new(),
+            native_skipped: Vec::new(),
         }
     }
 
@@ -6139,6 +6178,7 @@ impl HookNote {
         Self {
             consented: Vec::new(),
             declined: Vec::new(),
+            native_skipped: Vec::new(),
             gated: unregistered
                 .hooks
                 .iter()
@@ -6179,7 +6219,7 @@ impl HookNote {
     }
 
     fn is_empty(&self) -> bool {
-        self.consented.is_empty() && self.gated.is_empty() && self.declined.is_empty()
+        self.consented.is_empty() && self.gated.is_empty() && self.declined.is_empty() && self.native_skipped.is_empty()
     }
 
     /// Every declined clause, then one line per mod left unwritten.
@@ -6188,10 +6228,20 @@ impl HookNote {
             Unarmed::Skipped(why) if *kind == ArtifactKind::Mod => Some(format!("mod '{name}' not written: {why}")),
             _ => None,
         });
-        self.declined.iter().cloned().chain(unwritten).collect()
+        self.declined
+            .iter()
+            .chain(&self.native_skipped)
+            .cloned()
+            .chain(unwritten)
+            .collect()
     }
 
     fn extend(&mut self, other: &Self) {
+        for clause in &other.native_skipped {
+            if !self.native_skipped.contains(clause) {
+                self.native_skipped.push(clause.clone());
+            }
+        }
         for clause in &other.declined {
             if !self.declined.contains(clause) {
                 self.declined.push(clause.clone());
@@ -6233,7 +6283,12 @@ impl HookNote {
                 .map(|(_, name)| name)
                 .collect()
         };
-        let mut lead: String = self.declined.iter().map(|clause| format!("{clause}; ")).collect();
+        let mut lead: String = self
+            .declined
+            .iter()
+            .chain(&self.native_skipped)
+            .map(|clause| format!("{clause}; "))
+            .collect();
         let mut consent = |kind: ArtifactKind, noun: &str| {
             let names = consented(kind);
             if !names.is_empty() {
@@ -13841,6 +13896,7 @@ mod tests {
         consented: Vec::new(),
         gated: Vec::new(),
         declined: Vec::new(),
+        native_skipped: Vec::new(),
     };
 
     fn delete_tally<'a>(total: usize, notes: &'a [EditNote], pins: &'a PinChanges) -> BatchTally<'a> {
@@ -22484,7 +22540,30 @@ mod tests {
                     .map(|((kind, name), why)| ((*kind, name.to_string()), Unarmed::Skipped(why.to_string())))
                     .collect(),
                 declined: declined.iter().map(|c| c.to_string()).collect(),
+                native_skipped: Vec::new(),
             }
+        }
+
+        #[test]
+        fn a_native_skip_leads_the_status_line_and_fills_the_notes_panel() {
+            let skips = vec![(
+                ArtifactKind::Agent,
+                "reviewer".to_string(),
+                vec![crate::api::install_report::ClientSkipped {
+                    client: "claude".to_string(),
+                    reason: "workspace-not-consented".to_string(),
+                    fields: vec!["claude.hooks".to_string()],
+                }],
+            )];
+            let note = HookNote {
+                native_skipped: native_skip_clauses(&skips),
+                ..HookNote::default()
+            };
+
+            let clause = "agent 'reviewer' not installed for claude: gated claude.hooks (workspace-not-consented)";
+            assert!(!note.is_empty());
+            assert!(note.lead().starts_with(&format!("{clause}; ")), "{:?}", note.lead());
+            assert_eq!(note.mod_lines(), vec![clause.to_string()]);
         }
 
         /// The title row cuts the status line, so the notice carries every

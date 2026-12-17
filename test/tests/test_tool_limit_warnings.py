@@ -141,3 +141,19 @@ def test_install_warns_per_non_claude_client_and_not_for_claude(
         r"skill 'lim-skill' for [^:]*\bclaude\b[^:]*: 'claude\.disallowed-tools'",
         claude.stderr,
     ), claude.stderr
+
+
+def test_dev_install_names_only_the_selected_clients(
+    grim_at, project_dir: Path
+) -> None:
+    src = _skill(project_dir)
+    runner = grim_at(project_dir)
+    needle = "'claude.disallowed-tools' has no equivalent"
+
+    claude = runner.run("install", str(src), "--client", "claude")
+    assert needle not in claude.stderr, claude.stderr
+
+    cursor = runner.run("install", str(src), "--client", "cursor", "--force")
+    lines = [ln for ln in cursor.stderr.splitlines() if needle in ln]
+    assert len(lines) == 1 and "for cursor:" in lines[0], cursor.stderr
+    assert "codex" not in lines[0], lines[0]

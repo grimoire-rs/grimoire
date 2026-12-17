@@ -83,6 +83,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::api::artifact_status::HookArmingCause;
 use crate::config::ConfigScope;
 use crate::config::scope::Invocation;
 use crate::hook::policy::HookPolicy;
@@ -203,6 +204,40 @@ pub enum ArmRefusal {
 }
 
 impl ArmRefusal {
+    /// The reported cause for a write-time [`ArmRefusal`].
+    ///
+    /// Total on purpose, and total *without* an escape: a refusal cause added
+    /// without deciding which reported cause it is becomes a `cargo check` failure,
+    /// which is the whole point of C-017's eight-variant modelling. Whether a cause
+    /// is fit to *report* from a read-only path is a separate question, answered by
+    /// [`HookArmingCause::transient`] at the one call site in `hook_arming` in `command::status` —
+    /// keeping the two apart is what stops "we cannot report this one" from decaying
+    /// into "we forgot this one".
+    ///
+    /// The `ArmRefusal::LauncherPath` payload is deliberately dropped: it carries
+    /// WP-I's own wording for the same condition, and one control character in a
+    /// path has exactly one remedy regardless of which character it was.
+    pub(crate) fn cause(self) -> HookArmingCause {
+        match self {
+            Self::GrimHomeRelative => HookArmingCause::GrimHomeRelative,
+            Self::GrimHomeInWorkspace => HookArmingCause::GrimHomeInWorkspace,
+            Self::LauncherPath(_) => HookArmingCause::LauncherPathControlCharacter,
+            Self::DispatchLocked => HookArmingCause::DispatchLockHeld,
+            Self::SurfaceUserOwned => HookArmingCause::SurfaceUserOwned,
+            // The table no longer arms the client, which `not-registered` already
+            // says; its message sends the user to the install-time reason.
+            Self::SurfaceUnreadable => HookArmingCause::NotRegistered,
+            // Same shape: the root has no row, and the install-time warning names
+            // the cap and its remedy (issue #93).
+            Self::DispatchTableFull => HookArmingCause::NotRegistered,
+            Self::PlatformUnsupported => HookArmingCause::PlatformUnsupported,
+            Self::LauncherUnwritable => HookArmingCause::LauncherUnwritable,
+            Self::LauncherPathOccupied => HookArmingCause::LauncherPathOccupied,
+            Self::LauncherPathUnquotable => HookArmingCause::LauncherPathUnquotable,
+            Self::GrimHomeShared => HookArmingCause::GrimHomeShared,
+        }
+    }
+
     /// The user-facing reason phrase, library style (lowercase, no trailing
     /// punctuation) so it composes into the warning and into a `grim status`
     /// cell.
@@ -3210,6 +3245,51 @@ mod tests {
     use super::*;
     use crate::install::vendor_claude::ClaudeVendor;
     use crate::install::vendor_codex::CodexVendor;
+
+    /// Every write-time refusal maps to its own reported cause. The map is
+    /// total by construction; this pins the pairs so a cause cannot quietly
+    /// change which refusal it stands for.
+    /// The refusal → cause pairing, and the rule that decides which of them
+    /// `grim status` may report: a transient cause is stale the moment it is
+    /// printed, so it is filtered as a *property of the cause* rather than as a
+    /// carve-out for one variant, and a future transient cause is filtered with
+    /// no code change.
+    ///
+    /// Only `DispatchLocked` is asserted here on purpose. The two `GrimHome`
+    /// variants are constructed solely by WP-I's `validate_grim_home`, whose
+    /// body is still a stub — naming them in a test would make them live in the
+    /// test profile and dead in the bin profile, which is a lint expectation
+    /// that cannot be satisfied in both at once. The pairing itself is a total
+    /// match no arm can silently leave.
+    #[test]
+    fn the_transient_refusal_maps_to_its_cause_and_is_the_unreportable_one() {
+        let cause = ArmRefusal::DispatchLocked.cause();
+        assert_eq!(cause, HookArmingCause::DispatchLockHeld);
+        assert!(cause.transient(), "a held lock is the one refusal a retry may clear");
+        let transient: Vec<HookArmingCause> = HookArmingCause::ALL.into_iter().filter(|c| c.transient()).collect();
+        assert_eq!(
+            transient,
+            vec![HookArmingCause::DispatchLockHeld],
+            "exactly one cause is filtered out of a status report"
+        );
+    }
+
+    #[test]
+    fn a_shared_grim_home_reports_its_own_cause() {
+        let cause = ArmRefusal::GrimHomeShared.cause();
+        assert_eq!(cause, HookArmingCause::GrimHomeShared);
+        assert!(!cause.transient(), "a shared home persists until it moves");
+    }
+
+    /// A full dispatch table leaves the root with no row, so status reports the
+    /// row-less cause — and it persists until a hook is removed, so it is
+    /// reportable, not transient.
+    #[test]
+    fn a_full_dispatch_table_reports_not_registered() {
+        let cause = ArmRefusal::DispatchTableFull.cause();
+        assert_eq!(cause, HookArmingCause::NotRegistered);
+        assert!(!cause.transient());
+    }
 
     /// [`super::converge_clients`] without Qoder's project-scope outcome, so the
     /// Claude-centred tests below keep asserting Claude alone; the Qoder tests

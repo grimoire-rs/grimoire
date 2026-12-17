@@ -98,11 +98,19 @@ pub async fn run(ctx: &Context, args: &InstallArgs) -> anyhow::Result<(InstallRe
     // that seam is shared with `grim status`, `grim search` and `grim context`,
     // and a prompt there would make a read-only report ask for hook consent.
     let access = super::access_seam(ctx)?;
-    let policies =
-        super::hook_consent::resolve_native(ctx, &scope, &lock, args.hook_trust.flag(), &access, scope.config_dir())
-            .await?;
     let global = super::global_clients(ctx, scope.scope, &scope.options.clients);
-    let target = install_target(&scope, &args.client, &global)?
+    let target = install_target(&scope, &args.client, &global)?;
+    let policies = super::hook_consent::resolve_native(
+        ctx,
+        &scope,
+        &lock,
+        args.hook_trust.flag(),
+        &access,
+        scope.config_dir(),
+        &target,
+    )
+    .await?;
+    let target = target
         .with_hook_policy(policies.hooks)
         .with_settings_policy(policies.settings)
         .with_mod_policy(policies.mods);
@@ -422,11 +430,19 @@ async fn dev_install(
     // resolved and attached so convergence keeps a hook armed by an earlier
     // `grim install` correctly converged rather than untouched-by-omission.
     let access = super::access_seam(ctx)?;
-    let policies =
-        super::hook_consent::resolve_native(ctx, scope, &synth, args.hook_trust.flag(), &access, scope.config_dir())
-            .await?;
     let global = super::global_clients(ctx, scope.scope, &scope.options.clients);
-    let target = install_target(scope, &args.client, &global)?
+    let target = install_target(scope, &args.client, &global)?;
+    let policies = super::hook_consent::resolve_native(
+        ctx,
+        scope,
+        &synth,
+        args.hook_trust.flag(),
+        &access,
+        scope.config_dir(),
+        &target,
+    )
+    .await?;
+    let target = target
         .with_hook_policy(policies.hooks)
         .with_settings_policy(policies.settings)
         .with_mod_policy(policies.mods);

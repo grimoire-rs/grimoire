@@ -523,7 +523,7 @@ pub fn native_reason_slug(reason: NotArmedReason) -> &'static str {
         | NotArmedReason::InsecureTransport
         | NotArmedReason::NoTtyToAsk
         | NotArmedReason::ConsentDeclined => "workspace-not-consented",
-        NotArmedReason::GrimHomeRefused(refusal) => crate::command::status::cause_from_refusal(refusal).as_str(),
+        NotArmedReason::GrimHomeRefused(refusal) => refusal.cause().as_str(),
     }
 }
 
@@ -637,7 +637,7 @@ const PATH_REMEDY: &str = "publish it with `grim release` and declare it by its 
 
 /// The sentence for a `GRIM_HOME` that may not carry a consent record.
 fn home_refusal_message(refusal: crate::install::hook_registrar::ArmRefusal, grim: &Invocation) -> String {
-    crate::command::status::cause_from_refusal(refusal).message(grim)
+    refusal.cause().message(grim)
 }
 
 /// The remedy sentence for one [`NotArmedReason`].

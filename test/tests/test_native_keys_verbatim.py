@@ -226,3 +226,24 @@ def test_one_prompt_covers_the_verbatim_key(
     assert "hooks" in transcript
     for client in GATED_CLIENTS:
         assert (project_dir / _file(client)).is_file()
+
+
+def test_an_unaffected_client_selection_asks_nothing(
+    grim_at, project_dir: Path, grim_home: Path, unique_repo: str
+) -> None:
+    runner = _declared(grim_at, project_dir, unique_repo)
+    records = grim_home / "consent"
+
+    code, transcript = on_a_terminal(
+        runner, "install", "--client", "opencode", answer="y"
+    )
+    assert code == 0, transcript
+    assert transcript.count(PROMPT) == 0, transcript
+    assert not list(records.glob("*.json")) if records.exists() else True
+
+    code, transcript = on_a_terminal(
+        runner, "install", "--client", "claude", answer="y"
+    )
+    assert code == 0, transcript
+    assert transcript.count(PROMPT) == 1, transcript
+    assert (project_dir / _file("claude")).is_file()

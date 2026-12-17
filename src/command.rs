@@ -568,27 +568,28 @@ pub fn resolve_fetch_scope(
     workspace: Option<&std::path::Path>,
 ) -> anyhow::Result<crate::fetch::FetchScope> {
     let mut warnings = Vec::new();
-    let mut vendors = std::collections::BTreeMap::new();
-    let (registries, short_id_default, scope) = match scope_resolution::resolve_in(ctx, global, config, workspace) {
-        Ok(scope) => {
-            // One global-config load for both, not two — see
-            // [`registries_and_short_id_default`]. This path is also the MCP
-            // `grim_fetch` / `grim_render` tools.
-            let (registries, short_id_default) = registries_and_short_id_default(ctx, &scope)?;
-            vendors = scope.options.vendors.clone();
-            (registries, short_id_default, scope.scope)
-        }
-        Err(e) => {
-            warnings.push(format!(
-                "no scope resolved ({e:#}); using the flag/env/global fallback registry chain"
-            ));
-            (
-                registries_global_fallback(ctx)?,
-                primary_registry_global_fallback(ctx)?,
-                crate::config::scope::ConfigScope::Project,
-            )
-        }
-    };
+    let (registries, short_id_default, scope, vendors) =
+        match scope_resolution::resolve_in(ctx, global, config, workspace) {
+            Ok(scope) => {
+                // One global-config load for both, not two — see
+                // [`registries_and_short_id_default`]. This path is also the MCP
+                // `grim_fetch` / `grim_render` tools.
+                let (registries, short_id_default) = registries_and_short_id_default(ctx, &scope)?;
+                (registries, short_id_default, scope.scope, scope.options.vendors.clone())
+            }
+            Err(e) => {
+                warnings.push(format!(
+                    "no scope resolved ({e:#}); using the flag/env/global fallback registry chain"
+                ));
+                let (registries, options) = global_fallback(ctx)?;
+                (
+                    registries,
+                    primary_registry_global_fallback(ctx)?,
+                    crate::config::scope::ConfigScope::Project,
+                    options.vendors,
+                )
+            }
+        };
     Ok(crate::fetch::FetchScope {
         registries,
         short_id_default,

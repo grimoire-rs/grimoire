@@ -120,7 +120,8 @@ The common `tools` field is a limit only where the client can enforce it:
   names the native key that allows it (`native.opencode.permission.<key>`, or
   `native.opencode.permissions` in V2).
   An `mcp__<server>__<tool>` entry whose key equals one the block sets itself
-  (`*`, `doom_loop`) is not translated, with a warning.
+  (`*`, `doom_loop`) is not translated, with a warning that names the
+  `native.<client>.permission.<key>` key that allows it.
 - **Codex, Cursor, Goose** cannot limit tools. grim drops `tools` and warns
   the agent installs with every tool.
 - **Copilot, Gemini, Droid, Antigravity** receive the names as written. grim

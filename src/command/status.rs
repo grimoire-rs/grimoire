@@ -2247,7 +2247,7 @@ pub fn hook_arming(
                 HookArmingCause::ClientHasNoHookSurface
             } else if let Some(cause) = artifact_cause {
                 cause
-            } else if let Some(cause) = inputs.refusal.map(cause_from_refusal).filter(|c| !c.transient()) {
+            } else if let Some(cause) = inputs.refusal.map(ArmRefusal::cause).filter(|c| !c.transient()) {
                 // **`grim status` never reports a transient cause**, and that is
                 // a general rule rather than a carve-out for one variant: a
                 // transient answer is stale the moment it is printed, so a
@@ -2369,7 +2369,7 @@ pub struct HookArmingInputs {
     /// **Never carries cause 4.** `arming_refusal`'s contract is that
     /// `DispatchLocked` is observable at write time only and Decision L forbids
     /// recording it, so no later read can populate it — see
-    /// [`cause_from_refusal`].
+    /// [`ArmRefusal::cause`].
     refusal: Option<ArmRefusal>,
     /// The clients an install would target, sorted by name so the `arming`
     /// array is deterministic.
@@ -2958,7 +2958,7 @@ impl SettingsArmingInputs {
         let unreadable = refusal.is_none() && *state.settings_store() == SettingsStore::Refused;
         let records_refusal = match refusal {
             Some(refusal) => Some((
-                cause_from_refusal(refusal),
+                refusal.cause(),
                 format!("settings left unchanged: {}", refusal.settings_reason()),
             )),
             None if unreadable => Some((
@@ -2997,7 +2997,7 @@ impl SettingsArmingInputs {
             Some(Arming::NotArmed(NotArmedReason::InsecureTransport)) => HookArmingCause::InsecureTransport,
             Some(Arming::NotArmed(NotArmedReason::ConsentDrifted)) => HookArmingCause::ConsentDrifted,
             // Only a native policy refuses on the home; this one never does.
-            Some(Arming::NotArmed(NotArmedReason::GrimHomeRefused(refusal))) => cause_from_refusal(refusal),
+            Some(Arming::NotArmed(NotArmedReason::GrimHomeRefused(refusal))) => refusal.cause(),
             // Listed so a new reason fails to compile here instead of reading as
             // absent consent. With no flag and nobody asked, none of these but
             // the first can occur: a package with no record behind it.
@@ -3308,14 +3308,14 @@ impl ModArmingInputs {
             None => HookArmingCause::NotRegistered,
             Some(Arming::NotArmed(NotArmedReason::FeatureOff)) => HookArmingCause::FeatureFlagOff,
             _ if self.refusal.is_some() => {
-                let cause = cause_from_refusal(self.refusal?);
+                let cause = self.refusal?.cause();
                 return Some((cause, cause.message(grim)));
             }
             Some(Arming::Armed(_)) => return None,
             Some(Arming::NotArmed(NotArmedReason::InsecureTransport)) => HookArmingCause::InsecureTransport,
             Some(Arming::NotArmed(NotArmedReason::ConsentDrifted)) => HookArmingCause::ConsentDrifted,
             // Only a native policy refuses on the home; this one never does.
-            Some(Arming::NotArmed(NotArmedReason::GrimHomeRefused(refusal))) => cause_from_refusal(refusal),
+            Some(Arming::NotArmed(NotArmedReason::GrimHomeRefused(refusal))) => refusal.cause(),
             Some(
                 Arming::NotArmed(NotArmedReason::NoTtyToAsk)
                 | Arming::ConsentRequired
@@ -3569,40 +3569,6 @@ fn launcher_occupied(ctx: &Context) -> Option<ArmRefusal> {
     (launcher::inspect(ctx.grim_home()).state == LauncherState::Occupied).then_some(ArmRefusal::LauncherPathOccupied)
 }
 
-/// The reported cause for a write-time [`ArmRefusal`].
-///
-/// Total on purpose, and total *without* an escape: a refusal cause added
-/// without deciding which reported cause it is becomes a `cargo check` failure,
-/// which is the whole point of C-017's eight-variant modelling. Whether a cause
-/// is fit to *report* from a read-only path is a separate question, answered by
-/// [`HookArmingCause::transient`] at the one call site in [`hook_arming`] —
-/// keeping the two apart is what stops "we cannot report this one" from decaying
-/// into "we forgot this one".
-///
-/// The `ArmRefusal::LauncherPath` payload is deliberately dropped: it carries
-/// WP-I's own wording for the same condition, and one control character in a
-/// path has exactly one remedy regardless of which character it was.
-pub(crate) fn cause_from_refusal(refusal: ArmRefusal) -> HookArmingCause {
-    match refusal {
-        ArmRefusal::GrimHomeRelative => HookArmingCause::GrimHomeRelative,
-        ArmRefusal::GrimHomeInWorkspace => HookArmingCause::GrimHomeInWorkspace,
-        ArmRefusal::LauncherPath(_) => HookArmingCause::LauncherPathControlCharacter,
-        ArmRefusal::DispatchLocked => HookArmingCause::DispatchLockHeld,
-        ArmRefusal::SurfaceUserOwned => HookArmingCause::SurfaceUserOwned,
-        // The table no longer arms the client, which `not-registered` already
-        // says; its message sends the user to the install-time reason.
-        ArmRefusal::SurfaceUnreadable => HookArmingCause::NotRegistered,
-        // Same shape: the root has no row, and the install-time warning names
-        // the cap and its remedy (issue #93).
-        ArmRefusal::DispatchTableFull => HookArmingCause::NotRegistered,
-        ArmRefusal::PlatformUnsupported => HookArmingCause::PlatformUnsupported,
-        ArmRefusal::LauncherUnwritable => HookArmingCause::LauncherUnwritable,
-        ArmRefusal::LauncherPathOccupied => HookArmingCause::LauncherPathOccupied,
-        ArmRefusal::LauncherPathUnquotable => HookArmingCause::LauncherPathUnquotable,
-        ArmRefusal::GrimHomeShared => HookArmingCause::GrimHomeShared,
-    }
-}
-
 /// Whether Codex's own `config.toml` already records approval for every hook
 /// grim registered. One `warn` when the record cannot be read; called once per
 /// run from [`HookArmingInputs::resolve`], so the warning is too.
@@ -3806,7 +3772,7 @@ async fn native_arming_for_row(
         NotArmedReason::FeatureOff => HookArmingCause::FeatureFlagOff,
         NotArmedReason::ConsentDrifted => HookArmingCause::ConsentDrifted,
         NotArmedReason::InsecureTransport => HookArmingCause::InsecureTransport,
-        NotArmedReason::GrimHomeRefused(refusal) => cause_from_refusal(refusal),
+        NotArmedReason::GrimHomeRefused(refusal) => refusal.cause(),
         NotArmedReason::NoTtyToAsk | NotArmedReason::FlagDenied | NotArmedReason::ConsentDeclined => {
             HookArmingCause::WorkspaceNotConsented
         }
@@ -7795,51 +7761,6 @@ mod tests {
             verdict("claude", HookArmingCause::FeatureFlagOff),
         ];
         assert_eq!(hook_row_state(&all_gated), Some(ArtifactStatus::Gated));
-    }
-
-    /// Every write-time refusal maps to its own reported cause. The map is
-    /// total by construction; this pins the pairs so a cause cannot quietly
-    /// change which refusal it stands for.
-    /// The refusal → cause pairing, and the rule that decides which of them
-    /// `grim status` may report: a transient cause is stale the moment it is
-    /// printed, so it is filtered as a *property of the cause* rather than as a
-    /// carve-out for one variant, and a future transient cause is filtered with
-    /// no code change.
-    ///
-    /// Only `DispatchLocked` is asserted here on purpose. The two `GrimHome`
-    /// variants are constructed solely by WP-I's `validate_grim_home`, whose
-    /// body is still a stub — naming them in a test would make them live in the
-    /// test profile and dead in the bin profile, which is a lint expectation
-    /// that cannot be satisfied in both at once. The pairing itself is a total
-    /// match no arm can silently leave.
-    #[test]
-    fn the_transient_refusal_maps_to_its_cause_and_is_the_unreportable_one() {
-        let cause = cause_from_refusal(ArmRefusal::DispatchLocked);
-        assert_eq!(cause, HookArmingCause::DispatchLockHeld);
-        assert!(cause.transient(), "a held lock is the one refusal a retry may clear");
-        let transient: Vec<HookArmingCause> = HookArmingCause::ALL.into_iter().filter(|c| c.transient()).collect();
-        assert_eq!(
-            transient,
-            vec![HookArmingCause::DispatchLockHeld],
-            "exactly one cause is filtered out of a status report"
-        );
-    }
-
-    #[test]
-    fn a_shared_grim_home_reports_its_own_cause() {
-        let cause = cause_from_refusal(ArmRefusal::GrimHomeShared);
-        assert_eq!(cause, HookArmingCause::GrimHomeShared);
-        assert!(!cause.transient(), "a shared home persists until it moves");
-    }
-
-    /// A full dispatch table leaves the root with no row, so status reports the
-    /// row-less cause — and it persists until a hook is removed, so it is
-    /// reportable, not transient.
-    #[test]
-    fn a_full_dispatch_table_reports_not_registered() {
-        let cause = cause_from_refusal(ArmRefusal::DispatchTableFull);
-        assert_eq!(cause, HookArmingCause::NotRegistered);
-        assert!(!cause.transient());
     }
 
     /// Codex is the only client whose registration needs an out-of-band human

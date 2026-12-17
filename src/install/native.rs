@@ -144,7 +144,7 @@ pub struct NativeKey {
 }
 
 /// Why a native key is refused or dropped. Each variant carries one build
-/// error of spec C11 (`E1` to `E7`); every one exits 65 at build.
+/// error of spec C11 (`E1` to `E8`); every one exits 65 at build.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum NativeError {
     /// `E1`: `native.<client>` names no field.
@@ -162,7 +162,7 @@ pub enum NativeError {
         /// The raw metadata key.
         key: String,
     },
-    /// A `,` in a path segment: the consent entry joins fields with it, so
+    /// `E8`: a `,` in a path segment: the consent entry joins fields with it, so
     /// `a,b` would read as the two fields `a` and `b`.
     #[error(
         "metadata key '{}' has a ',' in a path segment, which native keys do not support",
@@ -226,7 +226,7 @@ pub enum NativeError {
 /// Which side of the pipeline reads the keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativePhase {
-    /// `grim build`, `release` and `publish`: grammar errors `E1` and `E2`
+    /// `grim build`, `release` and `publish`: grammar errors `E1`, `E2` and `E8`
     /// refuse, and an unknown client warns `W6`.
     Build,
     /// A render: keys are native only when the context is native-active, and
@@ -298,7 +298,7 @@ pub struct NativeScan {
     pub fields: Vec<NativeField>,
     /// Build warnings (`W1`, `W2`, `W6`, `W13`, `W18` and the dropped-field ones).
     pub warnings: Vec<String>,
-    /// Build errors (`E1` to `E7`); any one makes the build exit 65.
+    /// Build errors (`E1` to `E8`); any one makes the build exit 65.
     pub errors: Vec<NativeError>,
 }
 
@@ -970,7 +970,7 @@ mod tests {
     }
 
     #[test]
-    fn a_comma_in_a_segment_is_refused_at_build_and_plain_at_install() {
+    fn c1_a_comma_in_a_segment_is_e8_at_build_and_plain_at_install() {
         let bad = "native.claude.foo,claude.hooks";
         let err = parse_native_keys(&meta(&[(bad, "x")]), NativePhase::Build).unwrap_err();
         assert!(matches!(err, NativeError::SeparatorInSegment { .. }), "{err}");
