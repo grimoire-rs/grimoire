@@ -374,8 +374,9 @@ Four cases warn and never widen:
 - An `mcp__<server>__<tool>` entry whose key equals one the block sets itself
   is not translated. Examples are `*`, or `doom_loop` from `mcp__doom__loop`. The
   block keeps its own value, such as `doom_loop: ask`. The warning names the entry,
-  says the key is a permission guard that is not widened, and names the
-  `native.<client>.permission.<key>` key that allows it.
+  says the key is a permission guard that is not widened, and names the key that
+  allows it: `native.<client>.permission.<key>` in V1, `native.opencode.permissions`
+  in V2.
 
 ### Override or turn it off {#derived-permission-override}
 
