@@ -61,7 +61,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup OCX
-        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
+        uses: ocx-sh/setup-ocx@808def05c25eb1e127026591d3dedcf104183821 # v1.4.2
         with:
           version: ${{ env.OCX_VERSION }}
           project: "" # binary-only; the root ocx.toml is the test toolchain, not needed here
