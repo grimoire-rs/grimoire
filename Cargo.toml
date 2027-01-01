@@ -94,7 +94,7 @@ ratatui = "0.30"
 crossterm = "0.29"
 base64 = "0.23"
 secrecy = "0.10"
-rpassword = "7"
+rpassword = "8"
 rmcp = { version = "3.11.0", features = ["schemars", "transport-io"] }
 # 0.2.3 counts the halfwidth sound marks (U+FF9E, U+FF9F) that ratatui-core 0.1.2 adds a column for, so a mark is counted twice and tui::confirm wraps wrong; lift when ratatui-core drops its +1.
 unicode-width = ">=0.2.0, <0.2.3"
