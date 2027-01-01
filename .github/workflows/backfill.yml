@@ -87,13 +87,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Setup OCX
-        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
+        uses: ocx-sh/setup-ocx@808def05c25eb1e127026591d3dedcf104183821 # v1.4.2
         with:
           version: ${{ env.OCX_VERSION }}
           project: "" # binary-only; the root ocx.toml is the test toolchain, not needed here
       # `cargo cyclonedx` needs a Rust toolchain; the action reads `rust-toolchain.toml` from this main checkout.
       - name: Setup Rust
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
           cache: false # only `cargo metadata` runs; nothing worth caching
       - name: Install cargo-cyclonedx

@@ -30,7 +30,7 @@ jobs:
         with:
           target: ${{ matrix.job.target }}
       - name: Install nextest
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-nextest
       - name: Test
@@ -132,12 +132,12 @@ jobs:
         shell: bash
         run: mv test/bin/grim-x86_64-pc-windows-msvc.exe test/bin/grim.exe
       - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Setup Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
       - name: Setup OCX
         # Activates the root ocx.toml, putting the suite's zot registry on PATH.
-        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
+        uses: ocx-sh/setup-ocx@808def05c25eb1e127026591d3dedcf104183821 # v1.4.2
         with:
           version: "0.6.8"
           groups: default
@@ -207,12 +207,12 @@ jobs:
         shell: bash
         run: mv test/bin/grim-x86_64-pc-windows-msvc.exe test/bin/grim.exe
       - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Setup Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
       - name: Setup OCX
         # Activates the root ocx.toml, putting the suite's zot registry on PATH.
-        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
+        uses: ocx-sh/setup-ocx@808def05c25eb1e127026591d3dedcf104183821 # v1.4.2
         with:
           version: "0.6.8"
           groups: default
@@ -267,12 +267,12 @@ jobs:
           mv test/bin/grim-x86_64-unknown-linux-gnu test/bin/grim
           chmod +x test/bin/grim
       - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Setup Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
       - name: Setup OCX
         # p9_diff runs its scenarios against the root ocx.toml's zot.
-        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
+        uses: ocx-sh/setup-ocx@808def05c25eb1e127026591d3dedcf104183821 # v1.4.2
         with:
           version: "0.6.8"
           groups: default
@@ -472,7 +472,7 @@ jobs:
           mv test/bin/grim-x86_64-unknown-linux-gnu test/bin/grim
           chmod +x test/bin/grim
       - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Setup Task
         uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
       - name: Resolve ocx groups
@@ -485,7 +485,7 @@ jobs:
         # The root ocx.toml supplies node (the indexer build) and zot (the suite)
         # in the default group; g0 (grim 0.14.3) is pulled here and nowhere else,
         # and g1 (0.15.0) joins once ocx.toml declares it.
-        uses: ocx-sh/setup-ocx@eaeb6788da6191868a1310cc2bba93233b586369 # v1.4.1
+        uses: ocx-sh/setup-ocx@808def05c25eb1e127026591d3dedcf104183821 # v1.4.2
         with:
           version: "0.6.8"
           groups: ${{ steps.ocx-groups.outputs.groups }}
@@ -601,7 +601,7 @@ jobs:
           mv test/bin/grim-x86_64-unknown-linux-gnu test/bin/grim
           chmod +x test/bin/grim
       - name: Install uv
-        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install the clients
         # Lifecycle scripts stay off and the npm cache is thrown away with the
         # runner temp dir, so nothing from the install outlives the job.
